@@ -22,6 +22,7 @@ export interface HordeEventState {
   timer: number; // Remaining seconds in current phase
   totalPhaseDuration: number; // Full duration of current phase (for progress bars)
   rewardCoins: number; // Gold reward awaiting player upon surviving current wave
+  bonusScore: number; // Extra score bonus awaiting player upon surviving current wave
 }
 
 export interface HordeHudState {
@@ -29,7 +30,11 @@ export interface HordeHudState {
   waveNumber: number;
   timeRemaining: number;
   totalDuration: number;
+  survivedSeconds: number; // Elapsed survival seconds during active horde wave
+  survivalProgress: number; // 0..1 completion ratio during active horde wave
   rewardCoins: number;
+  bonusScore: number;
+  dangerIntensity: number; // 0..1 live perimeter danger filter intensity driven by horde density
 }
 
 export interface HordeRewardToast {
@@ -123,6 +128,7 @@ export function createInitialHordeState(
     timer: cfg.firstIntervalSec,
     totalPhaseDuration: cfg.firstIntervalSec,
     rewardCoins: computeHordeRewardCoins(round, mapOrder, 1),
+    bonusScore: computeHordeBonusScore(round, mapOrder, 1),
   };
 }
 
@@ -180,6 +186,7 @@ export function stepHordeEvent(
 
   if (current.phase === 'cooldown') {
     const rewardCoins = computeHordeRewardCoins(ctx.round, ctx.mapOrder, current.waveNumber);
+    const bonusScore = computeHordeBonusScore(ctx.round, ctx.mapOrder, current.waveNumber);
     events.warningStarted = true;
     return {
       state: {
@@ -188,6 +195,7 @@ export function stepHordeEvent(
         timer: cfg.warningDurationSec,
         totalPhaseDuration: cfg.warningDurationSec,
         rewardCoins,
+        bonusScore,
       },
       events,
     };
@@ -196,6 +204,7 @@ export function stepHordeEvent(
   if (current.phase === 'warning') {
     const activeDur = computeHordeDuration(ctx.round, ctx.config);
     const rewardCoins = computeHordeRewardCoins(ctx.round, ctx.mapOrder, current.waveNumber);
+    const bonusScore = computeHordeBonusScore(ctx.round, ctx.mapOrder, current.waveNumber);
     events.hordeStarted = true;
     events.burstCount = computeHordeInitialBurst(ctx.round, ctx.mapOrder);
     return {
@@ -205,6 +214,7 @@ export function stepHordeEvent(
         timer: activeDur,
         totalPhaseDuration: activeDur,
         rewardCoins,
+        bonusScore,
       },
       events,
     };
@@ -213,7 +223,10 @@ export function stepHordeEvent(
   // Active phase finished -> player survived the Zombie Horde!
   const completedWave = current.waveNumber;
   const rewardCoins = current.rewardCoins;
-  const bonusScore = computeHordeBonusScore(ctx.round, ctx.mapOrder, completedWave);
+  const bonusScore =
+    current.bonusScore > 0
+      ? current.bonusScore
+      : computeHordeBonusScore(ctx.round, ctx.mapOrder, completedWave);
   events.hordeSurvived = {
     waveNumber: completedWave,
     rewardCoins,
@@ -228,17 +241,83 @@ export function stepHordeEvent(
       timer: cfg.repeatIntervalSec,
       totalPhaseDuration: cfg.repeatIntervalSec,
       rewardCoins: computeHordeRewardCoins(ctx.round, ctx.mapOrder, nextWave),
+      bonusScore: computeHordeBonusScore(ctx.round, ctx.mapOrder, nextWave),
     },
     events,
   };
 }
 
-export function toHordeHudState(state: HordeEventState): HordeHudState {
+/**
+ * Computes normalized [0..1] danger filter intensity driven by live Zombie Horde density,
+ * nearby zombie proximity, wave escalation, and map difficulty.
+ */
+export function computeHordeDangerIntensity(input: {
+  phase: HordePhase;
+  activeZombieCount: number;
+  nearbyZombieCount: number;
+  waveNumber: number;
+  mapOrder: number;
+  elapsedRatio?: number;
+}): number {
+  if (input.phase === 'cooldown') return 0;
+
+  const safeWave = Math.max(1, Math.floor(input.waveNumber));
+  const safeMap = Math.max(0, Math.floor(input.mapOrder));
+
+  if (input.phase === 'warning') {
+    const baseWarn = 0.18 + Math.min(0.1, (safeWave - 1) * 0.025 + safeMap * 0.015);
+    return Number(Math.min(0.32, baseWarn).toFixed(3));
+  }
+
+  const activeCount = Math.max(0, input.activeZombieCount);
+  const nearbyCount = Math.max(0, input.nearbyZombieCount);
+  const elapsedRatio = Math.max(0, Math.min(1, input.elapsedRatio ?? 0));
+
+  const baseSurge = 0.3;
+  const mapDensityScore = Math.min(1, activeCount / 26) * 0.34;
+  const closeThreatScore = Math.min(1, nearbyCount / 11) * 0.24;
+  const escalationScore = Math.min(0.14, (safeWave - 1) * 0.045 + safeMap * 0.022);
+  const peakRampScore = elapsedRatio * 0.08;
+
+  const total = Math.max(
+    0.3,
+    Math.min(1, baseSurge + mapDensityScore + closeThreatScore + escalationScore + peakRampScore)
+  );
+  return Number(total.toFixed(3));
+}
+
+/**
+ * Formats a live horde duration / survival counter with 1 decimal place (e.g. "04.2").
+ */
+export function formatHordeLiveSeconds(seconds: number): string {
+  const safe = Number.isFinite(seconds) ? Math.max(0, seconds) : 0;
+  return safe < 10 ? `0${safe.toFixed(1)}` : safe.toFixed(1);
+}
+
+export function toHordeHudState(
+  state: HordeEventState,
+  dangerIntensity = 0
+): HordeHudState {
+  const totalDuration = Math.max(0.1, state.totalPhaseDuration);
+  const timeRemaining = Math.max(0, Math.min(totalDuration, state.timer));
+  const survivedSeconds =
+    state.phase === 'active'
+      ? Number(Math.max(0, totalDuration - timeRemaining).toFixed(2))
+      : 0;
+  const survivalProgress =
+    state.phase === 'active'
+      ? Number(Math.max(0, Math.min(1, survivedSeconds / totalDuration)).toFixed(3))
+      : 0;
+
   return {
     phase: state.phase,
     waveNumber: state.waveNumber,
-    timeRemaining: Math.max(0, state.timer),
-    totalDuration: Math.max(0.1, state.totalPhaseDuration),
+    timeRemaining,
+    totalDuration,
+    survivedSeconds,
+    survivalProgress,
     rewardCoins: state.rewardCoins,
+    bonusScore: state.bonusScore,
+    dangerIntensity: Math.max(0, Math.min(1, Number(dangerIntensity.toFixed(3)))),
   };
 }

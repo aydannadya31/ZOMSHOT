@@ -94,6 +94,7 @@ import {
 import { getStridePixels, getWalkFrameIndex } from './walkCycle';
 import {
   applyHordeDifficulty,
+  computeHordeDangerIntensity,
   computeHordeDuration,
   computeHordeInitialBurst,
   createInitialHordeState,
@@ -288,6 +289,7 @@ export class GameEngine {
   private achievementToastTimer = 0;
   private hordeConfigOverride?: Partial<HordeConfig>;
   private hordeState: HordeEventState = createInitialHordeState();
+  private hordeDangerIntensity = 0;
   private hordeAlertToast: HordeAlertToast | null = null;
   private hordeAlertToastTimer = 0;
   private hordeToast: HordeRewardToast | null = null;
@@ -1096,6 +1098,7 @@ export class GameEngine {
   private resetHordeEvent(): void {
     const mapSpec = getGameMapSpec(this.activeRunMapId);
     this.hordeState = createInitialHordeState(this.round, mapSpec.order, this.hordeConfigOverride);
+    this.hordeDangerIntensity = 0;
     this.hordeAlertToast = null;
     this.hordeAlertToastTimer = 0;
     this.hordeToast = null;
@@ -1198,6 +1201,45 @@ export class GameEngine {
         0.65
       );
       this.pushHudSnapshot();
+    }
+
+    // Compute live perimeter 'danger' filter intensity driven by horde density & proximity
+    let activeZombieCount = 0;
+    let nearbyZombieCount = 0;
+    const px = this.player.x;
+    const py = this.player.y;
+    for (let i = 0; i < this.zombies.length; i++) {
+      const z = this.zombies[i];
+      if (z.aiState === 'ko') continue;
+      activeZombieCount++;
+      const dx = z.x - px;
+      const dy = z.y - py;
+      if (dx * dx + dy * dy <= 380 * 380) {
+        nearbyZombieCount++;
+      }
+    }
+    const elapsedRatio =
+      this.hordeState.phase === 'active'
+        ? 1 - this.hordeState.timer / Math.max(0.1, this.hordeState.totalPhaseDuration)
+        : 0;
+    const targetDanger = computeHordeDangerIntensity({
+      phase: this.hordeState.phase,
+      activeZombieCount,
+      nearbyZombieCount,
+      waveNumber: this.hordeState.waveNumber,
+      mapOrder: mapSpec.order,
+      elapsedRatio,
+    });
+    if (events.hordeStarted) {
+      this.hordeDangerIntensity = Math.max(this.hordeDangerIntensity, targetDanger * 0.85);
+      this.pushHudSnapshot();
+    } else {
+      const rate = targetDanger > this.hordeDangerIntensity ? 5.2 : 3.2;
+      this.hordeDangerIntensity +=
+        (targetDanger - this.hordeDangerIntensity) * (1 - Math.exp(-rate * dt));
+      if (this.hordeDangerIntensity < 0.008 && targetDanger === 0) {
+        this.hordeDangerIntensity = 0;
+      }
     }
   }
 
@@ -4952,7 +4994,7 @@ export class GameEngine {
       achievementToast: this.achievementToast,
       equippedTitleId: this.achievementsProfile.equippedTitleId,
       accountLevel: this.accountLevel,
-      hordeEvent: toHordeHudState(this.hordeState),
+      hordeEvent: toHordeHudState(this.hordeState, this.hordeDangerIntensity),
       hordeAlertToast: this.hordeAlertToast,
       hordeToast: this.hordeToast,
       tookDamageThisRound: this.tookDamageThisRound,
@@ -5477,19 +5519,9 @@ export class GameEngine {
       ctx.strokeRect(0, 0, this.viewWidth, this.viewHeight);
     }
 
-    // Active/Warning Zombie Horde emergency edge pulse
-    if (
-      this.phase === 'playing' &&
-      !this.isRestingOnRoof &&
-      (this.hordeState.phase === 'active' || this.hordeState.phase === 'warning')
-    ) {
-      const isSurge = this.hordeState.phase === 'active';
-      const pulse = (isSurge ? 0.3 : 0.2) + Math.sin(this.worldTime * (isSurge ? 6.5 : 8.5)) * 0.12;
-      ctx.strokeStyle = isSurge
-        ? `rgba(235, 58, 34, ${pulse})`
-        : `rgba(245, 148, 42, ${pulse})`;
-      ctx.lineWidth = isSurge ? 14 : 9;
-      ctx.strokeRect(0, 0, this.viewWidth, this.viewHeight);
+    // Dynamic Zombie Horde blood-splatter perimeter 'danger' filter (scales with horde density)
+    if (this.phase === 'playing' && !this.isRestingOnRoof && this.hordeDangerIntensity > 0.015) {
+      this.renderHordeDangerFilter(ctx, this.hordeDangerIntensity);
     }
 
     // Frozen-Time Chrono Stasis overlay & clickable zombie inspection targets
@@ -5541,6 +5573,105 @@ export class GameEngine {
       const cx = this.mouseClientX - rect.left;
       const cy = this.mouseClientY - rect.top;
       this.renderCrosshair(ctx, cx, cy);
+    }
+
+    ctx.restore();
+  }
+
+  private renderHordeDangerFilter(ctx: CanvasRenderingContext2D, intensity: number): void {
+    const w = this.viewWidth;
+    const h = this.viewHeight;
+    const clamped = Math.max(0, Math.min(1, intensity));
+    const pulseFreq = 4.2 + clamped * 4.8;
+    const heartbeat = 0.88 + Math.sin(this.worldTime * pulseFreq) * 0.12;
+    const eff = Math.min(1, clamped * heartbeat);
+
+    ctx.save();
+
+    // 1. Deep crimson arterial vignette along outer edges (keeps central combat zone crisp)
+    const innerR = Math.min(w, h) * (0.48 - clamped * 0.14);
+    const outerR = Math.max(w, h) * 0.74;
+    const dangerGrad = ctx.createRadialGradient(w * 0.5, h * 0.5, innerR, w * 0.5, h * 0.5, outerR);
+    dangerGrad.addColorStop(0, 'rgba(120, 8, 12, 0)');
+    dangerGrad.addColorStop(0.62, `rgba(128, 10, 16, ${(eff * 0.24).toFixed(3)})`);
+    dangerGrad.addColorStop(1, `rgba(162, 12, 18, ${(eff * 0.58).toFixed(3)})`);
+    ctx.fillStyle = dangerGrad;
+    ctx.fillRect(0, 0, w, h);
+
+    // 2. Organic procedural blood-splatter clusters around screen edges/corners
+    // Higher swarm density unlocks additional clusters and enlarges droplets & drips
+    const clusters: ReadonlyArray<{
+      nx: number;
+      ny: number;
+      r: number;
+      threshold: number;
+      drip: number;
+      seed: number;
+    }> = [
+      { nx: 0.035, ny: 0.055, r: 34, threshold: 0.16, drip: 36, seed: 1.1 },
+      { nx: 0.965, ny: 0.06, r: 36, threshold: 0.2, drip: 42, seed: 2.4 },
+      { nx: 0.04, ny: 0.94, r: 38, threshold: 0.32, drip: 0, seed: 3.7 },
+      { nx: 0.96, ny: 0.935, r: 36, threshold: 0.36, drip: 0, seed: 4.9 },
+      { nx: 0.16, ny: 0.02, r: 24, threshold: 0.45, drip: 28, seed: 6.2 },
+      { nx: 0.84, ny: 0.025, r: 26, threshold: 0.48, drip: 32, seed: 7.5 },
+      { nx: 0.018, ny: 0.48, r: 28, threshold: 0.54, drip: 26, seed: 8.8 },
+      { nx: 0.982, ny: 0.52, r: 28, threshold: 0.58, drip: 28, seed: 10.1 },
+      { nx: 0.24, ny: 0.98, r: 25, threshold: 0.68, drip: 0, seed: 11.4 },
+      { nx: 0.76, ny: 0.98, r: 25, threshold: 0.72, drip: 0, seed: 12.7 },
+    ];
+
+    for (let i = 0; i < clusters.length; i++) {
+      const c = clusters[i];
+      if (clamped < c.threshold) continue;
+      const reveal = Math.min(1, (clamped - c.threshold) / 0.28);
+      const cx = c.nx * w;
+      const cy = c.ny * h;
+      const scale = 0.78 + reveal * 0.42;
+      const alpha = (0.28 + reveal * 0.46) * heartbeat;
+
+      // Dark outer dried-blood splatter body (multi-lobe organic shape)
+      ctx.fillStyle = `rgba(116, 8, 14, ${alpha.toFixed(3)})`;
+      for (let lobe = 0; lobe < 5; lobe++) {
+        const ang = c.seed + lobe * 1.26;
+        const dist = c.r * 0.32 * scale;
+        const rx = c.r * (0.38 + (lobe % 2) * 0.18) * scale;
+        const ry = c.r * (0.28 + ((lobe + 1) % 2) * 0.16) * scale;
+        ctx.beginPath();
+        ctx.ellipse(
+          cx + Math.cos(ang) * dist,
+          cy + Math.sin(ang) * dist,
+          rx,
+          ry,
+          ang,
+          0,
+          Math.PI * 2
+        );
+        ctx.fill();
+      }
+
+      // Brighter fresh arterial core + sprayed micro-droplets
+      ctx.fillStyle = `rgba(176, 16, 22, ${(alpha * 0.92).toFixed(3)})`;
+      for (let d = 0; d < 4; d++) {
+        const dang = c.seed * 1.7 + d * 1.55;
+        const ddist = c.r * (0.75 + d * 0.28) * scale;
+        const dr = (2.4 + (d % 3) * 1.7) * scale;
+        ctx.beginPath();
+        ctx.arc(cx + Math.cos(dang) * ddist, cy + Math.sin(dang) * ddist, dr, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Subtle gravity blood drip on upper/side edges
+      if (c.drip > 0) {
+        const dripLen = c.drip * reveal * (0.85 + Math.sin(this.worldTime * 0.7 + c.seed) * 0.15);
+        ctx.fillStyle = `rgba(142, 10, 16, ${(alpha * 0.85).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.moveTo(cx - 3.2 * scale, cy);
+        ctx.quadraticCurveTo(cx, cy + dripLen * 0.6, cx - 1.2 * scale, cy + dripLen);
+        ctx.arc(cx, cy + dripLen, 2.2 * scale, Math.PI, 0, true);
+        ctx.quadraticCurveTo(cx + 2 * scale, cy + dripLen * 0.55, cx + 3.2 * scale, cy);
+        ctx.closePath();
+        ctx.fill();
+      }
     }
 
     ctx.restore();
