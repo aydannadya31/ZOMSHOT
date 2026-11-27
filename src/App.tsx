@@ -2,9 +2,13 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type { User } from 'firebase/auth';
 import type { Timestamp } from 'firebase/firestore';
 import { Clock, Play, ScanEye } from 'lucide-react';
+import { AccountLevelModal } from './components/AccountLevelModal';
+import { AchievementsModal } from './components/AchievementsModal';
 import { ArsenalModal } from './components/ArsenalModal';
 import { GameHUD } from './components/GameHUD';
 import { HouseInteriorModal } from './components/HouseInteriorModal';
+import { MapsModal } from './components/MapsModal';
+import { MarketModal } from './components/MarketModal';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { SettingsModal } from './components/SettingsModal';
 import { ShopModal } from './components/ShopModal';
@@ -18,6 +22,26 @@ import {
   testFirebaseConnection,
 } from './firebase';
 import {
+  creditScorePoints,
+  isGoogleAuthUser,
+  loadAccountProgression,
+  mergeAccountProgression,
+  purchaseAccountLevel,
+  sanitizeAccountProgression,
+  saveAccountProgression,
+  type AccountProgressionState,
+} from './game/accountLevel';
+import {
+  createInitialAchievementsProfile,
+  equipAchievementTitle,
+  loadAchievementsProfile,
+  mergeAchievementsProfiles,
+  sanitizeAchievementsProfile,
+  saveAchievementsProfile,
+  type AchievementId,
+  type AchievementsProfileState,
+} from './game/achievements';
+import {
   CHRONO_WATCH_IMAGE,
   createInitialWeaponLevels,
   type OutfitId,
@@ -29,15 +53,37 @@ import {
   syncUserCloudSave,
   type LeaderboardRow,
 } from './game/cloudSave';
-import { getLocalDateKey, loadDailyMissionState } from './game/dailyMission';
+import {
+  loadContinuousMissionState,
+  type ContinuousMissionState,
+} from './game/continuousMissions';
 import { GameEngine } from './game/engine';
+import { createInitialHordeState, toHordeHudState } from './game/hordeEvent';
 import { getTranslations } from './game/i18n';
+import type { GameMapId } from './game/maps';
+import {
+  consumeOwnedExtraLife,
+  creditTurkishLira,
+  loadMarketProfile,
+  mergeMarketProfiles,
+  purchaseMapLicense,
+  purchaseMarketProduct,
+  saveMarketProfile,
+  selectUnlockedMap,
+  type MarketProductId,
+  type MarketProfileState,
+} from './game/market';
 import {
   DEFAULT_ROUND_DURATION,
   MAX_LIVES,
   createInitialUpgrades,
   loadBestScore,
 } from './game/rules';
+import {
+  loadSavedRun,
+  saveSavedRun,
+  type SavedRunSnapshot,
+} from './game/savedRun';
 import {
   loadGameSettings,
   saveGameSettings,
@@ -66,7 +112,7 @@ const INITIAL_HUD: HudSnapshot = {
   upgrades: createInitialUpgrades(),
   hunterId: 'male',
   characterSkinId: 'default',
-  weaponName: 'Pompalı Tüfek',
+  weaponName: 'Boru Tabanca',
   speedBoostActive: false,
   weaponBoostActive: false,
   protectionActive: false,
@@ -106,12 +152,93 @@ const INITIAL_HUD: HudSnapshot = {
   lifestealActive: false,
   autoFire: true,
   muted: false,
-  dailyMission: loadDailyMissionState(getLocalDateKey()),
+  mapId: 'standard',
+  mapName: 'Karanlık Şehir Merkezi',
+  mapNameEn: 'Dark City Center',
+  hasPausedRun: false,
+  continuousMission: loadContinuousMissionState(),
   missionToast: null,
+  achievementToast: null,
+  equippedTitleId: null,
+  accountLevel: 1,
+  hordeEvent: toHordeHudState(createInitialHordeState()),
+  hordeAlertToast: null,
+  hordeToast: null,
   tookDamageThisRound: false,
   minimapBlips: [],
   minimapObstacles: [],
 };
+
+function loadInitialMarketProfile(): MarketProfileState {
+  const base = loadMarketProfile();
+  if (typeof window === 'undefined') return base;
+  const params = new URLSearchParams(window.location.search);
+  const tlParam = params.get('tl');
+  if (tlParam !== null && tlParam !== '') {
+    const parsed = Number(tlParam);
+    if (Number.isFinite(parsed) && parsed >= 0 && parsed <= 10_000_000) {
+      const overridden: MarketProfileState = {
+        ...base,
+        tlBalance: Math.floor(parsed),
+      };
+      saveMarketProfile(overridden);
+      return overridden;
+    }
+  }
+  return base;
+}
+
+function loadInitialAchievementsProfile(): AchievementsProfileState {
+  const base = loadAchievementsProfile();
+  if (typeof window === 'undefined') return base;
+  const params = new URLSearchParams(window.location.search);
+  const resetUnlocked = params.get('achResetUnlocked') === '1';
+  const killsParam = params.get('achKills');
+  const areasParam = params.get('achAreas');
+  const surviveParam = params.get('achSurvive');
+  if (!resetUnlocked && killsParam === null && areasParam === null && surviveParam === null) {
+    return base;
+  }
+  const seedBase = resetUnlocked ? createInitialAchievementsProfile() : base;
+  const stats = { ...seedBase.stats };
+  if (killsParam !== null && killsParam !== '') {
+    const n = Number(killsParam);
+    if (Number.isFinite(n) && n >= 0) stats.totalKills = Math.floor(n);
+  }
+  if (areasParam !== null && areasParam !== '') {
+    const n = Number(areasParam);
+    if (Number.isFinite(n) && n >= 0) stats.totalAreasDiscovered = Math.floor(n);
+  }
+  if (surviveParam !== null && surviveParam !== '') {
+    const n = Number(surviveParam);
+    if (Number.isFinite(n) && n >= 0) stats.totalSurvivalSeconds = Math.floor(n);
+  }
+  const next = sanitizeAchievementsProfile({
+    stats,
+    unlockedIds: seedBase.unlockedIds,
+    equippedTitleId: seedBase.equippedTitleId,
+  });
+  saveAchievementsProfile(next);
+  return next;
+}
+
+function loadInitialAccountProgression(): AccountProgressionState {
+  const fallbackScore = typeof window !== 'undefined' ? loadBestScore() : 0;
+  const base = loadAccountProgression(fallbackScore);
+  if (typeof window === 'undefined') return base;
+  const params = new URLSearchParams(window.location.search);
+  const pointsParam = params.get('scorePoints');
+  const levelParam = params.get('accountLevel');
+  if (pointsParam === null && levelParam === null) return base;
+
+  const next = sanitizeAccountProgression({
+    scorePoints: pointsParam !== null && pointsParam !== '' ? Number(pointsParam) : base.scorePoints,
+    accountLevel: levelParam !== null && levelParam !== '' ? Number(levelParam) : base.accountLevel,
+    totalScoreSpent: base.totalScoreSpent,
+  });
+  saveAccountProgression(next);
+  return next;
+}
 
 export default function App() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -125,7 +252,27 @@ export default function App() {
     open: false,
     tab: 'weapons',
   });
+  const [marketModal, setMarketModal] = useState<{ open: boolean; tab: 'products' | 'maps' }>({
+    open: false,
+    tab: 'products',
+  });
+  const [mapsModalOpen, setMapsModalOpen] = useState(false);
+  const [achievementsModalOpen, setAchievementsModalOpen] = useState(false);
+  const [accountLevelModalOpen, setAccountLevelModalOpen] = useState(false);
+  const [pauseSavedFeedback, setPauseSavedFeedback] = useState(false);
   const pausedByArsenalRef = useRef(false);
+
+  // Market Wallet (TL), Unlocked Maps, Extra Lives, Achievements, Permanent Levels & Saved Run state
+  const [marketProfile, setMarketProfile] = useState<MarketProfileState>(() =>
+    loadInitialMarketProfile()
+  );
+  const [achievementsProfile, setAchievementsProfile] = useState<AchievementsProfileState>(() =>
+    loadInitialAchievementsProfile()
+  );
+  const [accountProgression, setAccountProgression] = useState<AccountProgressionState>(() =>
+    loadInitialAccountProgression()
+  );
+  const [savedRun, setSavedRun] = useState<SavedRunSnapshot | null>(() => loadSavedRun());
 
   // Firebase Google Auth & Cloud Persistence state
   const [user, setUser] = useState<User | null>(null);
@@ -144,6 +291,11 @@ export default function App() {
   });
   const settingsRef = useRef<GameSettings>(settings);
   const selectedHunterRef = useRef<HunterId>(selectedHunter);
+  const marketProfileRef = useRef<MarketProfileState>(marketProfile);
+  const achievementsProfileRef = useRef<AchievementsProfileState>(achievementsProfile);
+  const accountProgressionRef = useRef<AccountProgressionState>(accountProgression);
+  const savedRunRef = useRef<SavedRunSnapshot | null>(savedRun);
+  const continuousMissionRef = useRef<ContinuousMissionState>(loadContinuousMissionState());
 
   const [hunterPortraits, setHunterPortraits] = useState<Record<HunterId, string | null>>({
     male: null,
@@ -170,6 +322,25 @@ export default function App() {
     selectedHunterRef.current = selectedHunter;
   }, [selectedHunter]);
 
+  useEffect(() => {
+    marketProfileRef.current = marketProfile;
+    engineRef.current?.setSelectedMap(marketProfile.selectedMapId);
+    engineRef.current?.setMarketExtraLives(marketProfile.ownedExtraLives);
+  }, [marketProfile]);
+
+  useEffect(() => {
+    savedRunRef.current = savedRun;
+  }, [savedRun]);
+
+  useEffect(() => {
+    achievementsProfileRef.current = achievementsProfile;
+  }, [achievementsProfile]);
+
+  useEffect(() => {
+    accountProgressionRef.current = accountProgression;
+    engineRef.current?.setAccountLevel(accountProgression.accountLevel);
+  }, [accountProgression]);
+
   const persistCloudProgress = useCallback(
     async (overrides?: {
       bestScore?: number;
@@ -179,6 +350,11 @@ export default function App() {
       selectedHunter?: HunterId;
       characterSkinId?: string;
       settings?: GameSettings;
+      marketProfile?: MarketProfileState;
+      continuousMission?: ContinuousMissionState;
+      savedRun?: SavedRunSnapshot | null;
+      achievementsProfile?: AchievementsProfileState;
+      accountProgression?: AccountProgressionState;
     }) => {
       const activeUser = userRef.current;
       if (!activeUser) return;
@@ -205,6 +381,19 @@ export default function App() {
         savedCoins: mergedCoins,
       };
 
+      const nextMarket = overrides?.marketProfile ?? marketProfileRef.current;
+      const nextMission =
+        overrides?.continuousMission ??
+        engineRef.current?.getContinuousMissionState() ??
+        continuousMissionRef.current;
+      const nextSavedRun =
+        overrides && 'savedRun' in overrides ? overrides.savedRun : savedRunRef.current;
+      const nextAchievements =
+        overrides?.achievementsProfile ??
+        engineRef.current?.getAchievementsProfile() ??
+        achievementsProfileRef.current;
+      const nextProgression = overrides?.accountProgression ?? accountProgressionRef.current;
+
       setCloudSyncing(true);
       try {
         await syncUserCloudSave(activeUser, {
@@ -215,10 +404,19 @@ export default function App() {
           selectedHunter: overrides?.selectedHunter ?? selectedHunterRef.current,
           characterSkinId: 'default',
           settings: overrides?.settings ?? settingsRef.current,
+          marketProfile: nextMarket,
+          continuousMission: nextMission,
+          savedRun: nextSavedRun,
+          achievementsProfile: nextAchievements,
+          accountProgression: nextProgression,
           existingCreatedAt: cloudCreatedAtRef.current,
         });
-        const top = await fetchTopLeaderboard(5);
-        setLeaderboard(top);
+        if (isGoogleAuthUser(activeUser)) {
+          const top = await fetchTopLeaderboard(25);
+          setLeaderboard(top);
+        } else {
+          setLeaderboard([]);
+        }
       } catch (err) {
         console.warn('Cloud save sync skipped:', err);
       } finally {
@@ -258,6 +456,50 @@ export default function App() {
             };
             engineRef.current?.syncBestScoreFromCloud(saved.bestScore);
 
+            // Merge market wallet, extra lives & unlocked maps cleanly
+            const mergedMarket = mergeMarketProfiles(
+              marketProfileRef.current,
+              saved.marketProfile
+            );
+            marketProfileRef.current = mergedMarket;
+            saveMarketProfile(mergedMarket);
+            setMarketProfile(mergedMarket);
+            engineRef.current?.setSelectedMap(mergedMarket.selectedMapId);
+            engineRef.current?.setMarketExtraLives(mergedMarket.ownedExtraLives);
+
+            // Sync continuous mission progress from cloud if ahead
+            engineRef.current?.syncContinuousMissionFromCloud(saved.continuousMission);
+
+            // Merge achievements & titles cleanly across local and cloud
+            const mergedAchievements = mergeAchievementsProfiles(
+              achievementsProfileRef.current,
+              saved.achievementsProfile
+            );
+            achievementsProfileRef.current = mergedAchievements;
+            saveAchievementsProfile(mergedAchievements);
+            setAchievementsProfile(mergedAchievements);
+            engineRef.current?.syncAchievementsProfile(mergedAchievements);
+
+            // Merge spendable scorePoints & permanent accountLevel without resurrecting spent points
+            const mergedProgression = mergeAccountProgression(
+              accountProgressionRef.current,
+              saved.accountProgression
+            );
+            accountProgressionRef.current = mergedProgression;
+            saveAccountProgression(mergedProgression);
+            setAccountProgression(mergedProgression);
+            engineRef.current?.setAccountLevel(mergedProgression.accountLevel);
+
+            // Restore cloud saved run if newer than local saved run
+            if (
+              saved.savedRun &&
+              (!savedRunRef.current || saved.savedRun.savedAtMs > savedRunRef.current.savedAtMs)
+            ) {
+              saveSavedRun(saved.savedRun);
+              savedRunRef.current = saved.savedRun;
+              setSavedRun(saved.savedRun);
+            }
+
             // Apply cloud preferences cleanly
             setSettings(saved.settings);
             saveGameSettings(saved.settings);
@@ -267,7 +509,6 @@ export default function App() {
             engineRef.current?.setSelectedCharacter(saved.selectedHunter, 'default');
           }
 
-          // Ensure initial profile + leaderboard document exist or stay up-to-date
           await persistCloudProgress({
             bestScore: Math.max(cloudStatsRef.current.bestScore, loadBestScore()),
           });
@@ -307,12 +548,27 @@ export default function App() {
     const watchParam = Number(params.get('watch'));
     const startWatchCharges =
       Number.isFinite(watchParam) && watchParam >= 0 && watchParam <= 9 ? watchParam : undefined;
-    const dailyDate = params.get('dailyDate') || undefined;
-    const dailyMission = params.get('dailyMission') || undefined;
     const dailyTargetParam = Number(params.get('dailyTarget'));
     const dailyTarget =
       Number.isFinite(dailyTargetParam) && dailyTargetParam >= 1 && dailyTargetParam <= 500
         ? dailyTargetParam
+        : undefined;
+    const missionIndexParam = params.get('missionIndex');
+    const parsedMissionIndex =
+      missionIndexParam !== null && missionIndexParam !== '' ? Number(missionIndexParam) : NaN;
+    const missionIndex =
+      Number.isFinite(parsedMissionIndex) && parsedMissionIndex >= 0 && parsedMissionIndex <= 100_000
+        ? Math.floor(parsedMissionIndex)
+        : undefined;
+    const hordeDelayParam = Number(params.get('hordeDelay'));
+    const hordeDelay =
+      Number.isFinite(hordeDelayParam) && hordeDelayParam >= 0.5 && hordeDelayParam <= 120
+        ? hordeDelayParam
+        : undefined;
+    const hordeDurationParam = Number(params.get('hordeDuration'));
+    const hordeDuration =
+      Number.isFinite(hordeDurationParam) && hordeDurationParam >= 1.5 && hordeDurationParam <= 60
+        ? hordeDurationParam
         : undefined;
 
     document.body.dataset.state = 'title';
@@ -321,10 +577,14 @@ export default function App() {
       canvas,
       {
         onHudUpdate: (snapshot) => {
+          continuousMissionRef.current = snapshot.continuousMission;
           setHud(snapshot);
         },
         onPhaseChange: (nextPhase, summary) => {
           setPhase(nextPhase);
+          if (nextPhase !== 'paused') {
+            setPauseSavedFeedback(false);
+          }
           if (summary) {
             setRunSummary(summary);
             void persistCloudProgress({
@@ -334,7 +594,6 @@ export default function App() {
               savedCoins: summary.coins,
             });
           } else if (nextPhase === 'shop') {
-            // Sync score/round milestone after every completed round
             void persistCloudProgress({
               bestScore: loadBestScore(),
             });
@@ -343,6 +602,51 @@ export default function App() {
         onPortraitsReady: (portraits) => {
           setHunterPortraits(portraits);
         },
+        onMissionTlEarned: (amountTl, missionState) => {
+          continuousMissionRef.current = missionState;
+          const updated = creditTurkishLira(marketProfileRef.current, amountTl);
+          marketProfileRef.current = updated;
+          saveMarketProfile(updated);
+          setMarketProfile(updated);
+          void persistCloudProgress({
+            marketProfile: updated,
+            continuousMission: missionState,
+          });
+        },
+        onExtraLifeConsumed: () => {
+          const updated = consumeOwnedExtraLife(marketProfileRef.current);
+          marketProfileRef.current = updated;
+          saveMarketProfile(updated);
+          setMarketProfile(updated);
+          void persistCloudProgress({
+            marketProfile: updated,
+          });
+        },
+        onAchievementsUpdated: (nextProfile, newlyUnlocked, bonusTl) => {
+          achievementsProfileRef.current = nextProfile;
+          setAchievementsProfile(nextProfile);
+          if (bonusTl > 0) {
+            const updatedMarket = creditTurkishLira(marketProfileRef.current, bonusTl);
+            marketProfileRef.current = updatedMarket;
+            saveMarketProfile(updatedMarket);
+            setMarketProfile(updatedMarket);
+            void persistCloudProgress({
+              marketProfile: updatedMarket,
+              achievementsProfile: nextProfile,
+            });
+          } else if (newlyUnlocked.length > 0) {
+            void persistCloudProgress({
+              achievementsProfile: nextProfile,
+            });
+          }
+        },
+        onScorePointsEarned: (delta) => {
+          const updated = creditScorePoints(accountProgressionRef.current, delta);
+          if (updated === accountProgressionRef.current) return;
+          accountProgressionRef.current = updated;
+          saveAccountProgression(updated);
+          setAccountProgression(updated);
+        },
       },
       {
         roundDuration: roundDurationOverride,
@@ -350,14 +654,19 @@ export default function App() {
         startCoins,
         startUpgradeLevel,
         startWatchCharges,
-        dailyDate,
-        dailyMission,
         dailyTarget,
+        missionIndex,
+        hordeDelay,
+        hordeDuration,
       }
     );
 
     engineRef.current = engine;
     engine.applySettings(settingsRef.current);
+    engine.setSelectedMap(marketProfileRef.current.selectedMapId);
+    engine.setMarketExtraLives(marketProfileRef.current.ownedExtraLives);
+    engine.syncAchievementsProfile(achievementsProfileRef.current);
+    engine.setAccountLevel(accountProgressionRef.current.accountLevel);
     engine.startLoop();
 
     const hunterParam = params.get('hunter');
@@ -438,6 +747,91 @@ export default function App() {
     }
   };
 
+  const handleOpenMarket = (tab: 'products' | 'maps' = 'products') => {
+    setMapsModalOpen(false);
+    setMarketModal({ open: true, tab });
+  };
+
+  const handleBuyMarketProduct = (productId: MarketProductId) => {
+    const res = purchaseMarketProduct(marketProfileRef.current, productId);
+    if (res.ok) {
+      marketProfileRef.current = res.profile;
+      saveMarketProfile(res.profile);
+      setMarketProfile(res.profile);
+      engineRef.current?.setMarketExtraLives(res.profile.ownedExtraLives);
+      void persistCloudProgress({ marketProfile: res.profile });
+    }
+    return { ok: res.ok, reason: res.reason };
+  };
+
+  const handleBuyMapLicense = (mapId: GameMapId) => {
+    const res = purchaseMapLicense(marketProfileRef.current, mapId);
+    if (res.ok) {
+      marketProfileRef.current = res.profile;
+      saveMarketProfile(res.profile);
+      setMarketProfile(res.profile);
+      void persistCloudProgress({ marketProfile: res.profile });
+    }
+    return { ok: res.ok, reason: res.reason };
+  };
+
+  const handleSelectMap = (mapId: GameMapId) => {
+    const res = selectUnlockedMap(marketProfileRef.current, mapId);
+    if (!res.ok) return;
+    marketProfileRef.current = res.profile;
+    saveMarketProfile(res.profile);
+    setMarketProfile(res.profile);
+    engineRef.current?.setSelectedMap(mapId);
+    void persistCloudProgress({ marketProfile: res.profile });
+  };
+
+  const handleSelectMapAndCloseMarket = (mapId: GameMapId) => {
+    handleSelectMap(mapId);
+    setMarketModal((prev) => ({ ...prev, open: false }));
+  };
+
+  const handlePlaySelectedMap = (mapId: GameMapId) => {
+    const res = selectUnlockedMap(marketProfileRef.current, mapId);
+    if (!res.ok) return;
+    marketProfileRef.current = res.profile;
+    saveMarketProfile(res.profile);
+    setMarketProfile(res.profile);
+    engineRef.current?.setSelectedMap(mapId);
+    engineRef.current?.setMarketExtraLives(res.profile.ownedExtraLives);
+    setMapsModalOpen(false);
+    setMarketModal((prev) => ({ ...prev, open: false }));
+    setArsenalModal((prev) => ({ ...prev, open: false }));
+    setAchievementsModalOpen(false);
+    pausedByArsenalRef.current = false;
+    engineRef.current?.setSelectedCharacter(selectedHunter, 'default');
+    engineRef.current?.applySettings(settings);
+    engineRef.current?.startNewRun();
+    canvasRef.current?.focus();
+    void persistCloudProgress({ marketProfile: res.profile });
+  };
+
+  const handleEquipTitle = (titleId: AchievementId | null) => {
+    const res = equipAchievementTitle(achievementsProfileRef.current, titleId);
+    if (!res.ok) return;
+    achievementsProfileRef.current = res.profile;
+    saveAchievementsProfile(res.profile);
+    setAchievementsProfile(res.profile);
+    engineRef.current?.setEquippedTitle(res.profile.equippedTitleId);
+    void persistCloudProgress({ achievementsProfile: res.profile });
+  };
+
+  const handleBuyAccountLevel = () => {
+    const res = purchaseAccountLevel(accountProgressionRef.current);
+    if (res.ok) {
+      accountProgressionRef.current = res.state;
+      saveAccountProgression(res.state);
+      setAccountProgression(res.state);
+      engineRef.current?.setAccountLevel(res.state.accountLevel);
+      void persistCloudProgress({ accountProgression: res.state });
+    }
+    return { ok: res.ok, cost: res.cost, reason: res.reason };
+  };
+
   const handleEquipWeapon = (id: WeaponId) => {
     engineRef.current?.equipWeapon(id);
   };
@@ -469,10 +863,53 @@ export default function App() {
 
   const handleStart = () => {
     setArsenalModal((prev) => ({ ...prev, open: false }));
+    setMarketModal((prev) => ({ ...prev, open: false }));
+    setMapsModalOpen(false);
+    setAccountLevelModalOpen(false);
+    setPauseSavedFeedback(false);
     pausedByArsenalRef.current = false;
     engineRef.current?.setSelectedCharacter(selectedHunter, 'default');
+    engineRef.current?.setSelectedMap(marketProfileRef.current.selectedMapId);
+    engineRef.current?.setMarketExtraLives(marketProfileRef.current.ownedExtraLives);
+    engineRef.current?.setAccountLevel(accountProgressionRef.current.accountLevel);
     engineRef.current?.applySettings(settings);
     engineRef.current?.startNewRun();
+    canvasRef.current?.focus();
+  };
+
+  const handleSuspendToTitle = () => {
+    setPauseSavedFeedback(false);
+    engineRef.current?.suspendToTitle();
+    void persistCloudProgress({ accountProgression: accountProgressionRef.current });
+  };
+
+  const handleResumePausedRun = () => {
+    setArsenalModal((prev) => ({ ...prev, open: false }));
+    setMarketModal((prev) => ({ ...prev, open: false }));
+    setMapsModalOpen(false);
+    engineRef.current?.resumePausedRun();
+    canvasRef.current?.focus();
+  };
+
+  const handleSaveRun = () => {
+    const snap = engineRef.current?.exportSavedRunSnapshot();
+    if (!snap) return;
+    saveSavedRun(snap);
+    savedRunRef.current = snap;
+    setSavedRun(snap);
+    setPauseSavedFeedback(true);
+    void persistCloudProgress({ savedRun: snap });
+  };
+
+  const handleLoadSavedRun = () => {
+    const target = savedRunRef.current;
+    if (!target) return;
+    setArsenalModal((prev) => ({ ...prev, open: false }));
+    setMarketModal((prev) => ({ ...prev, open: false }));
+    setMapsModalOpen(false);
+    setSelectedHunter(target.hunterId);
+    engineRef.current?.applySettings(settings);
+    engineRef.current?.loadSavedRun(target);
     canvasRef.current?.focus();
   };
 
@@ -486,6 +923,7 @@ export default function App() {
   };
 
   const handleTogglePause = () => {
+    setPauseSavedFeedback(false);
     engineRef.current?.togglePause();
   };
 
@@ -530,6 +968,7 @@ export default function App() {
   };
 
   const handleReturnTitle = () => {
+    setPauseSavedFeedback(false);
     engineRef.current?.returnToTitle();
   };
 
@@ -570,7 +1009,21 @@ export default function App() {
           bestScore={hud.bestScore}
           selectedHunter={selectedHunter}
           portraits={hunterPortraits}
-          dailyMission={hud.dailyMission}
+          continuousMission={hud.continuousMission}
+          marketProfile={marketProfile}
+          achievementsProfile={achievementsProfile}
+          accountProgression={accountProgression}
+          hasPausedRun={hud.hasPausedRun}
+          pausedRunSummary={
+            hud.hasPausedRun
+              ? {
+                  round: hud.round,
+                  score: hud.score,
+                  mapName: isTr ? hud.mapName : hud.mapNameEn,
+                }
+              : null
+          }
+          savedRun={savedRun}
           equippedWeaponId={hud.equippedWeaponId}
           weaponLevels={hud.weaponLevels}
           equippedOutfitId={hud.equippedOutfitId}
@@ -587,7 +1040,13 @@ export default function App() {
           onSelectHunter={handleSelectHunter}
           onEquipOutfit={handleEquipOutfit}
           onOpenArsenal={handleOpenArsenal}
+          onOpenMarket={handleOpenMarket}
+          onOpenMaps={() => setMapsModalOpen(true)}
+          onOpenAchievements={() => setAchievementsModalOpen(true)}
+          onOpenAccountLevel={() => setAccountLevelModalOpen(true)}
           onOpenSettings={() => setSettingsOpen(true)}
+          onResumePausedRun={handleResumePausedRun}
+          onLoadSavedRun={handleLoadSavedRun}
           onStart={handleStart}
         />
       )}
@@ -701,23 +1160,80 @@ export default function App() {
         />
       )}
 
-      {phase === 'paused' && !arsenalModal.open && (
+      {phase === 'paused' && !arsenalModal.open && !achievementsModalOpen && (
         <PauseModal
           hud={hud}
           t={t}
+          language={settings.language}
+          savedFeedback={pauseSavedFeedback}
+          unlockedAchievementsCount={achievementsProfile.unlockedIds.length}
           onResume={handleTogglePause}
+          onSaveRun={handleSaveRun}
+          onOpenAchievements={() => setAchievementsModalOpen(true)}
           onOpenSettings={() => setSettingsOpen(true)}
           onRestart={handleStart}
-          onTitle={handleReturnTitle}
+          onSuspendToTitle={handleSuspendToTitle}
         />
       )}
 
       {phase === 'gameover' && runSummary && (
         <GameOverModal
           summary={runSummary}
+          accountProgression={accountProgression}
+          language={settings.language}
           t={t}
+          onOpenAccountLevel={() => setAccountLevelModalOpen(true)}
           onRestart={handleStart}
           onTitle={handleReturnTitle}
+        />
+      )}
+
+      {accountLevelModalOpen && (
+        <AccountLevelModal
+          progression={accountProgression}
+          achievementsCount={achievementsProfile.unlockedIds.length}
+          highestRound={Math.max(
+            cloudStatsRef.current.highestRound,
+            achievementsProfile.stats.highestRound,
+            hud.highestLevelReached
+          )}
+          unlockedMapsCount={marketProfile.unlockedMapIds.length}
+          isGoogleSignedIn={isGoogleAuthUser(user)}
+          language={settings.language}
+          onBuyLevel={handleBuyAccountLevel}
+          onClose={() => setAccountLevelModalOpen(false)}
+        />
+      )}
+
+      {marketModal.open && (
+        <MarketModal
+          profile={marketProfile}
+          language={settings.language}
+          initialTab={marketModal.tab}
+          onBuyProduct={handleBuyMarketProduct}
+          onBuyMap={handleBuyMapLicense}
+          onSelectMapAndClose={handleSelectMapAndCloseMarket}
+          onClose={() => setMarketModal((prev) => ({ ...prev, open: false }))}
+        />
+      )}
+
+      {mapsModalOpen && (
+        <MapsModal
+          profile={marketProfile}
+          language={settings.language}
+          onSelectMap={handleSelectMap}
+          onPlaySelectedMap={handlePlaySelectedMap}
+          onOpenMarketForMaps={() => handleOpenMarket('maps')}
+          onClose={() => setMapsModalOpen(false)}
+        />
+      )}
+
+      {achievementsModalOpen && (
+        <AchievementsModal
+          profile={achievementsProfile}
+          language={settings.language}
+          onEquipTitle={handleEquipTitle}
+          onClose={() => setAchievementsModalOpen(false)}
         />
       )}
 

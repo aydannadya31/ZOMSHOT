@@ -115,37 +115,26 @@ export function ShopModal({
           </span>
         </div>
 
-        {/* Daily Mission Progress Strip */}
+        {/* Continuous Mission Progress Strip */}
         <div
-          data-testid="shop-daily-mission"
-          className={`px-4 py-2 sm:px-6 border-b flex flex-wrap items-center justify-between gap-2 text-xs ${
-            hud.dailyMission.completed
-              ? 'bg-[#11241d] border-[#2e6b53]'
-              : 'bg-[#171815] border-[#2d2922]'
-          }`}
+          data-testid="shop-continuous-mission"
+          className="px-4 py-2 sm:px-6 border-b border-[#284a3e] bg-[#101c18] flex flex-wrap items-center justify-between gap-2 text-xs"
         >
           <div className="flex items-center gap-2 min-w-0">
-            <span
-              className={`text-[10px] font-bold uppercase tracking-widest shrink-0 ${
-                hud.dailyMission.completed ? 'text-[#62e6b0]' : 'text-[#e8b454]'
-              }`}
-            >
-              {hud.dailyMission.completed ? t.dailyMissionCompleted : t.dailyMission}
+            <span className="text-[10px] font-bold uppercase tracking-widest shrink-0 text-[#6ce8b7]">
+              {isTr
+                ? `DEVAMLI GÖREV #${hud.continuousMission.missionIndex + 1}`
+                : `MISSION #${hud.continuousMission.missionIndex + 1}`}
             </span>
-            <span className="text-[#e6dfd1] font-medium truncate">{hud.dailyMission.title}</span>
+            <span className="text-[#e6dfd1] font-medium truncate">
+              {isTr ? hud.continuousMission.title : hud.continuousMission.titleEn}
+            </span>
           </div>
           <div className="flex items-center gap-2.5 shrink-0 font-mono-num">
-            <span
-              className={`font-bold ${
-                hud.dailyMission.completed ? 'text-[#62e6b0]' : 'text-[#f5edd8]'
-              }`}
-            >
-              {hud.dailyMission.progress}/{hud.dailyMission.target}
+            <span className="font-bold text-[#f5edd8]">
+              {hud.continuousMission.progress}/{hud.continuousMission.target}
             </span>
-            <span className="inline-flex items-center gap-1 font-bold text-[#f5c851]">
-              <CoinIcon className="w-3.5 h-3.5 shrink-0" />
-              +{hud.dailyMission.rewardCoins}
-            </span>
+            <span className="font-bold text-[#62f0b8]">+{hud.continuousMission.rewardTl} ₺</span>
           </div>
         </div>
 

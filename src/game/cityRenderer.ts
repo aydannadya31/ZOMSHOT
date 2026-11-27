@@ -1,5 +1,6 @@
 import { getVehicleModelSpec } from './arsenal';
 import { CHUNK_SIZE, ROAD_WIDTH, seededRandom } from './cityGen';
+import { getGameMapSpec, type GameMapId, type MapBiomePalette } from './maps';
 import type { ProcessedSprite } from './sprites';
 import type {
   ChronoWatchPickup,
@@ -42,9 +43,23 @@ export class CityRenderer {
   private concreteOverlayPattern: CanvasPattern | null = null;
   private roofTarOverlayPattern: CanvasPattern | null = null;
   private groundCache = new Map<string, HTMLCanvasElement>();
+  private mapId: GameMapId = 'standard';
+  private palette: MapBiomePalette = getGameMapSpec('standard').palette;
 
   constructor() {
     this.initPatterns();
+  }
+
+  public setMapId(mapId: GameMapId): void {
+    if (this.mapId === mapId) return;
+    this.mapId = mapId;
+    this.palette = getGameMapSpec(mapId).palette;
+    this.initPatterns();
+    this.clearCache();
+  }
+
+  public getMapId(): GameMapId {
+    return this.mapId;
   }
 
   public clearCache(): void {
@@ -57,11 +72,12 @@ export class CityRenderer {
     if (!tctx) return;
 
     // 1. High-Detail Weathered Damp Asphalt Pattern (256x256 aggregate grain + oil sheen + tar fissures)
+    const pal = this.palette;
     const asphalt = document.createElement('canvas');
     asphalt.width = 256;
     asphalt.height = 256;
     const actx = asphalt.getContext('2d')!;
-    actx.fillStyle = '#202326';
+    actx.fillStyle = pal.asphaltBase;
     actx.fillRect(0, 0, 256, 256);
 
     // Subtle damp mineral/oil patches across road surface
@@ -86,16 +102,16 @@ export class CityRenderer {
       for (let x = 0; x < 256; x += 2) {
         const n = randA();
         if (n < 0.17) {
-          actx.fillStyle = '#17191c';
+          actx.fillStyle = pal.asphaltDark;
           actx.fillRect(x, y, 2, 2);
         } else if (n > 0.87) {
-          actx.fillStyle = '#2b2f33';
+          actx.fillStyle = pal.asphaltLight;
           actx.fillRect(x, y, 2, 2);
         } else if (n > 0.83 && n <= 0.855) {
-          actx.fillStyle = '#36332d';
+          actx.fillStyle = pal.sidewalkDark;
           actx.fillRect(x, y, 2, 2);
         } else if (n > 0.81 && n <= 0.822) {
-          actx.fillStyle = '#3b4148';
+          actx.fillStyle = pal.asphaltLight;
           actx.fillRect(x, y, 1.5, 1.5);
         }
       }
@@ -142,12 +158,12 @@ export class CityRenderer {
     ]);
     this.asphaltPattern = tctx.createPattern(asphalt, 'repeat');
 
-    // 2. Weathered Concrete Sidewalk Slabs (96x96 with joints, hairline fractures & moss)
+    // 2. Weathered Concrete Sidewalk Slabs (96x96 with joints, hairline fractures & biome flecks)
     const sidewalk = document.createElement('canvas');
     sidewalk.width = 96;
     sidewalk.height = 96;
     const sctx = sidewalk.getContext('2d')!;
-    sctx.fillStyle = '#353430';
+    sctx.fillStyle = pal.sidewalkBase;
     sctx.fillRect(0, 0, 96, 96);
 
     const randS = seededRandom(202);
@@ -155,13 +171,13 @@ export class CityRenderer {
       for (let x = 0; x < 96; x += 2) {
         const n = randS();
         if (n < 0.16) {
-          sctx.fillStyle = '#2a2926';
+          sctx.fillStyle = pal.sidewalkDark;
           sctx.fillRect(x, y, 2, 2);
         } else if (n > 0.87) {
-          sctx.fillStyle = '#44413b';
+          sctx.fillStyle = pal.asphaltLight;
           sctx.fillRect(x, y, 2, 2);
         } else if (n > 0.84 && n <= 0.86) {
-          sctx.fillStyle = '#313d2c';
+          sctx.fillStyle = pal.courtyardBase;
           sctx.fillRect(x, y, 2, 2);
         }
       }
@@ -180,7 +196,7 @@ export class CityRenderer {
         sctx.stroke();
       }
     }
-    // Hairline concrete crack & crevice moss
+    // Hairline concrete crack & crevice tint
     sctx.strokeStyle = 'rgba(18, 17, 15, 0.58)';
     sctx.lineWidth = 1;
     sctx.beginPath();
@@ -188,30 +204,30 @@ export class CityRenderer {
     sctx.lineTo(18, 44);
     sctx.lineTo(25, 49);
     sctx.stroke();
-    sctx.fillStyle = 'rgba(54, 72, 42, 0.45)';
+    sctx.fillStyle = pal.hazardGlow;
     sctx.fillRect(31, 6, 2, 10);
     sctx.fillRect(63, 42, 2, 12);
     this.sidewalkPattern = tctx.createPattern(sidewalk, 'repeat');
 
-    // 3. Overgrown Earth / Courtyard Pattern (96x96)
+    // 3. Overgrown Earth / Arena Courtyard Pattern (96x96)
     const yard = document.createElement('canvas');
     yard.width = 96;
     yard.height = 96;
     const yctx = yard.getContext('2d')!;
-    yctx.fillStyle = '#283024';
+    yctx.fillStyle = pal.courtyardBase;
     yctx.fillRect(0, 0, 96, 96);
     const randY = seededRandom(303);
     for (let y = 0; y < 96; y += 2) {
       for (let x = 0; x < 96; x += 2) {
         const n = randY();
         if (n < 0.24) {
-          yctx.fillStyle = '#363026';
+          yctx.fillStyle = pal.sidewalkDark;
           yctx.fillRect(x, y, 2, 2);
         } else if (n > 0.84) {
-          yctx.fillStyle = '#3a4b31';
+          yctx.fillStyle = pal.sidewalkBase;
           yctx.fillRect(x, y, 2, 2);
         } else if (n > 0.8 && n <= 0.82) {
-          yctx.fillStyle = '#474334';
+          yctx.fillStyle = pal.asphaltLight;
           yctx.fillRect(x, y, 2, 2);
         }
       }
@@ -403,8 +419,8 @@ export class CityRenderer {
     drawGrate(blockSize + 2, blockSize + ROAD_WIDTH + 14, false);
     drawGrate(blockSize + ROAD_WIDTH - 10, blockSize - 32, false);
 
-    // Faded, chipped amber-ochre lane dashes
-    gctx.fillStyle = 'rgba(184, 146, 68, 0.28)';
+    // Arena-styled lane dashes
+    gctx.fillStyle = this.palette.laneStripe;
     const mid = blockSize + ROAD_WIDTH * 0.5;
     for (let x = 16; x < blockSize - 24; x += 48) {
       gctx.fillRect(x, mid - 2, 22, 3.5);
@@ -517,11 +533,20 @@ export class CityRenderer {
       ctx.lineTo(p.x, p.y + 7);
       ctx.stroke();
     } else if (p.kind === 'puddle') {
-      ctx.fillStyle = 'rgba(20, 27, 32, 0.55)';
+      const rx = 20 + (p.seed % 10);
+      const ry = 11 + (p.seed % 6);
+      const rot = (p.seed % 5) * 0.3;
+      if (this.mapId !== 'standard') {
+        ctx.fillStyle = this.palette.hazardGlow;
+        ctx.beginPath();
+        ctx.ellipse(p.x, p.y, rx + 7, ry + 5, rot, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = this.palette.hazardColor;
       ctx.beginPath();
-      ctx.ellipse(p.x, p.y, 20 + (p.seed % 10), 11 + (p.seed % 6), (p.seed % 5) * 0.3, 0, Math.PI * 2);
+      ctx.ellipse(p.x, p.y, rx, ry, rot, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = 'rgba(72, 90, 96, 0.18)';
+      ctx.fillStyle = this.mapId === 'standard' ? 'rgba(72, 90, 96, 0.18)' : this.palette.hazardGlow;
       ctx.beginPath();
       ctx.ellipse(p.x - 4, p.y - 2, 10, 4, 0.2, 0, Math.PI * 2);
       ctx.fill();
@@ -656,6 +681,10 @@ export class CityRenderer {
     facadeGrad.addColorStop(1, 'rgba(7, 9, 12, 0.5)');
     ctx.fillStyle = facadeGrad;
     ctx.fillRect(rx - 2, ry + bh - 2, bw + skewX + 4, extH + 4);
+    if (!isSafe && this.mapId !== 'standard') {
+      ctx.fillStyle = this.palette.buildingTint;
+      ctx.fillRect(rx - 2, ry + bh - 2, bw + skewX + 4, extH + 4);
+    }
     ctx.restore();
 
     ctx.beginPath();
@@ -832,6 +861,10 @@ export class CityRenderer {
     ctx.fillRect(rx + 6, ry + 6, bw - 12, bh - 12);
     if (this.roofTarOverlayPattern) {
       ctx.fillStyle = this.roofTarOverlayPattern;
+      ctx.fillRect(rx + 6, ry + 6, bw - 12, bh - 12);
+    }
+    if (!isSafe && this.mapId !== 'standard') {
+      ctx.fillStyle = this.palette.roofTint;
       ctx.fillRect(rx + 6, ry + 6, bw - 12, bh - 12);
     }
 

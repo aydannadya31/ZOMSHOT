@@ -1127,4 +1127,83 @@ export class SoundEngine {
       osc.stop(t + 0.6);
     });
   }
+
+  /**
+   * Low civil-defense horn & distant undead surge roar when a Zombie Horde event triggers.
+   */
+  public playHordeAlert(): void {
+    const ctx = this.ready();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const out = this.getOutputNode()!;
+
+    // Deep brass-like warning horn sweep
+    [0, 0.42].forEach((offset) => {
+      const t = now + offset;
+      const osc = ctx.createOscillator();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(118, t);
+      osc.frequency.linearRampToValueAtTime(156, t + 0.18);
+      osc.frequency.linearRampToValueAtTime(104, t + 0.36);
+
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(460, t);
+      filter.Q.setValueAtTime(2.6, t);
+
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(0.18, t + 0.06);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.38);
+
+      osc.connect(filter);
+      filter.connect(gain);
+      gain.connect(out);
+      osc.start(t);
+      osc.stop(t + 0.4);
+    });
+
+    // Distant rumble noise swell
+    if (this.brownNoiseBuffer) {
+      const roar = ctx.createBufferSource();
+      roar.buffer = this.brownNoiseBuffer;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(220, now);
+      bp.frequency.linearRampToValueAtTime(340, now + 0.45);
+      bp.Q.setValueAtTime(2.0, now);
+      const rGain = ctx.createGain();
+      rGain.gain.setValueAtTime(0.001, now);
+      rGain.gain.linearRampToValueAtTime(0.22, now + 0.25);
+      rGain.gain.exponentialRampToValueAtTime(0.001, now + 0.9);
+      roar.connect(bp);
+      bp.connect(rGain);
+      rGain.connect(out);
+      roar.start(now, 0, 0.92);
+    }
+  }
+
+  /**
+   * Bright golden victory arpeggio when surviving a Zombie Horde and claiming extra gold.
+   */
+  public playHordeSurvived(): void {
+    const ctx = this.ready();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const out = this.getOutputNode()!;
+    [440.0, 554.37, 659.25, 880.0, 1108.73].forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      osc.type = i >= 3 ? 'sine' : 'triangle';
+      const t = now + i * 0.065;
+      osc.frequency.setValueAtTime(freq, t);
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(0.15, t + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.42);
+      osc.connect(gain);
+      gain.connect(out);
+      osc.start(t);
+      osc.stop(t + 0.44);
+    });
+  }
 }

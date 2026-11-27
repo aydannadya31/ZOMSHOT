@@ -1,25 +1,46 @@
 import React from 'react';
-import { Settings } from 'lucide-react';
+import { ArrowUpCircle, Award, BookmarkCheck, Crown, Save, Settings } from 'lucide-react';
+import {
+  formatScorePoints,
+  getNextAccountLevelCost,
+  type AccountProgressionState,
+} from '../game/accountLevel';
+import { ACHIEVEMENTS_CATALOG, getEquippedTitleLabel } from '../game/achievements';
 import type { Translations } from '../game/i18n';
+import type { GameLanguage } from '../game/settings';
 import type { HudSnapshot, RunSummary } from '../game/types';
 
 interface PauseModalProps {
   hud: HudSnapshot;
   t: Translations;
+  language: GameLanguage;
+  savedFeedback: boolean;
+  unlockedAchievementsCount: number;
   onResume: () => void;
+  onSaveRun: () => void;
+  onOpenAchievements: () => void;
   onOpenSettings: () => void;
   onRestart: () => void;
-  onTitle: () => void;
+  onSuspendToTitle: () => void;
 }
 
 export function PauseModal({
   hud,
   t,
+  language,
+  savedFeedback,
+  unlockedAchievementsCount,
   onResume,
+  onSaveRun,
+  onOpenAchievements,
   onOpenSettings,
   onRestart,
-  onTitle,
+  onSuspendToTitle,
 }: PauseModalProps) {
+  const isTr = language === 'tr';
+  const arenaName = isTr ? hud.mapName : hud.mapNameEn;
+  const equippedTitle = getEquippedTitleLabel(hud.equippedTitleId, language);
+
   return (
     <div
       className="fixed inset-0 z-40 flex items-center justify-center p-4 bg-[#0b0d0f]/82 pointer-events-auto"
@@ -29,8 +50,8 @@ export function PauseModal({
       data-testid="pause-modal"
     >
       <div className="w-full max-w-sm bg-[#171a1c] border-2 border-[#4d4437] rounded-lg p-6 shadow-[0_18px_42px_rgba(0,0,0,0.85)]">
-        <div className="text-xs font-semibold uppercase tracking-widest text-[#b5aa98]">
-          {t.roundLabel} {hud.round}
+        <div className="text-xs font-semibold uppercase tracking-widest text-[#b5aa98] truncate">
+          {t.roundLabel} {hud.round} · {arenaName}
         </div>
         <h2
           id="pause-heading"
@@ -38,6 +59,15 @@ export function PauseModal({
         >
           {t.pausedTitle}
         </h2>
+        {equippedTitle && (
+          <div
+            data-testid="pause-equipped-title"
+            className="mt-1 inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#ffd966]"
+          >
+            <Crown className="w-3.5 h-3.5 shrink-0" />
+            <span>{equippedTitle.label}</span>
+          </div>
+        )}
 
         <div className="mt-4 grid grid-cols-3 gap-2 border-y border-[#2c2a26] py-3 text-center">
           <div>
@@ -57,6 +87,7 @@ export function PauseModal({
         <div className="mt-5 flex flex-col gap-2.5">
           <button
             type="button"
+            data-testid="pause-resume-btn"
             onClick={(e) => {
               e.currentTarget.blur();
               onResume();
@@ -65,6 +96,54 @@ export function PauseModal({
           >
             {t.resumeBtn}
           </button>
+
+          <button
+            type="button"
+            data-testid="pause-save-run-btn"
+            onClick={(e) => {
+              e.currentTarget.blur();
+              onSaveRun();
+            }}
+            className="min-h-[44px] w-full px-4 py-2 rounded-md bg-[#162d26] hover:bg-[#1e3d33] text-[#d5ffef] font-semibold text-sm border border-[#45b88f] inline-flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap transition-colors"
+          >
+            {savedFeedback ? (
+              <BookmarkCheck className="w-4 h-4 text-[#62f0b8] shrink-0" />
+            ) : (
+              <Save className="w-4 h-4 text-[#62f0b8] shrink-0" />
+            )}
+            <span>
+              {isTr ? 'Oyunumu Kaydet (Sonra Devam Et)' : 'Save Game (Continue Later)'}
+            </span>
+          </button>
+
+          {savedFeedback && (
+            <div
+              role="status"
+              data-testid="pause-save-feedback"
+              className="text-xs font-medium text-[#70f2bc] bg-[#10241d] border border-[#328564] rounded px-3 py-1.5 text-center"
+            >
+              {isTr
+                ? 'Oyun kaydedildi! Çıksan bile ana menüden devam edebilirsin.'
+                : 'Game saved! You can resume anytime from the main menu.'}
+            </div>
+          )}
+
+          <button
+            type="button"
+            data-testid="pause-achievements-btn"
+            onClick={(e) => {
+              e.currentTarget.blur();
+              onOpenAchievements();
+            }}
+            className="min-h-[44px] w-full px-5 py-2 rounded-md bg-[#211c14] hover:bg-[#2e261a] text-[#f7ebd2] font-semibold text-sm border border-[#8a6c34] inline-flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap"
+          >
+            <Award className="w-4 h-4 text-[#ffd15c]" />
+            <span>
+              {isTr ? 'Başarımlar' : 'Achievements'} ({unlockedAchievementsCount}/
+              {ACHIEVEMENTS_CATALOG.length})
+            </span>
+          </button>
+
           <button
             type="button"
             onClick={(e) => {
@@ -76,6 +155,7 @@ export function PauseModal({
             <Settings className="w-4 h-4 text-[#f2b35e]" />
             <span>{t.settings}</span>
           </button>
+
           <button
             type="button"
             onClick={(e) => {
@@ -86,13 +166,15 @@ export function PauseModal({
           >
             {t.restartBtn}
           </button>
+
           <button
             type="button"
+            data-testid="pause-main-menu-btn"
             onClick={(e) => {
               e.currentTarget.blur();
-              onTitle();
+              onSuspendToTitle();
             }}
-            className="min-h-[44px] w-full px-5 py-2 rounded-md bg-transparent hover:bg-[#23272a] text-[#b0a694] font-semibold text-sm border border-[#302d28] cursor-pointer whitespace-nowrap"
+            className="min-h-[44px] w-full px-5 py-2 rounded-md bg-transparent hover:bg-[#23272a] text-[#d6cbb8] font-semibold text-sm border border-[#423d35] cursor-pointer whitespace-nowrap"
           >
             {t.mainMenuBtn}
           </button>
@@ -104,12 +186,27 @@ export function PauseModal({
 
 interface GameOverModalProps {
   summary: RunSummary;
+  accountProgression: AccountProgressionState;
+  language: GameLanguage;
   t: Translations;
+  onOpenAccountLevel: () => void;
   onRestart: () => void;
   onTitle: () => void;
 }
 
-export function GameOverModal({ summary, t, onRestart, onTitle }: GameOverModalProps) {
+export function GameOverModal({
+  summary,
+  accountProgression,
+  language,
+  t,
+  onOpenAccountLevel,
+  onRestart,
+  onTitle,
+}: GameOverModalProps) {
+  const isTr = language === 'tr';
+  const nextCost = getNextAccountLevelCost(accountProgression.accountLevel);
+  const canBuyLevel = nextCost > 0 && accountProgression.scorePoints >= nextCost;
+
   return (
     <div
       className="fixed inset-0 z-40 flex items-center justify-center p-4 bg-[#0b0d0f]/86 pointer-events-auto"
@@ -141,9 +238,11 @@ export function GameOverModal({ summary, t, onRestart, onTitle }: GameOverModalP
             </div>
           </div>
           <div className="bg-[#121517] border border-[#2b2926] rounded p-3">
-            <div className="text-[11px] uppercase tracking-wider text-[#9c9282]">{t.bestScore}</div>
+            <div className="text-[11px] uppercase tracking-wider text-[#9c9282]">
+              {isTr ? 'Puan Bakiyesi' : 'Point Bank'}
+            </div>
             <div className="font-mono-num text-2xl font-bold text-[#f5c851] mt-0.5">
-              {summary.bestScore}
+              {formatScorePoints(accountProgression.scorePoints)} P
             </div>
           </div>
           <div className="bg-[#121517] border border-[#2b2926] rounded p-3">
@@ -162,7 +261,36 @@ export function GameOverModal({ summary, t, onRestart, onTitle }: GameOverModalP
           </div>
         </div>
 
-        <div className="mt-5 flex flex-col sm:flex-row gap-2.5">
+        <button
+          type="button"
+          data-testid="gameover-account-level-btn"
+          onClick={onOpenAccountLevel}
+          className={`mt-3 w-full min-h-[42px] px-4 py-2 rounded-md border text-xs sm:text-sm font-bold inline-flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+            canBuyLevel
+              ? 'bg-[#2a2113] hover:bg-[#382b17] border-[#e0a642] text-[#ffe8ad]'
+              : 'bg-[#1b1f23] hover:bg-[#23292e] border-[#423b31] text-[#cfc6b6]'
+          }`}
+        >
+          <span className="inline-flex items-center gap-1.5">
+            <ArrowUpCircle className="w-4 h-4 text-[#ffd15c] shrink-0" />
+            <span>
+              {isTr
+                ? `Avcı Seviyesi (Lv.${accountProgression.accountLevel})`
+                : `Hunter Level (Lv.${accountProgression.accountLevel})`}
+            </span>
+          </span>
+          <span className="font-mono-num text-xs text-[#ffd15c]">
+            {canBuyLevel
+              ? isTr
+                ? `Seviye Al! (${formatScorePoints(nextCost)} P)`
+                : `Upgrade! (${formatScorePoints(nextCost)} P)`
+              : nextCost > 0
+                ? `${formatScorePoints(nextCost)} P`
+                : 'MAX'}
+          </span>
+        </button>
+
+        <div className="mt-4 flex flex-col sm:flex-row gap-2.5">
           <button
             type="button"
             data-start="true"

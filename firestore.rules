@@ -2,46 +2,20 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
-    // ===============================================================
-    // Assumed Data Model
-    // ===============================================================
-    // Collection: users
-    // Document ID: {userId} (Firebase Auth UID)
-    // Fields:
-    //   - uid: string (required, == userId, immutable)
-    //   - displayName: string (required, 0..100 chars)
-    //   - email: string (optional, 0..160 chars, private PII)
-    //   - photoURL: string (optional, 0..500 chars)
-    //   - bestScore: number (required, 0..100000000)
-    //   - highestRound: number (required, 1..1000)
-    //   - totalKills: number (required, 0..10000000)
-    //   - savedCoins: number (required, 0..10000000)
-    //   - selectedHunter: string (required, 'male' | 'female')
-    //   - characterSkinId: string (required, 1..32 chars)
-    //   - language: string (required, 'tr' | 'en' | 'de' | 'fr' | 'es')
-    //   - vibrationEnabled: bool (required)
-    //   - musicEnabled: bool (required)
-    //   - sfxEnabled: bool (required)
-    //   - createdAt: timestamp (required, == request.time on create, immutable)
-    //   - updatedAt: timestamp (required, == request.time)
-    //
-    // Collection: leaderboard
-    // Document ID: {userId} (Firebase Auth UID)
-    // Fields (strictly non-PII):
-    //   - uid: string (required, == userId, immutable)
-    //   - displayName: string (required, 1..100 chars)
-    //   - photoURL: string (optional, 0..500 chars)
-    //   - bestScore: number (required, 0..100000000)
-    //   - highestRound: number (required, 1..1000)
-    //   - totalKills: number (required, 0..10000000)
-    //   - characterSkinId: string (required, 1..32 chars)
-    //   - updatedAt: timestamp (required, == request.time)
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
 
     // ===============================================================
-    // Helper Functions
+    // Helper Primitives
     // ===============================================================
     function isSignedIn() {
       return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
     }
 
     function isVerifiedOwner(userId) {
@@ -50,12 +24,19 @@ service cloud.firestore {
         request.auth.token.email_verified == true;
     }
 
-    function isOwner(userId) {
-      return isSignedIn() && request.auth.uid == userId;
+    function isGoogleUser() {
+      return isSignedIn() &&
+        request.auth.token.email_verified == true &&
+        request.auth.token.firebase.sign_in_provider == 'google.com';
+    }
+
+    function isGoogleVerifiedOwner(userId) {
+      return isGoogleUser() && request.auth.uid == userId;
     }
 
     function isValidId(id) {
-      return id is string && id.matches('^[a-zA-Z0-9_-]{1,128}$');
+      return id is string && id.size() >= 1 && id.size() <= 128 &&
+        id.matches('^[a-zA-Z0-9_-]{1,128}$');
     }
 
     function isValidLanguage(lang) {
@@ -71,9 +52,213 @@ service cloud.firestore {
         skinId.matches('^[a-z0-9_-]{1,32}$');
     }
 
+    function isValidShortKey(val) {
+      return val is string && val.size() >= 1 && val.size() <= 32 &&
+        val.matches('^[a-z0-9_]{1,32}$');
+    }
+
     function isValidOptionalUrl(url) {
       return url is string && url.size() <= 500 &&
         (url == '' || url.matches('^https://.*'));
+    }
+
+    function isValidMapId(mapId) {
+      return mapId is string && mapId in [
+        'standard',
+        'industrial_foundry',
+        'toxic_harbor',
+        'frozen_outpost',
+        'crimson_desert',
+        'obsidian_citadel'
+      ];
+    }
+
+    function isValidUnlockedMaps(listVal) {
+      return listVal is list &&
+        listVal.size() >= 1 &&
+        listVal.size() <= 6 &&
+        listVal[0] is string &&
+        listVal.hasOnly([
+          'standard',
+          'industrial_foundry',
+          'toxic_harbor',
+          'frozen_outpost',
+          'crimson_desert',
+          'obsidian_citadel'
+        ]);
+    }
+
+    function isValidAchievementId(val) {
+      return val is string && val in [
+        'kills_25',
+        'kills_150',
+        'kills_500',
+        'kills_1500',
+        'areas_5',
+        'areas_15',
+        'areas_35',
+        'areas_75',
+        'survive_120s',
+        'survive_600s',
+        'survive_1800s',
+        'round_5',
+        'boss_1',
+        'chests_5',
+        'vehicle_kills_25',
+        'houses_3'
+      ];
+    }
+
+    function isValidUnlockedAchievements(listVal) {
+      return listVal is list &&
+        listVal.size() <= 16 &&
+        (listVal.size() == 0 || listVal[0] is string) &&
+        listVal.hasOnly([
+          'kills_25',
+          'kills_150',
+          'kills_500',
+          'kills_1500',
+          'areas_5',
+          'areas_15',
+          'areas_35',
+          'areas_75',
+          'survive_120s',
+          'survive_600s',
+          'survive_1800s',
+          'round_5',
+          'boss_1',
+          'chests_5',
+          'vehicle_kills_25',
+          'houses_3'
+        ]);
+    }
+
+    function isValidAchievementStats(s) {
+      return s is map &&
+        s.keys().hasOnly([
+          'totalKills',
+          'totalAreasDiscovered',
+          'totalSurvivalSeconds',
+          'highestRound',
+          'bossKills',
+          'chestsOpened',
+          'vehicleKills',
+          'houseDiscoveries'
+        ]) &&
+        s.keys().hasAll([
+          'totalKills',
+          'totalAreasDiscovered',
+          'totalSurvivalSeconds',
+          'highestRound',
+          'bossKills',
+          'chestsOpened',
+          'vehicleKills',
+          'houseDiscoveries'
+        ]) &&
+        s.totalKills is number && s.totalKills >= 0 && s.totalKills <= 10000000 &&
+        s.totalAreasDiscovered is number && s.totalAreasDiscovered >= 0 && s.totalAreasDiscovered <= 1000000 &&
+        s.totalSurvivalSeconds is number && s.totalSurvivalSeconds >= 0 && s.totalSurvivalSeconds <= 100000000 &&
+        s.highestRound is number && s.highestRound >= 1 && s.highestRound <= 1000 &&
+        s.bossKills is number && s.bossKills >= 0 && s.bossKills <= 100000 &&
+        s.chestsOpened is number && s.chestsOpened >= 0 && s.chestsOpened <= 100000 &&
+        s.vehicleKills is number && s.vehicleKills >= 0 && s.vehicleKills <= 10000000 &&
+        s.houseDiscoveries is number && s.houseDiscoveries >= 0 && s.houseDiscoveries <= 100000;
+    }
+
+    function isValidUpgradesMap(u) {
+      return u is map &&
+        u.keys().hasOnly(['weapon', 'health', 'speed', 'shield']) &&
+        u.keys().hasAll(['weapon', 'health', 'speed', 'shield']) &&
+        u.weapon is number && u.weapon >= 1 && u.weapon <= 100 &&
+        u.health is number && u.health >= 1 && u.health <= 100 &&
+        u.speed is number && u.speed >= 1 && u.speed <= 100 &&
+        u.shield is number && u.shield >= 1 && u.shield <= 100;
+    }
+
+    function isValidSavedRun(run) {
+      return run is map &&
+        run.keys().hasOnly([
+          'version',
+          'savedAtMs',
+          'mapId',
+          'worldSeed',
+          'hunterId',
+          'round',
+          'timeRemaining',
+          'elapsedInRound',
+          'score',
+          'coins',
+          'kills',
+          'roundKills',
+          'lives',
+          'maxLives',
+          'hp',
+          'shield',
+          'playerX',
+          'playerY',
+          'materials',
+          'timeWatchCharges',
+          'equippedWeaponId',
+          'weaponLevels',
+          'equippedOutfitId',
+          'highestLevelReached',
+          'upgrades',
+          'chunksDiscovered'
+        ]) &&
+        run.keys().hasAll([
+          'version',
+          'savedAtMs',
+          'mapId',
+          'worldSeed',
+          'hunterId',
+          'round',
+          'timeRemaining',
+          'elapsedInRound',
+          'score',
+          'coins',
+          'kills',
+          'roundKills',
+          'lives',
+          'maxLives',
+          'hp',
+          'shield',
+          'playerX',
+          'playerY',
+          'materials',
+          'timeWatchCharges',
+          'equippedWeaponId',
+          'weaponLevels',
+          'equippedOutfitId',
+          'highestLevelReached',
+          'upgrades',
+          'chunksDiscovered'
+        ]) &&
+        run.version is number && run.version == 1 &&
+        run.savedAtMs is number && run.savedAtMs >= 0 && run.savedAtMs <= 9999999999999 &&
+        isValidMapId(run.mapId) &&
+        run.worldSeed is number && run.worldSeed >= 1 && run.worldSeed <= 999999999 &&
+        isValidHunter(run.hunterId) &&
+        run.round is number && run.round >= 1 && run.round <= 500 &&
+        run.timeRemaining is number && run.timeRemaining >= 1 && run.timeRemaining <= 600 &&
+        run.elapsedInRound is number && run.elapsedInRound >= 0 && run.elapsedInRound <= 600 &&
+        run.score is number && run.score >= 0 && run.score <= 100000000 &&
+        run.coins is number && run.coins >= 0 && run.coins <= 10000000 &&
+        run.kills is number && run.kills >= 0 && run.kills <= 10000000 &&
+        run.roundKills is number && run.roundKills >= 0 && run.roundKills <= 1000000 &&
+        run.lives is number && run.lives >= 1 && run.lives <= 15 &&
+        run.maxLives is number && run.maxLives >= 1 && run.maxLives <= 15 &&
+        run.hp is number && run.hp >= 1 && run.hp <= 50000 &&
+        run.shield is number && run.shield >= 0 && run.shield <= 50000 &&
+        run.playerX is number && run.playerX >= -500000 && run.playerX <= 500000 &&
+        run.playerY is number && run.playerY >= -500000 && run.playerY <= 500000 &&
+        run.materials is number && run.materials >= 0 && run.materials <= 999 &&
+        run.timeWatchCharges is number && run.timeWatchCharges >= 0 && run.timeWatchCharges <= 99 &&
+        isValidShortKey(run.equippedWeaponId) &&
+        run.weaponLevels is map && run.weaponLevels.size() <= 12 &&
+        isValidShortKey(run.equippedOutfitId) &&
+        run.highestLevelReached is number && run.highestLevelReached >= 1 && run.highestLevelReached <= 1000 &&
+        isValidUpgradesMap(run.upgrades) &&
+        run.chunksDiscovered is number && run.chunksDiscovered >= 1 && run.chunksDiscovered <= 100000;
     }
 
     function isValidUserProfile(data, userId) {
@@ -92,6 +277,21 @@ service cloud.firestore {
           'vibrationEnabled',
           'musicEnabled',
           'sfxEnabled',
+          'tlBalance',
+          'ownedExtraLives',
+          'unlockedMapIds',
+          'selectedMapId',
+          'missionIndex',
+          'missionProgress',
+          'missionTotalCompleted',
+          'missionTotalTlEarned',
+          'savedRun',
+          'achievementStats',
+          'unlockedAchievementIds',
+          'equippedTitleId',
+          'scorePoints',
+          'accountLevel',
+          'totalScoreSpent',
           'createdAt',
           'updatedAt'
         ]) &&
@@ -125,6 +325,21 @@ service cloud.firestore {
         data.vibrationEnabled is bool &&
         data.musicEnabled is bool &&
         data.sfxEnabled is bool &&
+        (!('tlBalance' in data) || (data.tlBalance is number && data.tlBalance >= 0 && data.tlBalance <= 10000000)) &&
+        (!('ownedExtraLives' in data) || (data.ownedExtraLives is number && data.ownedExtraLives >= 0 && data.ownedExtraLives <= 10)) &&
+        (!('unlockedMapIds' in data) || isValidUnlockedMaps(data.unlockedMapIds)) &&
+        (!('selectedMapId' in data) || isValidMapId(data.selectedMapId)) &&
+        (!('missionIndex' in data) || (data.missionIndex is number && data.missionIndex >= 0 && data.missionIndex <= 100000)) &&
+        (!('missionProgress' in data) || (data.missionProgress is number && data.missionProgress >= 0 && data.missionProgress <= 1000)) &&
+        (!('missionTotalCompleted' in data) || (data.missionTotalCompleted is number && data.missionTotalCompleted >= 0 && data.missionTotalCompleted <= 100000)) &&
+        (!('missionTotalTlEarned' in data) || (data.missionTotalTlEarned is number && data.missionTotalTlEarned >= 0 && data.missionTotalTlEarned <= 10000000)) &&
+        (!('savedRun' in data) || data.savedRun == null || isValidSavedRun(data.savedRun)) &&
+        (!('achievementStats' in data) || isValidAchievementStats(data.achievementStats)) &&
+        (!('unlockedAchievementIds' in data) || isValidUnlockedAchievements(data.unlockedAchievementIds)) &&
+        (!('equippedTitleId' in data) || data.equippedTitleId == null || isValidAchievementId(data.equippedTitleId)) &&
+        (!('scorePoints' in data) || (data.scorePoints is number && data.scorePoints >= 0 && data.scorePoints <= 100000000)) &&
+        (!('accountLevel' in data) || (data.accountLevel is number && data.accountLevel >= 1 && data.accountLevel <= 50)) &&
+        (!('totalScoreSpent' in data) || (data.totalScoreSpent is number && data.totalScoreSpent >= 0 && data.totalScoreSpent <= 100000000)) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp &&
         data.updatedAt == request.time;
@@ -139,6 +354,12 @@ service cloud.firestore {
           'highestRound',
           'totalKills',
           'characterSkinId',
+          'equippedTitleId',
+          'scorePoints',
+          'accountLevel',
+          'achievementsCount',
+          'developmentScore',
+          'rankingScore',
           'updatedAt'
         ]) &&
         data.keys().hasAll([
@@ -157,6 +378,12 @@ service cloud.firestore {
         data.highestRound is number && data.highestRound >= 1 && data.highestRound <= 1000 &&
         data.totalKills is number && data.totalKills >= 0 && data.totalKills <= 10000000 &&
         isValidSkinId(data.characterSkinId) &&
+        (!('equippedTitleId' in data) || data.equippedTitleId == null || isValidAchievementId(data.equippedTitleId)) &&
+        (!('scorePoints' in data) || (data.scorePoints is number && data.scorePoints >= 0 && data.scorePoints <= 100000000)) &&
+        (!('accountLevel' in data) || (data.accountLevel is number && data.accountLevel >= 1 && data.accountLevel <= 50)) &&
+        (!('achievementsCount' in data) || (data.achievementsCount is number && data.achievementsCount >= 0 && data.achievementsCount <= 16)) &&
+        (!('developmentScore' in data) || (data.developmentScore is number && data.developmentScore >= 0 && data.developmentScore <= 1000000)) &&
+        (!('rankingScore' in data) || (data.rankingScore is number && data.rankingScore >= 0 && data.rankingScore <= 200000000)) &&
         data.updatedAt is timestamp &&
         data.updatedAt == request.time;
     }
@@ -175,20 +402,66 @@ service cloud.firestore {
         isVerifiedOwner(userId) &&
         isValidUserProfile(request.resource.data, userId) &&
         request.resource.data.uid == resource.data.uid &&
-        request.resource.data.createdAt == resource.data.createdAt;
+        request.resource.data.createdAt == resource.data.createdAt &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'displayName',
+          'email',
+          'photoURL',
+          'bestScore',
+          'highestRound',
+          'totalKills',
+          'savedCoins',
+          'selectedHunter',
+          'characterSkinId',
+          'language',
+          'vibrationEnabled',
+          'musicEnabled',
+          'sfxEnabled',
+          'tlBalance',
+          'ownedExtraLives',
+          'unlockedMapIds',
+          'selectedMapId',
+          'missionIndex',
+          'missionProgress',
+          'missionTotalCompleted',
+          'missionTotalTlEarned',
+          'savedRun',
+          'achievementStats',
+          'unlockedAchievementIds',
+          'equippedTitleId',
+          'scorePoints',
+          'accountLevel',
+          'totalScoreSpent',
+          'updatedAt'
+        ]);
       allow delete: if isValidId(userId) && isVerifiedOwner(userId);
     }
 
     match /leaderboard/{userId} {
-      allow get, list: if isSignedIn();
+      allow get, list: if isGoogleUser();
       allow create: if isValidId(userId) &&
-        isVerifiedOwner(userId) &&
+        isGoogleVerifiedOwner(userId) &&
         isValidLeaderboardEntry(request.resource.data, userId);
       allow update: if isValidId(userId) &&
-        isVerifiedOwner(userId) &&
+        isGoogleVerifiedOwner(userId) &&
         isValidLeaderboardEntry(request.resource.data, userId) &&
-        request.resource.data.uid == resource.data.uid;
-      allow delete: if isValidId(userId) && isVerifiedOwner(userId);
+        request.resource.data.uid == resource.data.uid &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'displayName',
+          'photoURL',
+          'bestScore',
+          'highestRound',
+          'totalKills',
+          'characterSkinId',
+          'equippedTitleId',
+          'scorePoints',
+          'accountLevel',
+          'achievementsCount',
+          'developmentScore',
+          'rankingScore',
+          'updatedAt'
+        ]);
+      allow delete: if isValidId(userId) && isGoogleVerifiedOwner(userId);
     }
   }
 }

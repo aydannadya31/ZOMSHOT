@@ -1,10 +1,13 @@
+import type { AchievementId, MedalTier } from './achievements';
 import type {
   OutfitId,
   WeaponId,
   WeaponLevelsMap,
   ZombieInspectionSession,
 } from './arsenal';
-import type { DailyMissionState } from './dailyMission';
+import type { ContinuousMissionState } from './continuousMissions';
+import type { HordeAlertToast, HordeHudState, HordeRewardToast } from './hordeEvent';
+import type { GameMapId } from './maps';
 
 export type GamePhase = 'title' | 'playing' | 'time_freeze' | 'shop' | 'paused' | 'gameover';
 
@@ -353,6 +356,18 @@ export interface DailyMissionToast {
   id: number;
   title: string;
   rewardCoins: number;
+  rewardTl: number;
+}
+
+export interface AchievementToast {
+  id: number;
+  achievementId: AchievementId;
+  nameTr: string;
+  nameEn: string;
+  titleTr: string;
+  titleEn: string;
+  tier: MedalTier;
+  rewardTl: number;
 }
 
 export interface MinimapBlip {
@@ -432,8 +447,18 @@ export interface HudSnapshot {
   lifestealActive: boolean;
   autoFire: boolean;
   muted: boolean;
-  dailyMission: DailyMissionState;
+  mapId: GameMapId;
+  mapName: string;
+  mapNameEn: string;
+  hasPausedRun: boolean;
+  continuousMission: ContinuousMissionState;
   missionToast: DailyMissionToast | null;
+  achievementToast: AchievementToast | null;
+  equippedTitleId: AchievementId | null;
+  accountLevel: number;
+  hordeEvent: HordeHudState;
+  hordeAlertToast: HordeAlertToast | null;
+  hordeToast: HordeRewardToast | null;
   tookDamageThisRound: boolean;
   minimapBlips: MinimapBlip[];
   minimapObstacles: Array<{ dx: number; dy: number; w: number; h: number; isSafeHouse?: boolean }>;

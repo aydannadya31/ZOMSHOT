@@ -1,4 +1,18 @@
 import {
+  MAX_ACCOUNT_LEVEL,
+  computeAccountLevelBonus,
+} from './accountLevel';
+import {
+  ACHIEVEMENTS_CATALOG,
+  evaluateAchievementProgress,
+  loadAchievementsProfile,
+  sanitizeAchievementsProfile,
+  saveAchievementsProfile,
+  type AchievementId,
+  type AchievementSpec,
+  type AchievementsProfileState,
+} from './achievements';
+import {
   OUTFIT_MAP,
   WEAPONS_CATALOG,
   applyWeaponPurchaseOrUpgrade,
@@ -79,13 +93,34 @@ import {
 } from './vehiclesAndCorpses';
 import { getStridePixels, getWalkFrameIndex } from './walkCycle';
 import {
-  applyDailyMissionEvent,
-  getLocalDateKey,
-  loadDailyMissionState,
-  saveDailyMissionState,
-  type DailyMissionEvent,
-  type DailyMissionState,
-} from './dailyMission';
+  applyHordeDifficulty,
+  computeHordeDuration,
+  computeHordeInitialBurst,
+  createInitialHordeState,
+  stepHordeEvent,
+  toHordeHudState,
+  type HordeAlertToast,
+  type HordeConfig,
+  type HordeEventState,
+  type HordeRewardToast,
+} from './hordeEvent';
+import {
+  applyContinuousMissionEvent,
+  buildContinuousMission,
+  loadContinuousMissionState,
+  saveContinuousMissionState,
+  syncContinuousMissionContext,
+  type ContinuousMissionContext,
+  type ContinuousMissionEvent,
+  type ContinuousMissionState,
+} from './continuousMissions';
+import {
+  applyMapDifficultyToWave,
+  getGameMapSpec,
+  scaleZombieStatsForMap,
+  type GameMapId,
+} from './maps';
+import { sanitizeSavedRunSnapshot, type SavedRunSnapshot } from './savedRun';
 import { computeSpatialAudioMix, shouldTriggerAmbientGrowl } from './soundProfiles';
 import {
   createHouseInteriorSession,
@@ -94,6 +129,7 @@ import {
   type HouseLootOutcome,
 } from './safeHouseInterior';
 import type {
+  AchievementToast,
   AcidPool,
   ChestToast,
   ChronoWatchPickup,
@@ -161,6 +197,14 @@ export interface EngineCallbacks {
   onHudUpdate: (snapshot: HudSnapshot) => void;
   onPhaseChange: (phase: GamePhase, summary: RunSummary | null) => void;
   onPortraitsReady?: (portraits: Record<HunterId, string | null>) => void;
+  onMissionTlEarned?: (amountTl: number, missionState: ContinuousMissionState) => void;
+  onExtraLifeConsumed?: () => void;
+  onAchievementsUpdated?: (
+    profile: AchievementsProfileState,
+    newlyUnlocked: AchievementSpec[],
+    bonusTl: number
+  ) => void;
+  onScorePointsEarned?: (delta: number) => void;
 }
 
 export class GameEngine {
@@ -195,6 +239,11 @@ export class GameEngine {
   private combo = 0;
   private comboTimer = 0;
   private lives = MAX_LIVES;
+  private maxLivesForRun = MAX_LIVES;
+  private marketExtraLives = 0;
+  private selectedMapId: GameMapId = 'standard';
+  private activeRunMapId: GameMapId = 'standard';
+  private hasPausedRun = false;
   private bossDefeated = false;
   private bossVictoryTimer = 0;
   private startRoundOverride = 1;
@@ -209,6 +258,8 @@ export class GameEngine {
   private weaponLevels: WeaponLevelsMap = createInitialWeaponLevels();
   private equippedOutfitId: OutfitId = 'street_leather';
   private highestLevelReached = 1;
+  private accountLevel = 1;
+  private bankedRunScore = 0;
   private timeWatchCharges = 0;
   private zombieInspection: ZombieInspectionSession | null = null;
 
@@ -225,13 +276,24 @@ export class GameEngine {
   private nextToastId = 1;
   private activeToast: ChestToast | null = null;
   private toastTimer = 0;
-  private dailyMission!: DailyMissionState;
-  private dailyDateOverride?: string;
-  private dailyMissionIdOverride?: string;
-  private dailyTargetOverride?: number;
+  private continuousMission!: ContinuousMissionState;
+  private missionTargetOverride?: number;
   private tookDamageThisRound = false;
+  private noDamageStreakSeconds = 0;
+  private noDamageStreakAccum = 0;
   private missionToast: DailyMissionToast | null = null;
   private missionToastTimer = 0;
+  private achievementsProfile: AchievementsProfileState = loadAchievementsProfile();
+  private achievementToast: AchievementToast | null = null;
+  private achievementToastTimer = 0;
+  private hordeConfigOverride?: Partial<HordeConfig>;
+  private hordeState: HordeEventState = createInitialHordeState();
+  private hordeAlertToast: HordeAlertToast | null = null;
+  private hordeAlertToastTimer = 0;
+  private hordeToast: HordeRewardToast | null = null;
+  private hordeToastTimer = 0;
+  private survivalSecAccumulator = 0;
+  private pendingSurvivalSeconds = 0;
 
   // World & entities
   private chunks = new Map<string, CityChunk>();
@@ -306,6 +368,9 @@ export class GameEngine {
           dailyDate?: string;
           dailyMission?: string;
           dailyTarget?: number;
+          missionIndex?: number;
+          hordeDelay?: number;
+          hordeDuration?: number;
         }
   ) {
     this.canvas = canvas;
@@ -331,6 +396,7 @@ export class GameEngine {
       this.roundDuration = roundDurationOverride;
       this.timeRemaining = roundDurationOverride;
     }
+    let forcedMissionIndex: number | undefined;
     if (typeof options === 'object' && options) {
       if (options.startRound && options.startRound >= 1 && options.startRound <= 50) {
         this.startRoundOverride = Math.floor(options.startRound);
@@ -348,22 +414,47 @@ export class GameEngine {
       if (options.startWatchCharges && options.startWatchCharges >= 0 && options.startWatchCharges <= 9) {
         this.startWatchOverride = Math.floor(options.startWatchCharges);
       }
-      if (options.dailyDate) {
-        this.dailyDateOverride = options.dailyDate;
-      }
-      if (options.dailyMission) {
-        this.dailyMissionIdOverride = options.dailyMission;
-      }
       if (options.dailyTarget && options.dailyTarget >= 1 && options.dailyTarget <= 500) {
-        this.dailyTargetOverride = Math.floor(options.dailyTarget);
+        this.missionTargetOverride = Math.floor(options.dailyTarget);
+      }
+      if (
+        options.missionIndex !== undefined &&
+        Number.isFinite(options.missionIndex) &&
+        options.missionIndex >= 0 &&
+        options.missionIndex <= 100_000
+      ) {
+        forcedMissionIndex = Math.floor(options.missionIndex);
+      }
+      if (
+        (options.hordeDelay !== undefined && Number.isFinite(options.hordeDelay) && options.hordeDelay >= 0.5) ||
+        (options.hordeDuration !== undefined && Number.isFinite(options.hordeDuration) && options.hordeDuration >= 1.5)
+      ) {
+        this.hordeConfigOverride = {
+          ...(options.hordeDelay !== undefined && options.hordeDelay >= 0.5
+            ? {
+                firstIntervalSec: options.hordeDelay,
+                repeatIntervalSec: Math.max(4, options.hordeDelay * 2),
+                warningDurationSec: options.hordeDelay <= 3 ? 1.1 : 3,
+              }
+            : {}),
+          ...(options.hordeDuration !== undefined && options.hordeDuration >= 1.5
+            ? { baseDurationSec: options.hordeDuration }
+            : {}),
+        };
       }
     }
 
-    this.dailyMission = loadDailyMissionState(
-      this.dailyDateOverride ?? getLocalDateKey(),
-      this.dailyMissionIdOverride,
-      this.dailyTargetOverride
-    );
+    this.continuousMission =
+      forcedMissionIndex !== undefined
+        ? buildContinuousMission(
+            forcedMissionIndex,
+            forcedMissionIndex,
+            0,
+            0,
+            this.missionTargetOverride,
+            this.getMissionContext()
+          )
+        : loadContinuousMissionState(this.missionTargetOverride, this.getMissionContext());
 
     this.isTouchDevice =
       typeof window !== 'undefined' &&
@@ -472,7 +563,10 @@ export class GameEngine {
       const rawDt = (now - this.lastTimestamp) / 1000;
       this.lastTimestamp = now;
       const dt = Math.min(Math.max(rawDt, 0), 0.05);
-      if (this.phase === 'title' || (this.phase === 'playing' && !this.activeHouseInterior)) {
+      if (
+        (this.phase === 'title' && !this.hasPausedRun) ||
+        (this.phase === 'playing' && !this.activeHouseInterior)
+      ) {
         this.update(dt);
         this.render();
       }
@@ -507,6 +601,119 @@ export class GameEngine {
     this.pushHudSnapshot();
   }
 
+  public setSelectedMap(mapId: GameMapId): void {
+    this.selectedMapId = mapId;
+    if (this.phase === 'title' && !this.hasPausedRun) {
+      this.activeRunMapId = mapId;
+      this.cityRenderer.setMapId(mapId);
+      this.chunks.clear();
+      this.ensureSurroundingChunks(this.player.x, this.player.y, 2);
+      this.continuousMission = syncContinuousMissionContext(
+        this.continuousMission,
+        this.getMissionContext(),
+        this.missionTargetOverride
+      );
+      this.render();
+    }
+    this.pushHudSnapshot();
+  }
+
+  private getMissionContext(): ContinuousMissionContext {
+    return {
+      playerLevel: Math.max(this.round, this.highestLevelReached),
+      mapId: this.phase === 'title' && !this.hasPausedRun ? this.selectedMapId : this.activeRunMapId,
+    };
+  }
+
+  public setMarketExtraLives(extraLives: number): void {
+    const safe = Math.max(0, Math.min(10, Math.floor(Number.isFinite(extraLives) ? extraLives : 0)));
+    const prev = this.marketExtraLives;
+    this.marketExtraLives = safe;
+
+    // If player purchased extra lives while a run is suspended or paused, apply delta immediately!
+    if ((this.hasPausedRun || this.phase === 'paused' || this.phase === 'shop') && safe > prev) {
+      const delta = safe - prev;
+      this.lives = Math.min(15, this.lives + delta);
+      this.maxLivesForRun = Math.max(this.maxLivesForRun, MAX_LIVES + safe, this.lives);
+    } else if (this.phase === 'title' && !this.hasPausedRun) {
+      this.maxLivesForRun = MAX_LIVES + safe;
+      this.lives = this.maxLivesForRun;
+    }
+    this.pushHudSnapshot();
+  }
+
+  public syncContinuousMissionFromCloud(cloudMission: ContinuousMissionState): void {
+    const local = this.continuousMission;
+    const useCloud =
+      cloudMission.totalCompleted > local.totalCompleted ||
+      (cloudMission.missionIndex === local.missionIndex && cloudMission.progress > local.progress);
+    if (useCloud) {
+      this.continuousMission = buildContinuousMission(
+        cloudMission.missionIndex,
+        cloudMission.totalCompleted,
+        Math.max(cloudMission.totalTlEarned, local.totalTlEarned),
+        cloudMission.progress,
+        this.missionTargetOverride,
+        this.getMissionContext()
+      );
+      saveContinuousMissionState(this.continuousMission);
+      this.pushHudSnapshot();
+    }
+  }
+
+  public getContinuousMissionState(): ContinuousMissionState {
+    return { ...this.continuousMission };
+  }
+
+  public syncAchievementsProfile(profile: AchievementsProfileState): void {
+    this.achievementsProfile = sanitizeAchievementsProfile(profile);
+    this.pushHudSnapshot();
+  }
+
+  public getAchievementsProfile(): AchievementsProfileState {
+    return {
+      stats: { ...this.achievementsProfile.stats },
+      unlockedIds: [...this.achievementsProfile.unlockedIds],
+      equippedTitleId: this.achievementsProfile.equippedTitleId,
+    };
+  }
+
+  public setEquippedTitle(titleId: AchievementId | null): void {
+    if (titleId !== null && !this.achievementsProfile.unlockedIds.includes(titleId)) {
+      return;
+    }
+    this.achievementsProfile = {
+      ...this.achievementsProfile,
+      equippedTitleId: titleId,
+    };
+    saveAchievementsProfile(this.achievementsProfile);
+    this.pushHudSnapshot();
+  }
+
+  public setAccountLevel(level: number): void {
+    const safeLevel = Math.max(1, Math.min(MAX_ACCOUNT_LEVEL, Math.floor(Number.isFinite(level) ? level : 1)));
+    this.accountLevel = safeLevel;
+    this.persistHighestLevel(safeLevel);
+    if (this.phase === 'title') {
+      const stats = this.getEffectivePlayerStats(false, false);
+      this.player.maxHp = stats.maxHp;
+      this.player.hp = stats.maxHp;
+      this.player.displayHp = stats.maxHp;
+      this.player.maxShield = stats.maxShield;
+      this.player.shield = stats.maxShield;
+      this.render();
+    }
+    this.pushHudSnapshot();
+  }
+
+  private flushEarnedScorePoints(): void {
+    const current = Math.max(0, Math.round(this.score));
+    const delta = current - this.bankedRunScore;
+    if (delta <= 0) return;
+    this.bankedRunScore = current;
+    this.callbacks.onScorePointsEarned?.(delta);
+  }
+
   private getEffectivePlayerStats(weaponBoostActive: boolean, speedBoostActive: boolean) {
     const base = computePlayerStats(
       this.upgrades,
@@ -523,13 +730,22 @@ export class GameEngine {
       this.hunterId
     );
     const outfit = OUTFIT_MAP[this.equippedOutfitId];
+    const accountBonus = computeAccountLevelBonus(this.accountLevel);
+    const speedMult =
+      (1 + (outfit?.bonusSpeedPct ?? 0) / 100) * (1 + accountBonus.bonusSpeedPct / 100);
+    const damageWithAccountBonus = Math.round(
+      wStats.damage * (1 + accountBonus.bonusDamagePct / 100)
+    );
     return {
       ...base,
-      maxHp: base.maxHp + (outfit?.bonusHp ?? 0),
-      maxShield: base.maxShield + (outfit?.bonusShield ?? 0),
-      moveSpeed: Math.round(base.moveSpeed * (1 + (outfit?.bonusSpeedPct ?? 0) / 100)),
-      passiveDamageReduction: Math.min(0.62, base.passiveDamageReduction + (outfit?.bonusArmor ?? 0)),
-      damage: wStats.damage,
+      maxHp: base.maxHp + (outfit?.bonusHp ?? 0) + accountBonus.bonusMaxHp,
+      maxShield: base.maxShield + (outfit?.bonusShield ?? 0) + accountBonus.bonusMaxShield,
+      moveSpeed: Math.round(base.moveSpeed * speedMult),
+      passiveDamageReduction: Math.min(
+        0.68,
+        base.passiveDamageReduction + (outfit?.bonusArmor ?? 0) + accountBonus.bonusArmor
+      ),
+      damage: damageWithAccountBonus,
       fireInterval: wStats.fireInterval,
       pellets: wStats.pellets,
       spreadRad: wStats.spreadRad,
@@ -752,7 +968,11 @@ export class GameEngine {
     }
     this.clearInputs();
 
-    this.worldSeed = 7391 + Math.floor(Math.random() * 5000);
+    this.hasPausedRun = false;
+    this.activeRunMapId = this.selectedMapId;
+    const mapSpec = getGameMapSpec(this.activeRunMapId);
+    this.cityRenderer.setMapId(this.activeRunMapId);
+    this.worldSeed = mapSpec.worldSeedSalt + Math.floor(Math.random() * 5000);
     this.chunks.clear();
     this.cityRenderer.clearCache();
     this.discoveredChunks.clear();
@@ -762,7 +982,8 @@ export class GameEngine {
     this.materialPickups.clear();
     this.explosiveBarrels.clear();
     this.playerBarricades = [];
-    this.materials = 2;
+    const accountBonus = computeAccountLevelBonus(this.accountLevel);
+    this.materials = 2 + accountBonus.bonusStartingMaterials;
     this.nearbySafeHouse = null;
     this.isRestingOnRoof = false;
     this.restingBuilding = null;
@@ -785,7 +1006,7 @@ export class GameEngine {
     for (let i = 0; i < this.particles.length; i++) this.particles[i].active = false;
 
     this.round = this.startRoundOverride;
-    this.persistHighestLevel(this.round);
+    this.persistHighestLevel(Math.max(this.round, this.accountLevel));
     this.timeWatchCharges = this.startWatchOverride;
     this.zombieInspection = null;
     this.weaponLevels = createInitialWeaponLevels();
@@ -795,12 +1016,14 @@ export class GameEngine {
     this.timeRemaining = this.roundDuration;
     this.elapsedInRound = 0;
     this.score = 0;
-    this.coins = this.startCoinsOverride;
+    this.bankedRunScore = 0;
+    this.coins = this.startCoinsOverride + accountBonus.startingCoins;
     this.kills = 0;
     this.roundKills = 0;
     this.combo = 0;
     this.comboTimer = 0;
-    this.lives = MAX_LIVES;
+    this.maxLivesForRun = MAX_LIVES + this.marketExtraLives;
+    this.lives = this.maxLivesForRun;
     this.bossDefeated = false;
     this.bossVictoryTimer = 0;
     this.upgrades =
@@ -820,9 +1043,23 @@ export class GameEngine {
     this.toastTimer = 0;
     this.missionToast = null;
     this.missionToastTimer = 0;
+    this.achievementToast = null;
+    this.achievementToastTimer = 0;
+    this.survivalSecAccumulator = 0;
+    this.pendingSurvivalSeconds = 0;
     this.tookDamageThisRound = false;
-    this.refreshDailyMissionIfRolledOver();
+    this.noDamageStreakSeconds = 0;
+    this.noDamageStreakAccum = 0;
+    this.continuousMission = syncContinuousMissionContext(
+      this.continuousMission,
+      this.getMissionContext(),
+      this.missionTargetOverride
+    );
+    if (this.continuousMission.kind === 'no_damage_streak' && this.continuousMission.progress > 0) {
+      this.continuousMission = { ...this.continuousMission, progress: 0 };
+    }
     this.spawnTimer = 1.1;
+    this.resetHordeEvent();
 
     this.player = this.createFreshPlayer();
     this.camX = this.player.x;
@@ -836,17 +1073,155 @@ export class GameEngine {
       this.spawnRoundBoss();
     }
 
+    if (accountBonus.bonusLevels > 0) {
+      this.addFloatingText(
+        this.player.x,
+        this.player.y - 46,
+        `AVCI LV.${this.accountLevel} AVANTAJI (+${accountBonus.bonusMaxHp} CAN · +${accountBonus.startingCoins} ALTIN)`,
+        '#ffd15c',
+        1.15
+      );
+    }
+
+    this.recordAchievementDelta({ roundReached: this.round });
     this.setPhase('playing', null);
     this.pushHudSnapshot();
   }
 
+  private getEffectiveWaveDifficulty(elapsed: number) {
+    const base = computeWaveDifficulty(this.round, elapsed);
+    return applyMapDifficultyToWave(base, getGameMapSpec(this.activeRunMapId));
+  }
+
+  private resetHordeEvent(): void {
+    const mapSpec = getGameMapSpec(this.activeRunMapId);
+    this.hordeState = createInitialHordeState(this.round, mapSpec.order, this.hordeConfigOverride);
+    this.hordeAlertToast = null;
+    this.hordeAlertToastTimer = 0;
+    this.hordeToast = null;
+    this.hordeToastTimer = 0;
+  }
+
+  private updateHordeEvent(dt: number): void {
+    const mapSpec = getGameMapSpec(this.activeRunMapId);
+    const { state, events } = stepHordeEvent(this.hordeState, dt, {
+      round: this.round,
+      mapOrder: mapSpec.order,
+      config: this.hordeConfigOverride,
+    });
+    this.hordeState = state;
+
+    if (events.warningStarted) {
+      this.sound.playHordeAlert();
+      this.trauma = Math.min(0.65, this.trauma + 0.24);
+      this.hordeAlertToast = {
+        id: this.nextToastId++,
+        kind: 'warning',
+        waveNumber: state.waveNumber,
+        burstCount: computeHordeInitialBurst(this.round, mapSpec.order),
+        durationSec: Math.round(computeHordeDuration(this.round, this.hordeConfigOverride)),
+        rewardCoins: state.rewardCoins,
+      };
+      this.hordeAlertToastTimer = Math.max(2.6, state.totalPhaseDuration + 0.2);
+      this.addFloatingText(
+        this.player.x,
+        this.player.y - 52,
+        `ZOMBİ SÜRÜSÜ #${state.waveNumber} YAKLAŞIYOR!`,
+        '#ff7e47',
+        1.28
+      );
+      this.pushHudSnapshot();
+    }
+
+    if (events.hordeStarted) {
+      this.trauma = Math.min(0.75, this.trauma + 0.36);
+      const burst = Math.max(4, events.burstCount);
+      this.hordeAlertToast = {
+        id: this.nextToastId++,
+        kind: 'started',
+        waveNumber: state.waveNumber,
+        burstCount: burst,
+        durationSec: Math.max(1, Math.round(state.totalPhaseDuration)),
+        rewardCoins: state.rewardCoins,
+      };
+      this.hordeAlertToastTimer = Math.min(4.0, Math.max(2.4, state.totalPhaseDuration * 0.65));
+      this.addFloatingText(
+        this.player.x,
+        this.player.y - 54,
+        `ZOMBİ SÜRÜSÜ BAŞLADI! (+${state.rewardCoins} ALTIN)`,
+        '#ff4242',
+        1.32
+      );
+      const hordeDiff = applyHordeDifficulty(
+        this.getEffectiveWaveDifficulty(this.elapsedInRound),
+        true
+      );
+      for (let i = 0; i < burst; i++) {
+        this.spawnZombieOffscreen(hordeDiff);
+      }
+      this.spawnTimer = 0.25;
+      this.pushHudSnapshot();
+    }
+
+    if (events.hordeSurvived) {
+      const { waveNumber, rewardCoins, bonusScore } = events.hordeSurvived;
+      this.coins += rewardCoins;
+      this.score += bonusScore;
+      this.flushEarnedScorePoints();
+      this.sound.playHordeSurvived();
+      this.hordeAlertToast = null;
+      this.hordeAlertToastTimer = 0;
+      this.hordeToast = {
+        id: this.nextToastId++,
+        waveNumber,
+        rewardCoins,
+        bonusScore,
+      };
+      this.hordeToastTimer = 4.6;
+      this.addFloatingText(
+        this.player.x,
+        this.player.y - 54,
+        `SÜRÜ ATLATILDI! +${rewardCoins} ALTIN`,
+        '#ffd15c',
+        1.3
+      );
+      this.burstParticles(
+        this.player.x,
+        this.player.y - 12,
+        20,
+        ['#ffd15c', '#ff9d3b', '#fff0b3'],
+        50,
+        200,
+        3,
+        6,
+        0.3,
+        0.65
+      );
+      this.pushHudSnapshot();
+    }
+  }
+
   private spawnOpeningZombies(): void {
+    const mapSpec = getGameMapSpec(this.activeRunMapId);
     const spots: Array<{ x: number; y: number; arch: ZombieArchetype; variant: ZombieGender }> = [
       { x: this.player.x + 390, y: this.player.y + 18, arch: 'walker', variant: 'male' },
       { x: this.player.x - 410, y: this.player.y - 24, arch: 'runner', variant: 'female' },
       { x: this.player.x + 14, y: this.player.y + 390, arch: 'spitter', variant: 'female' },
       { x: this.player.x - 16, y: this.player.y - 430, arch: 'brute', variant: 'male' },
     ];
+    // Paid harder arenas spawn extra opening pressure zombies tailored to their biome
+    if (mapSpec.order >= 1) {
+      const extraSpots: Array<{ x: number; y: number; arch: ZombieArchetype; variant: ZombieGender }> = [
+        { x: this.player.x + 320, y: this.player.y - 310, arch: mapSpec.id === 'toxic_harbor' ? 'spitter' : 'brute', variant: 'male' },
+        { x: this.player.x - 320, y: this.player.y + 310, arch: 'runner', variant: 'female' },
+        { x: this.player.x + 450, y: this.player.y + 160, arch: mapSpec.id === 'frozen_outpost' ? 'runner' : 'spitter', variant: 'male' },
+        { x: this.player.x - 450, y: this.player.y - 160, arch: 'brute', variant: 'female' },
+      ];
+      const extraCount = Math.min(extraSpots.length, mapSpec.order);
+      for (let i = 0; i < extraCount; i++) {
+        spots.push(extraSpots[i]);
+      }
+    }
     for (const s of spots) {
       const obs = this.getNearbyObstacles(s.x, s.y);
       if (!pointCollidesWithObstacles(s.x, s.y, 22, obs)) {
@@ -875,20 +1250,30 @@ export class GameEngine {
       }
     }
 
-    const diff = computeWaveDifficulty(this.round, 0);
+    const diff = this.getEffectiveWaveDifficulty(0);
+    const mapSpec = getGameMapSpec(this.activeRunMapId);
     const bossProfile = computeBossProfile(this.round, this.upgrades, this.hunterId);
+    const scaledBoss = scaleZombieStatsForMap(
+      'boss',
+      bossProfile.maxHp,
+      bossProfile.speed,
+      bossProfile.damage,
+      bossProfile.coinDrop,
+      bossProfile.scoreValue,
+      mapSpec
+    );
     const boss = this.spawnZombieAt(spawnX, spawnY, 'boss', diff.hpScale, diff.speedScale, 'male');
     boss.isBoss = true;
     boss.bossName = bossProfile.name;
     boss.bossTier = bossProfile.tier;
     boss.bossBaseCooldown = bossProfile.specialCooldown;
-    boss.maxHp = bossProfile.maxHp;
-    boss.hp = bossProfile.maxHp;
+    boss.maxHp = scaledBoss.maxHp;
+    boss.hp = scaledBoss.maxHp;
     boss.armor = bossProfile.armor;
-    boss.damage = bossProfile.damage;
-    boss.speed = bossProfile.speed;
-    boss.coinDrop = bossProfile.coinDrop;
-    boss.scoreValue = bossProfile.scoreValue;
+    boss.damage = scaledBoss.damage;
+    boss.speed = scaledBoss.speed;
+    boss.coinDrop = scaledBoss.coinDrop;
+    boss.scoreValue = scaledBoss.scoreValue;
     boss.bossAttackKind = 'charge';
     boss.bossSpecialCooldown = bossProfile.specialCooldown;
 
@@ -945,8 +1330,15 @@ export class GameEngine {
     this.populatedChunks.clear();
     this.populatedChunks.add(getChunkKey(worldToChunkCoord(this.player.x), worldToChunkCoord(this.player.y)));
     this.tookDamageThisRound = false;
-    this.refreshDailyMissionIfRolledOver();
+    this.noDamageStreakSeconds = 0;
+    this.noDamageStreakAccum = 0;
+    this.continuousMission = syncContinuousMissionContext(
+      this.continuousMission,
+      this.getMissionContext(),
+      this.missionTargetOverride
+    );
     this.spawnTimer = 0.7;
+    this.resetHordeEvent();
 
     const stats = this.getEffectivePlayerStats(false, false);
     this.player.maxHp = stats.maxHp;
@@ -963,6 +1355,7 @@ export class GameEngine {
       this.spawnRoundBoss();
     }
 
+    this.recordAchievementDelta({ roundReached: this.round });
     this.setPhase('playing', null);
     this.pushHudSnapshot();
   }
@@ -998,6 +1391,7 @@ export class GameEngine {
 
   public togglePause(): void {
     if (this.phase === 'playing') {
+      this.flushSurvivalSeconds(true);
       this.clearInputs();
       this.setPhase('paused', null);
     } else if (this.phase === 'paused') {
@@ -1007,10 +1401,190 @@ export class GameEngine {
     this.pushHudSnapshot();
   }
 
+  public suspendToTitle(): void {
+    // Pause -> Main Menu keeps the live run suspended so the player can resume right where they left off
+    this.flushSurvivalSeconds(true);
+    this.flushEarnedScorePoints();
+    this.clearInputs();
+    this.hasPausedRun = true;
+    this.setPhase('title', null);
+    this.pushHudSnapshot();
+  }
+
+  public resumePausedRun(): boolean {
+    if (!this.hasPausedRun) return false;
+    this.sound.unlock();
+    this.clearInputs();
+    this.hasPausedRun = false;
+    this.setPhase('playing', null);
+    this.render();
+    this.pushHudSnapshot();
+    return true;
+  }
+
+  public exportSavedRunSnapshot(): SavedRunSnapshot | null {
+    if (
+      this.phase !== 'playing' &&
+      this.phase !== 'paused' &&
+      this.phase !== 'shop' &&
+      !(this.phase === 'title' && this.hasPausedRun)
+    ) {
+      return null;
+    }
+    if (this.pendingGameOver || this.lives <= 0) return null;
+    this.flushEarnedScorePoints();
+
+    return sanitizeSavedRunSnapshot({
+      version: 1,
+      savedAtMs: Date.now(),
+      mapId: this.activeRunMapId,
+      worldSeed: this.worldSeed,
+      hunterId: this.hunterId,
+      round: this.round,
+      timeRemaining: this.timeRemaining,
+      elapsedInRound: this.elapsedInRound,
+      score: Math.round(this.score),
+      coins: Math.round(this.coins),
+      kills: this.kills,
+      roundKills: this.roundKills,
+      lives: this.lives,
+      maxLives: this.maxLivesForRun,
+      hp: Math.max(1, Math.round(this.player.hp)),
+      shield: Math.max(0, Math.round(this.player.shield)),
+      playerX: Math.round(this.player.x),
+      playerY: Math.round(this.player.y),
+      materials: this.materials,
+      timeWatchCharges: this.timeWatchCharges,
+      equippedWeaponId: this.equippedWeaponId,
+      weaponLevels: { ...this.weaponLevels },
+      equippedOutfitId: this.equippedOutfitId,
+      highestLevelReached: this.highestLevelReached,
+      upgrades: { ...this.upgrades },
+      chunksDiscovered: Math.max(1, this.discoveredChunks.size),
+    });
+  }
+
+  public loadSavedRun(rawSnapshot: SavedRunSnapshot): boolean {
+    const snap = sanitizeSavedRunSnapshot(rawSnapshot);
+    if (!snap) return false;
+
+    this.sound.unlock();
+    this.clearInputs();
+    this.hasPausedRun = false;
+    this.pendingGameOver = false;
+    this.defeatDelayTimer = 0;
+
+    this.activeRunMapId = snap.mapId;
+    this.selectedMapId = snap.mapId;
+    this.cityRenderer.setMapId(snap.mapId);
+    this.worldSeed = snap.worldSeed;
+    this.hunterId = snap.hunterId;
+    this.round = snap.round;
+    this.persistHighestLevel(Math.max(snap.highestLevelReached, snap.round));
+    this.timeRemaining = Math.min(this.roundDuration, Math.max(5, snap.timeRemaining));
+    this.elapsedInRound = snap.elapsedInRound;
+    this.score = snap.score;
+    this.bankedRunScore = Math.max(0, Math.round(snap.score));
+    this.coins = snap.coins;
+    this.kills = snap.kills;
+    this.roundKills = snap.roundKills;
+    this.combo = 0;
+    this.comboTimer = 0;
+    this.maxLivesForRun = Math.max(snap.maxLives, MAX_LIVES + this.marketExtraLives);
+    this.lives = Math.max(1, Math.min(this.maxLivesForRun, snap.lives));
+    this.upgrades = { ...snap.upgrades };
+    this.weaponLevels = { ...snap.weaponLevels };
+    this.equippedWeaponId = snap.equippedWeaponId;
+    this.equippedOutfitId = snap.equippedOutfitId;
+    this.materials = snap.materials;
+    this.timeWatchCharges = snap.timeWatchCharges;
+    this.zombieInspection = null;
+    this.bossDefeated = false;
+    this.bossVictoryTimer = 0;
+    this.hitstopTimer = 0;
+    this.trauma = 0;
+    this.activeToast = null;
+    this.toastTimer = 0;
+    this.missionToast = null;
+    this.missionToastTimer = 0;
+    this.tookDamageThisRound = false;
+
+    this.chunks.clear();
+    this.cityRenderer.clearCache();
+    this.discoveredChunks.clear();
+    this.populatedChunks.clear();
+    this.chests.clear();
+    this.chronoWatches.clear();
+    this.materialPickups.clear();
+    this.explosiveBarrels.clear();
+    this.playerBarricades = [];
+    this.nearbySafeHouse = null;
+    this.isRestingOnRoof = false;
+    this.restingBuilding = null;
+    this.houseSessions.clear();
+    this.houseVisitCount = 0;
+    this.activeHouseInterior = null;
+    this.vehicles = [];
+    this.spawnedVehicleChunks.clear();
+    this.activeVehicle = null;
+    this.nearbyVehicle = null;
+    this.corpses = [];
+    this.shellCasings = [];
+    this.zombies = [];
+    this.projectiles = [];
+    this.acidPools = [];
+    this.coinPickups = [];
+    this.floatingTexts = [];
+    for (let i = 0; i < this.particles.length; i++) this.particles[i].active = false;
+
+    this.player = this.createFreshPlayer();
+    this.player.x = snap.playerX;
+    this.player.y = snap.playerY;
+    this.player.hp = Math.max(1, Math.min(this.player.maxHp, snap.hp));
+    this.player.displayHp = this.player.hp;
+    this.player.shield = Math.max(0, Math.min(this.player.maxShield, snap.shield));
+    this.player.invulnTimer = 1.6;
+    this.camX = this.player.x;
+    this.camY = this.player.y;
+
+    const pcx = worldToChunkCoord(this.player.x);
+    const pcy = worldToChunkCoord(this.player.y);
+    this.populatedChunks.add(getChunkKey(pcx, pcy));
+    this.ensureSurroundingChunks(this.player.x, this.player.y, 2, true, true);
+    // Resolve safely out of any obstacle at saved coordinates
+    const safePos = resolveCircleObstacles(
+      this.player.x,
+      this.player.y,
+      this.player.radius,
+      this.getNearbyObstacles(this.player.x, this.player.y)
+    );
+    this.player.x = safePos.x;
+    this.player.y = safePos.y;
+    this.camX = this.player.x;
+    this.camY = this.player.y;
+
+    this.spawnTimer = 1.0;
+    this.resetHordeEvent();
+    this.spawnOpeningZombies();
+    if (isBossRound(this.round)) {
+      this.spawnRoundBoss();
+    }
+
+    this.addFloatingText(this.player.x, this.player.y - 44, 'KAYITLI OYUN YÜKLENDİ!', '#70f2bc', 1.2);
+    this.setPhase('playing', null);
+    this.render();
+    this.pushHudSnapshot();
+    return true;
+  }
+
   public returnToTitle(): void {
     this.clearInputs();
+    this.hasPausedRun = false;
     this.pendingGameOver = false;
-    this.lives = MAX_LIVES;
+    this.activeRunMapId = this.selectedMapId;
+    this.cityRenderer.setMapId(this.selectedMapId);
+    this.maxLivesForRun = MAX_LIVES + this.marketExtraLives;
+    this.lives = this.maxLivesForRun;
     this.bossDefeated = false;
     this.bossVictoryTimer = 0;
     this.player = this.createFreshPlayer();
@@ -1257,6 +1831,8 @@ export class GameEngine {
     session.lastEventKind = 'loot';
 
     this.applyHouseLootOutcome(outcome, `${spot.label} — Sürpriz Hediye!`);
+    this.recordMissionEvent({ type: 'house_spot_found' });
+    this.recordAchievementDelta({ houseDiscoveriesDelta: 1 });
     this.sound.playChestOpen();
     this.pushHudSnapshot();
     return true;
@@ -1277,6 +1853,7 @@ export class GameEngine {
     session.lastEventKind = 'kiss';
 
     this.applyHouseLootOutcome(outcome, `${survivor.name} · Güçlü Sürpriz Hediye!`);
+    this.recordAchievementDelta({ houseDiscoveriesDelta: 1 });
     this.sound.playKissReward();
     triggerHaptic([22, 30, 28], this.vibrationEnabled);
     this.pushHudSnapshot();
@@ -1739,7 +2316,7 @@ export class GameEngine {
   ): void {
     const pcx = worldToChunkCoord(wx);
     const pcy = worldToChunkCoord(wy);
-    const diff = populateZombies ? computeWaveDifficulty(this.round, this.elapsedInRound) : null;
+    const diff = populateZombies ? this.getEffectiveWaveDifficulty(this.elapsedInRound) : null;
     let activeZombies = populateZombies
       ? this.zombies.reduce((sum, z) => sum + (z.aiState === 'ko' ? 0 : 1), 0)
       : 0;
@@ -1751,7 +2328,7 @@ export class GameEngine {
         const key = getChunkKey(cx, cy);
         let chunk = this.chunks.get(key);
         if (!chunk) {
-          chunk = generateCityChunk(cx, cy, this.worldSeed);
+          chunk = generateCityChunk(cx, cy, this.worldSeed, this.activeRunMapId);
           this.chunks.set(key, chunk);
 
           const chestSpec = getChunkSurpriseChestSpec(cx, cy, chunk, this.worldSeed);
@@ -1869,10 +2446,11 @@ export class GameEngine {
       const ck = getChunkKey(pcx, pcy);
       if (!this.discoveredChunks.has(ck)) {
         this.discoveredChunks.add(ck);
-        this.recordDailyMissionEvent({
+        this.recordMissionEvent({
           type: 'district_discovered',
           totalChunks: this.discoveredChunks.size,
         });
+        this.recordAchievementDelta({ areasDelta: 1 });
       }
     }
   }
@@ -2078,12 +2656,59 @@ export class GameEngine {
       this.missionToastTimer -= dt;
       if (this.missionToastTimer <= 0) this.missionToast = null;
     }
+    if (this.achievementToastTimer > 0) {
+      this.achievementToastTimer -= dt;
+      if (this.achievementToastTimer <= 0) this.achievementToast = null;
+    }
+    if (this.hordeAlertToastTimer > 0) {
+      this.hordeAlertToastTimer -= dt;
+      if (this.hordeAlertToastTimer <= 0) this.hordeAlertToast = null;
+    }
+    if (this.hordeToastTimer > 0) {
+      this.hordeToastTimer -= dt;
+      if (this.hordeToastTimer <= 0) this.hordeToast = null;
+    }
+
+    // Track active survival seconds toward survival milestones & no-damage streak mission
+    if (!this.pendingGameOver && !this.isRestingOnRoof && !this.activeHouseInterior) {
+      this.survivalSecAccumulator += dt;
+      if (this.survivalSecAccumulator >= 1) {
+        const whole = Math.floor(this.survivalSecAccumulator);
+        this.survivalSecAccumulator -= whole;
+        this.pendingSurvivalSeconds += whole;
+        const projected = this.achievementsProfile.stats.totalSurvivalSeconds + this.pendingSurvivalSeconds;
+        const crossesThreshold = ACHIEVEMENTS_CATALOG.some(
+          (spec) =>
+            spec.statKey === 'totalSurvivalSeconds' &&
+            !this.achievementsProfile.unlockedIds.includes(spec.id) &&
+            projected >= spec.target
+        );
+        if (crossesThreshold || this.pendingSurvivalSeconds >= 2) {
+          this.flushSurvivalSeconds(false);
+        }
+      }
+
+      if (this.continuousMission.kind === 'no_damage_streak') {
+        this.noDamageStreakAccum += dt;
+        if (this.noDamageStreakAccum >= 1) {
+          const whole = Math.floor(this.noDamageStreakAccum);
+          this.noDamageStreakAccum -= whole;
+          this.noDamageStreakSeconds += whole;
+          this.recordMissionEvent({
+            type: 'no_damage_second',
+            streakSeconds: this.noDamageStreakSeconds,
+          });
+        }
+      }
+    }
 
     // Handle defeat beat before showing Game Over modal
     if (this.pendingGameOver) {
       this.defeatDelayTimer -= dt;
       this.updateParticlesAndTexts(dt);
       if (this.defeatDelayTimer <= 0) {
+        this.flushSurvivalSeconds(true);
+        this.flushEarnedScorePoints();
         this.pendingGameOver = false;
         const prevBest = this.bestScore;
         this.bestScore = saveBestScore(this.score);
@@ -2109,10 +2734,11 @@ export class GameEngine {
       this.updateParticlesAndTexts(dt);
       if (this.bossVictoryTimer <= 0) {
         this.clearInputs();
-        this.recordDailyMissionEvent({
+        this.recordMissionEvent({
           type: 'round_survived',
           tookDamage: this.tookDamageThisRound,
         });
+        this.flushEarnedScorePoints();
         this.bestScore = saveBestScore(this.score);
         this.setPhase('shop', null);
         this.pushHudSnapshot();
@@ -2163,11 +2789,12 @@ export class GameEngine {
         this.coins += 40;
         this.score += 450;
       }
-      this.recordDailyMissionEvent({
+      this.recordMissionEvent({
         type: 'round_survived',
         tookDamage: this.tookDamageThisRound,
       });
       this.sound.playRoundComplete();
+      this.flushEarnedScorePoints();
       this.bestScore = saveBestScore(this.score);
       this.setPhase('shop', null);
       this.pushHudSnapshot();
@@ -2186,6 +2813,7 @@ export class GameEngine {
     this.updateVehicleProximity(dt);
     this.updateMaterials(dt);
     this.updateBarricades(dt);
+    this.updateHordeEvent(dt);
     this.updateSpawning(dt);
     this.updateZombies(dt);
     this.updateAmbientZombieAudio(dt);
@@ -2870,7 +3498,12 @@ export class GameEngine {
 
   // ---- Dynamic Off-Screen Zombie Spawning ----
   private updateSpawning(dt: number): void {
-    const diff = computeWaveDifficulty(this.round, this.elapsedInRound);
+    const hordeActive = this.hordeState.phase === 'active';
+    const diff = applyHordeDifficulty(
+      this.getEffectiveWaveDifficulty(this.elapsedInRound),
+      hordeActive
+    );
+    const mapSpec = getGameMapSpec(this.activeRunMapId);
 
     // Count active (non-KO) zombies and cull zombies that wandered extremely far away
     // so new zombies always respawn ahead of the player as they explore the infinite city
@@ -2886,13 +3519,16 @@ export class GameEngine {
     }
 
     const effectiveCap = isBossRound(this.round)
-      ? Math.max(6, Math.round(diff.maxActiveZombies * 0.65))
+      ? Math.max(hordeActive ? 14 : 6, Math.round(diff.maxActiveZombies * (hordeActive ? 0.85 : 0.65)))
       : diff.maxActiveZombies;
 
     this.spawnTimer -= dt;
     if (this.spawnTimer <= 0 && activeCount < effectiveCap) {
       this.spawnTimer = diff.spawnInterval * (0.85 + Math.random() * 0.35);
-      const batch = activeCount < 4 ? 2 : 1;
+      const baseBatch = activeCount < 4 ? 2 : mapSpec.order >= 3 && Math.random() < 0.45 ? 2 : 1;
+      const batch = hordeActive
+        ? Math.min(3, Math.max(2, effectiveCap - activeCount))
+        : baseBatch;
       for (let b = 0; b < batch; b++) {
         this.spawnZombieOffscreen(diff);
       }
@@ -2941,7 +3577,18 @@ export class GameEngine {
     variant?: ZombieGender
   ): ZombieEntity {
     const spec = getZombieArchetypeSpec(archetype);
-    const maxHp = computeZombieMaxHp(this.round, archetype, this.upgrades, this.hunterId);
+    const mapSpec = getGameMapSpec(this.activeRunMapId);
+    const baseMaxHp = computeZombieMaxHp(this.round, archetype, this.upgrades, this.hunterId);
+    const baseDamage = Math.round(spec.baseDamage * (1 + (this.round - 1) * 0.12));
+    const scaled = scaleZombieStatsForMap(
+      archetype,
+      baseMaxHp,
+      spec.baseSpeed * speedScale,
+      baseDamage,
+      spec.coinDrop,
+      spec.scoreValue,
+      mapSpec
+    );
     const chosenVariant: ZombieGender = variant ?? (Math.random() < 0.5 ? 'female' : 'male');
 
     // Mix all 10 extra zombie visuals (female: 0,2,4,6,8; male: 1,3,5,7,9) with classic sheets
@@ -2971,14 +3618,14 @@ export class GameEngine {
       vx: 0,
       vy: 0,
       radius: spec.radius,
-      hp: maxHp,
-      maxHp,
+      hp: scaled.maxHp,
+      maxHp: scaled.maxHp,
       armor: spec.armor,
       knockbackResist: spec.knockbackResist,
-      speed: spec.baseSpeed * speedScale,
-      damage: Math.round(spec.baseDamage * (1 + (this.round - 1) * 0.12)),
-      scoreValue: spec.scoreValue,
-      coinDrop: spec.coinDrop,
+      speed: scaled.speed,
+      damage: scaled.damage,
+      scoreValue: scaled.scoreValue,
+      coinDrop: scaled.coinDrop,
       facing: 'S',
       angle: Math.atan2(this.player.y - y, this.player.x - x),
       walkDist: 0,
@@ -3479,6 +4126,11 @@ export class GameEngine {
     const res = applyDamageToPlayer(p.hp, p.shield, amount, totalReduction);
     if (res.hpDamage > 0 || res.absorbedByShield > 0) {
       this.tookDamageThisRound = true;
+      this.noDamageStreakSeconds = 0;
+      this.noDamageStreakAccum = 0;
+      if (this.continuousMission.kind === 'no_damage_streak') {
+        this.recordMissionEvent({ type: 'no_damage_reset' });
+      }
     }
     p.hp = res.hp;
     p.shield = res.shield;
@@ -3549,8 +4201,13 @@ export class GameEngine {
       if (this.activeVehicle) {
         this.exitVehicle(false);
       }
+      const prevLives = this.lives;
       const lifeRes = resolvePlayerDeathLife(this.lives);
       this.lives = lifeRes.nextLives;
+      if (lifeRes.revived && prevLives > MAX_LIVES && this.marketExtraLives > 0) {
+        this.marketExtraLives = Math.max(0, this.marketExtraLives - 1);
+        this.callbacks.onExtraLifeConsumed?.();
+      }
       if (lifeRes.revived) {
         // Second-Wind Revival: consume 1 life, restore full HP/Shield, 3s invulnerability, and shockwave nearby threats
         p.hp = p.maxHp;
@@ -3605,7 +4262,7 @@ export class GameEngine {
         this.activeToast = {
           id: this.nextToastId++,
           type: 'health',
-          title: `Can Hakkı Kullanıldı! (${this.lives}/${MAX_LIVES})`,
+          title: `Can Hakkı Kullanıldı! (${this.lives}/${this.maxLivesForRun})`,
           detail: 'Can ve kalkan yenilendi · 3sn dokunulmazlık aktif!',
         };
         this.toastTimer = 3.5;
@@ -3770,12 +4427,17 @@ export class GameEngine {
       this.combo += 1;
       this.comboTimer = 3.2;
 
-      this.recordDailyMissionEvent({
+      this.recordMissionEvent({
         type: 'zombie_killed',
         archetype: z.archetype,
         hunterId: this.hunterId,
         fromVehicleRam,
         combo: this.combo,
+      });
+      this.recordAchievementDelta({
+        killsDelta: 1,
+        bossKillsDelta: z.isBoss ? 1 : 0,
+        vehicleKillsDelta: fromVehicleRam ? 1 : 0,
       });
 
       const gainedScore = calculateKillScore(z.scoreValue, this.combo);
@@ -3976,7 +4638,8 @@ export class GameEngine {
 
     this.coins += outcome.bonusCoins;
     this.score += 120;
-    this.recordDailyMissionEvent({ type: 'chest_opened' });
+    this.recordMissionEvent({ type: 'chest_opened' });
+    this.recordAchievementDelta({ chestsDelta: 1 });
 
     this.activeToast = {
       id: this.nextToastId++,
@@ -4218,7 +4881,7 @@ export class GameEngine {
       roundKills: this.roundKills,
       combo: this.combo,
       lives: this.lives,
-      maxLives: MAX_LIVES,
+      maxLives: this.maxLivesForRun,
       hp: Math.round(p.hp),
       displayHp: Math.round(p.displayHp),
       maxHp: Math.round(p.maxHp),
@@ -4280,39 +4943,109 @@ export class GameEngine {
       lifestealActive: this.round > MAX_SHOTS_SCALING_ROUND,
       autoFire: this.autoFire,
       muted: this.sound.isMuted(),
-      dailyMission: { ...this.dailyMission },
+      mapId: this.activeRunMapId,
+      mapName: getGameMapSpec(this.activeRunMapId).nameTr,
+      mapNameEn: getGameMapSpec(this.activeRunMapId).nameEn,
+      hasPausedRun: this.hasPausedRun,
+      continuousMission: { ...this.continuousMission },
       missionToast: this.missionToast,
+      achievementToast: this.achievementToast,
+      equippedTitleId: this.achievementsProfile.equippedTitleId,
+      accountLevel: this.accountLevel,
+      hordeEvent: toHordeHudState(this.hordeState),
+      hordeAlertToast: this.hordeAlertToast,
+      hordeToast: this.hordeToast,
       tookDamageThisRound: this.tookDamageThisRound,
       minimapBlips,
       minimapObstacles,
     });
   }
 
-  private refreshDailyMissionIfRolledOver(): void {
-    const activeDate = this.dailyDateOverride ?? getLocalDateKey();
-    if (this.dailyMission.dateKey !== activeDate) {
-      this.dailyMission = loadDailyMissionState(
-        activeDate,
-        this.dailyMissionIdOverride,
-        this.dailyTargetOverride
+  private flushSurvivalSeconds(force: boolean): void {
+    this.flushEarnedScorePoints();
+    if (this.pendingSurvivalSeconds <= 0) return;
+    if (!force && this.pendingSurvivalSeconds < 1) return;
+    const secs = this.pendingSurvivalSeconds;
+    this.pendingSurvivalSeconds = 0;
+    this.recordAchievementDelta({ survivalSecondsDelta: secs });
+  }
+
+  private recordAchievementDelta(
+    delta: Partial<{
+      killsDelta: number;
+      areasDelta: number;
+      survivalSecondsDelta: number;
+      roundReached: number;
+      bossKillsDelta: number;
+      chestsDelta: number;
+      vehicleKillsDelta: number;
+      houseDiscoveriesDelta: number;
+    }>
+  ): void {
+    const res = evaluateAchievementProgress(this.achievementsProfile, delta);
+    this.achievementsProfile = res.profile;
+    saveAchievementsProfile(res.profile);
+
+    if (res.newlyUnlocked.length > 0) {
+      const lead = res.newlyUnlocked[res.newlyUnlocked.length - 1];
+      this.achievementToast = {
+        id: this.nextToastId++,
+        achievementId: lead.id,
+        nameTr: lead.nameTr,
+        nameEn: lead.nameEn,
+        titleTr: lead.titleTr,
+        titleEn: lead.titleEn,
+        tier: lead.tier,
+        rewardTl: res.bonusTl,
+      };
+      this.achievementToastTimer = 5.4;
+      this.sound.playMissionComplete();
+      this.trauma = Math.min(0.6, this.trauma + 0.16);
+      this.burstParticles(
+        this.player.x,
+        this.player.y - 14,
+        28,
+        ['#ffd966', '#f2b35e', '#ff85b3', '#ffffff'],
+        75,
+        245,
+        3,
+        6,
+        0.28,
+        0.65
       );
+      this.addFloatingText(
+        this.player.x,
+        this.player.y - 54,
+        `MADALYA: ${lead.nameTr.toUpperCase()} (+${res.bonusTl} ₺)`,
+        '#ffd966',
+        1.28
+      );
+      this.callbacks.onAchievementsUpdated?.(res.profile, res.newlyUnlocked, res.bonusTl);
+      this.pushHudSnapshot();
+    } else {
+      this.callbacks.onAchievementsUpdated?.(res.profile, [], 0);
     }
   }
 
-  private recordDailyMissionEvent(event: DailyMissionEvent): void {
-    this.refreshDailyMissionIfRolledOver();
-    const res = applyDailyMissionEvent(this.dailyMission, event);
+  private recordMissionEvent(event: ContinuousMissionEvent): void {
+    const res = applyContinuousMissionEvent(
+      this.continuousMission,
+      event,
+      this.missionTargetOverride,
+      this.getMissionContext()
+    );
     if (!res.changed) return;
 
-    this.dailyMission = res.state;
-    saveDailyMissionState(this.dailyMission);
+    this.continuousMission = res.state;
+    saveContinuousMissionState(this.continuousMission);
 
-    if (res.justCompleted && res.rewardCoins > 0) {
-      this.coins += res.rewardCoins;
+    if (res.justCompleted && res.rewardTl > 0) {
+      this.callbacks.onMissionTlEarned?.(res.rewardTl, { ...this.continuousMission });
       this.missionToast = {
         id: this.nextToastId++,
-        title: this.dailyMission.title,
-        rewardCoins: res.rewardCoins,
+        title: res.completedTitle ?? this.continuousMission.title,
+        rewardCoins: 0,
+        rewardTl: res.rewardTl,
       };
       this.missionToastTimer = 4.8;
       this.sound.playMissionComplete();
@@ -4321,7 +5054,7 @@ export class GameEngine {
         this.player.x,
         this.player.y - 12,
         26,
-        ['#ffd166', '#f7b731', '#6ef2c8', '#ffffff'],
+        ['#62e6b0', '#38d399', '#ffd166', '#ffffff'],
         75,
         240,
         3,
@@ -4332,9 +5065,9 @@ export class GameEngine {
       this.addFloatingText(
         this.player.x,
         this.player.y - 50,
-        `GÜNLÜK GÖREV +${res.rewardCoins} ALTIN!`,
-        '#ffd166',
-        1.25
+        `GÖREV TAMAM! +${res.rewardTl} ₺`,
+        '#6ef2c8',
+        1.28
       );
       this.pushHudSnapshot();
     }
@@ -4686,10 +5419,24 @@ export class GameEngine {
 
     ctx.restore(); // end Pass B world transform
 
-    // 8. Screen-space atmospheric night drizzle, floating ash & subtle cinematic night vignette
+    // 8. Screen-space biome atmosphere, night drizzle & floating ash/sparks
+    const activePalette = getGameMapSpec(this.activeRunMapId).palette;
+    if (activePalette.atmosphereAlpha > 0) {
+      ctx.save();
+      ctx.globalAlpha = activePalette.atmosphereAlpha;
+      ctx.fillStyle = activePalette.atmosphereTint;
+      ctx.fillRect(0, 0, this.viewWidth, this.viewHeight);
+      ctx.restore();
+    }
+
     ctx.save();
-    ctx.strokeStyle = 'rgba(182, 206, 224, 1)';
-    ctx.lineWidth = 1;
+    ctx.strokeStyle =
+      this.activeRunMapId === 'frozen_outpost'
+        ? 'rgba(218, 240, 255, 1)'
+        : this.activeRunMapId === 'crimson_desert'
+          ? 'rgba(245, 185, 128, 0.85)'
+          : 'rgba(182, 206, 224, 1)';
+    ctx.lineWidth = this.activeRunMapId === 'frozen_outpost' ? 1.5 : 1;
     for (let i = 0; i < this.drizzleStreaks.length; i++) {
       const r = this.drizzleStreaks[i];
       ctx.globalAlpha = r.alpha;
@@ -4700,7 +5447,7 @@ export class GameEngine {
     }
     ctx.restore();
 
-    ctx.fillStyle = '#d4ccb8';
+    ctx.fillStyle = activePalette.ambientSparkColor;
     for (let i = 0; i < this.ashMotes.length; i++) {
       const m = this.ashMotes[i];
       ctx.globalAlpha = m.alpha;
@@ -4727,6 +5474,21 @@ export class GameEngine {
       const pulse = 0.24 + Math.sin(this.worldTime * 7) * 0.1;
       ctx.strokeStyle = `rgba(190, 28, 28, ${pulse})`;
       ctx.lineWidth = 26;
+      ctx.strokeRect(0, 0, this.viewWidth, this.viewHeight);
+    }
+
+    // Active/Warning Zombie Horde emergency edge pulse
+    if (
+      this.phase === 'playing' &&
+      !this.isRestingOnRoof &&
+      (this.hordeState.phase === 'active' || this.hordeState.phase === 'warning')
+    ) {
+      const isSurge = this.hordeState.phase === 'active';
+      const pulse = (isSurge ? 0.3 : 0.2) + Math.sin(this.worldTime * (isSurge ? 6.5 : 8.5)) * 0.12;
+      ctx.strokeStyle = isSurge
+        ? `rgba(235, 58, 34, ${pulse})`
+        : `rgba(245, 148, 42, ${pulse})`;
+      ctx.lineWidth = isSurge ? 14 : 9;
       ctx.strokeRect(0, 0, this.viewWidth, this.viewHeight);
     }
 

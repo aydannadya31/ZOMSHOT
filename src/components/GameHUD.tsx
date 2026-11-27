@@ -1,5 +1,7 @@
 import React, { useRef, useState } from 'react';
-import { Crosshair, Shield } from 'lucide-react';
+import { AlertTriangle, Coins, Crosshair, Crown, Flame, Shield, Sparkles } from 'lucide-react';
+import { computeAccountLevelBonus } from '../game/accountLevel';
+import { getEquippedTitleLabel } from '../game/achievements';
 import {
   CHRONO_WATCH_IMAGE,
   OUTFIT_MAP,
@@ -11,6 +13,7 @@ import type { Translations } from '../game/i18n';
 import { formatTimer } from '../game/rules';
 import type { GameLanguage } from '../game/settings';
 import type { HudSnapshot } from '../game/types';
+import { MedalEmblem } from './AchievementsModal';
 import {
   ChestIcon,
   CoinIcon,
@@ -58,6 +61,16 @@ export function GameHUD({
   const isTr = language === 'tr';
   const ownedWeapons = WEAPONS_CATALOG.filter((w) => isWeaponUnlocked(hud.weaponLevels, w.id));
   const activeOutfit = OUTFIT_MAP[hud.equippedOutfitId];
+  const accountBonus = computeAccountLevelBonus(hud.accountLevel);
+  const equippedTitle = getEquippedTitleLabel(hud.equippedTitleId, language);
+  const titleTierColor =
+    equippedTitle?.tier === 'legendary'
+      ? 'text-[#ff85b3]'
+      : equippedTitle?.tier === 'gold'
+        ? 'text-[#ffd966]'
+        : equippedTitle?.tier === 'silver'
+          ? 'text-[#d4e3f2]'
+          : 'text-[#e8a974]';
   const hpPct = Math.max(0, Math.min(100, (hud.hp / Math.max(1, hud.maxHp)) * 100));
   const ghostHpPct = Math.max(hpPct, Math.min(100, (hud.displayHp / Math.max(1, hud.maxHp)) * 100));
   const shieldPct = Math.max(0, Math.min(100, (hud.shield / Math.max(1, hud.maxShield)) * 100));
@@ -74,7 +87,17 @@ export function GameHUD({
         {/* Top-Left: Vitality, 3 Lives, Equipment Levels & Daily Mission */}
         <div className="flex flex-col gap-1.5 min-w-[152px] sm:min-w-[228px] max-w-[186px] sm:max-w-[244px]">
           <div className="bg-[#141719]/90 border border-[#3d372e] rounded-md px-2.5 py-2 sm:px-3.5 sm:py-2.5 shadow-[0_4px_14px_rgba(0,0,0,0.65)]">
-            {/* 3 Lives Row */}
+            {equippedTitle && (
+              <div
+                data-testid="hud-equipped-title"
+                className="flex items-center gap-1.5 mb-1.5 pb-1 border-b border-[#2a2824] text-[10px] font-bold uppercase tracking-[0.12em]"
+              >
+                <Crown className="w-3 h-3 text-[#f7cf6a] shrink-0" />
+                <span className={`truncate ${titleTierColor}`}>{equippedTitle.label}</span>
+              </div>
+            )}
+
+            {/* Lives Row (overflow-safe for extra lives purchased in Market) */}
             <div className="flex items-center justify-between gap-2 mb-1.5 pb-1 border-b border-[#2a2824]">
               <span className="text-[10px] font-semibold tracking-wider text-[#b5aa98] uppercase">
                 {t.livesLabel}
@@ -82,9 +105,9 @@ export function GameHUD({
               <div
                 className="flex items-center gap-1"
                 data-testid="hud-lives"
-                aria-label={`${t.livesLabel} ${hud.lives}`}
+                aria-label={`${t.livesLabel} ${hud.lives}/${hud.maxLives}`}
               >
-                {Array.from({ length: hud.maxLives }).map((_, idx) => {
+                {Array.from({ length: Math.min(5, hud.maxLives) }).map((_, idx) => {
                   const filled = idx < hud.lives;
                   return (
                     <svg
@@ -98,6 +121,11 @@ export function GameHUD({
                     </svg>
                   );
                 })}
+                {hud.maxLives > 5 && (
+                  <span className="font-mono-num text-[11px] font-bold text-[#ff8590] ml-0.5">
+                    ×{hud.lives}/{hud.maxLives}
+                  </span>
+                )}
               </div>
             </div>
 
@@ -160,6 +188,20 @@ export function GameHUD({
                 +%{Math.round(activeOutfit.bonusArmor * 100)}
               </span>
             </div>
+            {accountBonus.bonusLevels > 0 && (
+              <div
+                data-testid="hud-account-level-bonus"
+                className="mt-1 pt-1 border-t border-[#2a2824] flex items-center justify-between gap-2 text-[10px] text-[#ffd15c]"
+              >
+                <span className="truncate flex items-center gap-1 font-bold">
+                  <Sparkles className="w-3 h-3 shrink-0" />
+                  {isTr ? `Avcı Lv.${hud.accountLevel}` : `Hunter Lv.${hud.accountLevel}`}
+                </span>
+                <span className="font-mono-num text-[#ffe49e] shrink-0">
+                  +{accountBonus.bonusMaxHp} {isTr ? 'Can' : 'HP'} · +%{accountBonus.bonusDamagePct}
+                </span>
+              </div>
+            )}
 
             {(hud.weaponBoostActive || hud.speedBoostActive || hud.protectionActive || hud.hasSuperOrb) && (
               <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-1 text-[11px] font-semibold">
@@ -179,63 +221,76 @@ export function GameHUD({
             )}
           </div>
 
-          {/* Compact Daily Mission Live Tracker */}
+          {/* Compact Continuous Mission Live Tracker (Earns TL for Market) */}
           <div
-            data-testid="hud-daily-mission"
-            className={`rounded-md px-2.5 py-1.5 border shadow-[0_4px_12px_rgba(0,0,0,0.58)] ${
-              hud.dailyMission.completed
-                ? 'bg-[#10241d]/90 border-[#3ea37a]'
-                : 'bg-[#141719]/88 border-[#3d372e]'
-            }`}
+            data-testid="hud-continuous-mission"
+            className="rounded-md px-2.5 py-1.5 border border-[#32614f] bg-[#111917]/90 shadow-[0_4px_12px_rgba(0,0,0,0.58)]"
           >
             <div className="flex items-center justify-between gap-1.5 text-[10px] font-bold uppercase tracking-wider">
-              <span className={hud.dailyMission.completed ? 'text-[#62e6b0]' : 'text-[#e8b454]'}>
-                {hud.dailyMission.completed ? t.dailyMissionCompleted : t.dailyMission}
+              <span className="text-[#6ce8b7]">
+                {isTr
+                  ? `GÖREV #${hud.continuousMission.missionIndex + 1}`
+                  : `MISSION #${hud.continuousMission.missionIndex + 1}`}
               </span>
-              <span className="inline-flex items-center gap-1 font-mono-num text-[#f5edd8]">
-                <span data-testid="hud-daily-progress">
-                  {hud.dailyMission.progress}/{hud.dailyMission.target}
+              <span className="inline-flex items-center gap-1.5 font-mono-num text-[#f5edd8]">
+                <span data-testid="hud-mission-progress">
+                  {hud.continuousMission.kind === 'no_damage_streak'
+                    ? `${hud.continuousMission.progress}${isTr ? 'sn' : 's'}/${hud.continuousMission.target}${isTr ? 'sn' : 's'}`
+                    : `${hud.continuousMission.progress}/${hud.continuousMission.target}`}
                 </span>
-                <span className="text-[#f5c851] inline-flex items-center gap-0.5">
-                  <CoinIcon className="w-3 h-3 shrink-0" />
-                  +{hud.dailyMission.rewardCoins}
+                <span className="text-[#62f0b8] font-bold">
+                  +{hud.continuousMission.rewardTl} ₺
                 </span>
               </span>
             </div>
-            <div className="mt-0.5 text-[11px] text-[#ded6c6] leading-tight truncate" title={hud.dailyMission.title}>
-              {hud.dailyMission.title}
+            <div
+              className="mt-0.5 text-[11px] text-[#ded6c6] leading-tight truncate"
+              title={isTr ? hud.continuousMission.title : hud.continuousMission.titleEn}
+            >
+              {isTr ? hud.continuousMission.title : hud.continuousMission.titleEn}
             </div>
-            <div className="mt-1 h-1.5 bg-[#23201b] border border-[#0b0d0e] overflow-hidden">
+            <div className="mt-1 h-1.5 bg-[#1c2623] border border-[#0b0d0e] overflow-hidden">
               <div
-                className={`h-full transition-[width] duration-150 ${
-                  hud.dailyMission.completed
-                    ? 'bg-[#44c98e]'
-                    : 'bg-gradient-to-r from-[#c97a28] to-[#f5c851]'
-                }`}
+                className="h-full transition-[width] duration-150 bg-gradient-to-r from-[#289e74] to-[#62f0b8]"
                 style={{
                   width: `${Math.max(
                     0,
                     Math.min(
                       100,
-                      (hud.dailyMission.progress / Math.max(1, hud.dailyMission.target)) * 100
+                      (hud.continuousMission.progress /
+                        Math.max(1, hud.continuousMission.target)) *
+                        100
                     )
                   )}%`,
                 }}
               />
             </div>
-            {hud.dailyMission.kind === 'flawless_rounds' && !hud.dailyMission.completed && (
+            {hud.continuousMission.kind === 'no_damage_streak' && (
               <div
+                data-testid="hud-nodamage-status"
                 className={`mt-0.5 text-[10px] font-medium ${
-                  hud.tookDamageThisRound ? 'text-[#e87a7a]' : 'text-[#6ce0ad]'
+                  hud.tookDamageThisRound && hud.continuousMission.progress === 0
+                    ? 'text-[#e87a7a]'
+                    : 'text-[#6ce0ad]'
                 }`}
               >
-                {hud.tookDamageThisRound ? t.flawlessNo : t.flawlessYes}
+                {hud.isRestingOnRoof
+                  ? isTr
+                    ? 'Çatıda duraklatıldı'
+                    : 'Paused on roof'
+                  : hud.tookDamageThisRound && hud.continuousMission.progress === 0
+                    ? isTr
+                      ? 'Hasar alındı · Sayaç sıfırlandı'
+                      : 'Damage taken · Timer reset'
+                    : isTr
+                      ? `Hasarsız seri aktif (${hud.continuousMission.progress}sn)`
+                      : `No-damage streak active (${hud.continuousMission.progress}s)`}
               </div>
             )}
           </div>
         </div>
 
-        {/* Top-Center: Round Countdown & Boss Bar */}
+        {/* Top-Center: Active Arena, Round Countdown & Boss Bar */}
         <div className="flex flex-col items-center">
           <div
             className={`bg-[#141719]/90 border px-3.5 py-1.5 sm:px-5 sm:py-2 rounded-md shadow-[0_4px_14px_rgba(0,0,0,0.65)] text-center ${
@@ -247,7 +302,13 @@ export function GameHUD({
                 {t.roundLabel} {hud.round}
               </span>
               <span aria-hidden="true">·</span>
-              <span>
+              <span data-testid="hud-map-name" className="text-[#f2c864] max-w-[160px] truncate">
+                {isTr ? hud.mapName : hud.mapNameEn}
+              </span>
+              <span aria-hidden="true" className="hidden sm:inline">
+                ·
+              </span>
+              <span className="hidden sm:inline">
                 {t.zoneLabel} {hud.chunksDiscovered}
               </span>
             </div>
@@ -274,6 +335,210 @@ export function GameHUD({
               </div>
             )}
           </div>
+
+          {/* Periodic Zombie Horde Warning / Active Surge Banner */}
+          {(hud.hordeEvent.phase === 'warning' || hud.hordeEvent.phase === 'active') && (
+            <div
+              data-testid="hud-horde-banner"
+              data-horde-phase={hud.hordeEvent.phase}
+              className={`mt-1.5 w-[248px] sm:w-[336px] rounded-md px-3 py-1.5 shadow-[0_8px_22px_rgba(0,0,0,0.82)] border-2 ${
+                hud.hordeEvent.phase === 'active'
+                  ? 'bg-[#260e0d]/95 border-[#ff4d3d]'
+                  : 'bg-[#24170c]/95 border-[#f29e38]'
+              }`}
+              role="status"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span
+                  className={`font-display text-xs sm:text-sm font-bold tracking-wider uppercase flex items-center gap-1.5 ${
+                    hud.hordeEvent.phase === 'active' ? 'text-[#ff7866]' : 'text-[#ffc061]'
+                  }`}
+                >
+                  <Flame className="w-3.5 h-3.5 shrink-0" />
+                  {hud.hordeEvent.phase === 'active'
+                    ? isTr
+                      ? `ZOMBİ SÜRÜSÜ #${hud.hordeEvent.waveNumber}`
+                      : `ZOMBIE HORDE #${hud.hordeEvent.waveNumber}`
+                    : isTr
+                      ? `SÜRÜ YAKLAŞIYOR #${hud.hordeEvent.waveNumber}`
+                      : `HORDE INCOMING #${hud.hordeEvent.waveNumber}`}
+                </span>
+                <span
+                  data-testid="hud-horde-timer"
+                  className="font-mono-num text-xs sm:text-sm font-bold text-[#fff3e0]"
+                >
+                  {Math.ceil(hud.hordeEvent.timeRemaining)}
+                  {isTr ? 'sn' : 's'}
+                </span>
+              </div>
+              <div className="relative h-2 mt-1 bg-[#140a0a] border border-[#0b0d0e] overflow-hidden">
+                <div
+                  className={`absolute inset-y-0 left-0 transition-[width] duration-150 ${
+                    hud.hordeEvent.phase === 'active'
+                      ? 'bg-gradient-to-r from-[#d93626] via-[#ff6b3d] to-[#ffc247]'
+                      : 'bg-gradient-to-r from-[#cc7a1f] to-[#ffd166]'
+                  }`}
+                  style={{
+                    width: `${Math.max(
+                      0,
+                      Math.min(
+                        100,
+                        (hud.hordeEvent.timeRemaining / Math.max(0.1, hud.hordeEvent.totalDuration)) *
+                          100
+                      )
+                    )}%`,
+                  }}
+                />
+              </div>
+              <div className="mt-0.5 flex items-center justify-between gap-2 text-[10px]">
+                <span className="text-[#f0c7bd]">
+                  {hud.hordeEvent.phase === 'active'
+                    ? isTr
+                      ? 'Yoğun saldırı! Hayatta kal'
+                      : 'Dense swarm! Survive the surge'
+                    : isTr
+                      ? 'Hazırlan — yoğun zombi dalgası geliyor'
+                      : 'Brace yourself — swarm inbound'}
+                </span>
+                <span className="inline-flex items-center gap-1 font-mono-num font-bold text-[#ffd15c] shrink-0">
+                  <Coins className="w-3 h-3 shrink-0" />+{hud.hordeEvent.rewardCoins}{' '}
+                  {isTr ? 'Altın' : 'Gold'}
+                </span>
+              </div>
+            </div>
+          )}
+
+          {hud.hordeAlertToast && (
+            <div
+              key={hud.hordeAlertToast.id}
+              data-testid="hud-horde-alert-toast"
+              data-alert-kind={hud.hordeAlertToast.kind}
+              role="alert"
+              aria-live="assertive"
+              className={`animate-horde-toast-in relative mt-2 w-[280px] sm:w-[376px] overflow-hidden rounded-md border-2 px-3.5 py-2.5 ${
+                hud.hordeAlertToast.kind === 'started'
+                  ? 'bg-gradient-to-r from-[#2e0b0b]/96 via-[#230c0c]/96 to-[#2c120b]/96 border-[#ff4838]'
+                  : 'bg-gradient-to-r from-[#2b1708]/96 via-[#211309]/96 to-[#2b100b]/96 border-[#ff9d36]'
+              }`}
+            >
+              <div className="flex items-center gap-3">
+                <div
+                  className={`w-9 h-9 rounded-md border flex items-center justify-center shrink-0 ${
+                    hud.hordeAlertToast.kind === 'started'
+                      ? 'bg-[#4a1210] border-[#ff6b5c] text-[#ff8475]'
+                      : 'bg-[#45240b] border-[#ffb85c] text-[#ffc970]'
+                  }`}
+                >
+                  {hud.hordeAlertToast.kind === 'started' ? (
+                    <Flame className="w-5 h-5 animate-pulse" />
+                  ) : (
+                    <AlertTriangle className="w-5 h-5 animate-pulse" />
+                  )}
+                </div>
+
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span
+                      className={`font-display text-sm sm:text-base font-bold tracking-wider uppercase leading-tight ${
+                        hud.hordeAlertToast.kind === 'started'
+                          ? 'text-[#ff7a6b]'
+                          : 'text-[#ffc466]'
+                      }`}
+                    >
+                      {hud.hordeAlertToast.kind === 'started'
+                        ? isTr
+                          ? `ZOMBİ SÜRÜSÜ #${hud.hordeAlertToast.waveNumber} BAŞLADI!`
+                          : `ZOMBIE HORDE #${hud.hordeAlertToast.waveNumber} STARTED!`
+                        : isTr
+                          ? `UYARI: ZOMBİ SÜRÜSÜ #${hud.hordeAlertToast.waveNumber} TETİKLENDİ!`
+                          : `ALERT: ZOMBIE HORDE #${hud.hordeAlertToast.waveNumber} TRIGGERED!`}
+                    </span>
+                    <span
+                      className={`inline-flex items-center gap-1 text-[10px] font-mono-num font-bold uppercase px-1.5 py-0.5 rounded shrink-0 ${
+                        hud.hordeAlertToast.kind === 'started'
+                          ? 'bg-[#571412] text-[#ffd4cf]'
+                          : 'bg-[#4d280a] text-[#ffe1ad]'
+                      }`}
+                    >
+                      <span
+                        className={`w-1.5 h-1.5 rounded-full animate-ping ${
+                          hud.hordeAlertToast.kind === 'started'
+                            ? 'bg-[#ff5247]'
+                            : 'bg-[#ffb347]'
+                        }`}
+                      />
+                      {hud.hordeAlertToast.kind === 'started'
+                        ? isTr
+                          ? 'AKIN'
+                          : 'SURGE'
+                        : isTr
+                          ? 'ALARM'
+                          : 'ALERT'}
+                    </span>
+                  </div>
+                  <div className="mt-0.5 text-[11px] sm:text-xs text-[#f2dfd6] leading-snug">
+                    {hud.hordeAlertToast.kind === 'started'
+                      ? isTr
+                        ? `Anlık +${hud.hordeAlertToast.burstCount} zombi bastırdı · Hayatta kal: `
+                        : `Instant +${hud.hordeAlertToast.burstCount} swarm rush · Survive for `
+                      : isTr
+                        ? `Zombi yoğunluğu hızla artıyor · Ödül: `
+                        : `Zombie density surging fast · Reward: `}
+                    <strong className="font-mono-num text-[#ffd15c]">
+                      +{hud.hordeAlertToast.rewardCoins} {isTr ? 'Altın' : 'Gold'}
+                    </strong>
+                  </div>
+                </div>
+              </div>
+
+              {/* Draining dynamic urgency underline */}
+              <div className="absolute inset-x-0 bottom-0 h-[3px] bg-black/45">
+                <div
+                  className={`h-full animate-horde-drain ${
+                    hud.hordeAlertToast.kind === 'started'
+                      ? 'bg-gradient-to-r from-[#ff453a] via-[#ff8a3d] to-[#ffd15c]'
+                      : 'bg-gradient-to-r from-[#ff9f1c] to-[#ffe066]'
+                  }`}
+                  style={
+                    {
+                      '--horde-toast-dur':
+                        hud.hordeAlertToast.kind === 'started' ? '3.8s' : '3.0s',
+                    } as React.CSSProperties
+                  }
+                />
+              </div>
+            </div>
+          )}
+
+          {hud.hordeToast && (
+            <div
+              key={hud.hordeToast.id}
+              data-testid="hud-horde-reward-toast"
+              className="mt-2 bg-[#231b0e]/96 border-2 border-[#f2c14e] px-3.5 py-2 rounded-md shadow-[0_10px_28px_rgba(0,0,0,0.85)] flex items-center gap-2.5 max-w-[300px] sm:max-w-[370px]"
+              role="status"
+            >
+              <div className="w-8 h-8 rounded bg-[#3b2c12] border border-[#ffd466] flex items-center justify-center text-[#ffd466] shrink-0">
+                <Coins className="w-4 h-4" />
+              </div>
+              <div className="min-w-0">
+                <div className="font-display text-sm sm:text-base font-bold tracking-wide text-[#ffd966] leading-tight">
+                  {isTr
+                    ? `ZOMBİ SÜRÜSÜ #${hud.hordeToast.waveNumber} ATLATILDI!`
+                    : `ZOMBIE HORDE #${hud.hordeToast.waveNumber} SURVIVED!`}
+                </div>
+                <div className="text-xs text-[#f5ebd6] leading-snug">
+                  {isTr ? 'Hayatta Kalma Ödülü:' : 'Survival Bonus:'}{' '}
+                  <strong className="font-mono-num text-[#ffd15c]">
+                    +{hud.hordeToast.rewardCoins} {isTr ? 'Altın' : 'Gold'}
+                  </strong>{' '}
+                  ·{' '}
+                  <span className="font-mono-num text-[#a8e8c8]">
+                    +{hud.hordeToast.bonusScore} P
+                  </span>
+                </div>
+              </div>
+            </div>
+          )}
 
           {hud.isBossRound && !hud.bossDefeated && hud.bossMaxHp > 0 && (
             <div
@@ -347,19 +612,48 @@ export function GameHUD({
           {hud.missionToast && (
             <div
               key={hud.missionToast.id}
-              data-testid="daily-mission-toast"
-              className="mt-2 bg-[#12241d]/96 border border-[#52d6a0] px-3.5 py-2 rounded-md shadow-[0_8px_24px_rgba(0,0,0,0.8)] flex items-center gap-2.5 max-w-[280px] sm:max-w-[340px]"
+              data-testid="continuous-mission-toast"
+              className="mt-2 bg-[#12241d]/96 border border-[#52d6a0] px-3.5 py-2 rounded-md shadow-[0_8px_24px_rgba(0,0,0,0.8)] flex items-center gap-2.5 max-w-[290px] sm:max-w-[350px]"
               role="status"
             >
-              <CoinIcon className="w-6 h-6 shrink-0" />
+              <div className="w-7 h-7 rounded bg-[#183b2e] border border-[#62f0b8] flex items-center justify-center font-mono-num text-sm font-bold text-[#62f0b8] shrink-0">
+                ₺
+              </div>
               <div className="min-w-0">
                 <div className="font-display text-sm sm:text-base font-bold tracking-wide text-[#70f2bc] leading-tight">
-                  {t.dailyMissionToastTitle}
+                  {isTr ? 'GÖREV TAMAMLANDI · YENİ GÖREV AKTİF!' : 'MISSION COMPLETE · NEXT ACTIVE!'}
                 </div>
                 <div className="text-xs text-[#e6f7ef] leading-snug">
                   {hud.missionToast.title} ·{' '}
-                  <strong className="font-mono-num text-[#ffd166]">
-                    +{hud.missionToast.rewardCoins} {t.coinsWord}
+                  <strong className="font-mono-num text-[#62f0b8]">
+                    +{hud.missionToast.rewardTl} ₺
+                  </strong>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {hud.achievementToast && (
+            <div
+              key={hud.achievementToast.id}
+              data-testid="achievement-unlock-toast"
+              className="mt-2 bg-[#1d1811]/96 border-2 border-[#e0ab43] px-3.5 py-2 rounded-md shadow-[0_10px_28px_rgba(0,0,0,0.85)] flex items-center gap-2.5 max-w-[310px] sm:max-w-[380px]"
+              role="status"
+            >
+              <MedalEmblem tier={hud.achievementToast.tier} unlocked className="w-9 h-9 shrink-0" />
+              <div className="min-w-0">
+                <div className="font-display text-sm sm:text-base font-bold tracking-wide text-[#ffd966] leading-tight">
+                  {isTr ? 'BAŞARIM AÇILDI!' : 'ACHIEVEMENT UNLOCKED!'} ·{' '}
+                  {isTr ? hud.achievementToast.nameTr : hud.achievementToast.nameEn}
+                </div>
+                <div className="text-xs text-[#f0e5d1] leading-snug">
+                  {isTr ? 'Unvan:' : 'Title:'}{' '}
+                  <strong className="text-[#ffe294]">
+                    {isTr ? hud.achievementToast.titleTr : hud.achievementToast.titleEn}
+                  </strong>{' '}
+                  ·{' '}
+                  <strong className="font-mono-num text-[#62f0b8]">
+                    +{hud.achievementToast.rewardTl} ₺
                   </strong>
                 </div>
               </div>

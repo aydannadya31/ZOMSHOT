@@ -1,0 +1,213 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  MAX_ACCOUNT_LEVEL,
+  compareLeaderboardEntries,
+  computeAccountLevelBonus,
+  computeLeaderboardRanking,
+  createInitialAccountProgression,
+  creditScorePoints,
+  getNextAccountLevelCost,
+  isGoogleAuthUser,
+  mergeAccountProgression,
+  purchaseAccountLevel,
+} from './accountLevel';
+
+test('purchasing account levels starts at 10,000 points and compounds by +13% per level', () => {
+  const initial = createInitialAccountProgression(25_000);
+  const cost1 = getNextAccountLevelCost(1);
+  assert.equal(cost1, 10_000);
+
+  const buy1 = purchaseAccountLevel(initial);
+  assert.equal(buy1.ok, true);
+  assert.equal(buy1.cost, 10_000);
+  assert.equal(buy1.state.accountLevel, 2);
+  assert.equal(buy1.state.scorePoints, 15_000);
+  assert.equal(buy1.state.totalScoreSpent, 10_000);
+
+  const cost2 = getNextAccountLevelCost(2);
+  assert.equal(cost2, 11_300); // 10,000 * 1.13
+  const cost3 = getNextAccountLevelCost(3);
+  assert.equal(cost3, 12_769); // Math.round(10,000 * 1.13^2)
+  const cost4 = getNextAccountLevelCost(4);
+  assert.equal(cost4, Math.round(10_000 * Math.pow(1.13, 3)));
+
+  const buy2 = purchaseAccountLevel(buy1.state);
+  assert.equal(buy2.ok, true);
+  assert.equal(buy2.cost, 11_300);
+  assert.equal(buy2.state.accountLevel, 3);
+  assert.equal(buy2.state.scorePoints, 15_000 - 11_300);
+
+  // Insufficient points fails cleanly without altering state (3,700 < 12,769)
+  const buy3 = purchaseAccountLevel(buy2.state);
+  assert.equal(buy3.ok, false);
+  assert.equal(buy3.reason, 'insufficient_points');
+  assert.deepEqual(buy3.state, buy2.state);
+
+  // Crediting earned run points replenishes spendable balance
+  const credited = creditScorePoints(buy2.state, 15_000);
+  assert.equal(credited.scorePoints, buy2.state.scorePoints + 15_000);
+
+  // Max level cap rejects further buys
+  const maxed = { scorePoints: 50_000_000, accountLevel: MAX_ACCOUNT_LEVEL, totalScoreSpent: 30_000_000 };
+  const buyMax = purchaseAccountLevel(maxed);
+  assert.equal(buyMax.ok, false);
+  assert.equal(buyMax.reason, 'max_level');
+});
+
+test('account level grants separate starting bonuses without changing in-game W/H/S/A upgrades', () => {
+  const lv1 = computeAccountLevelBonus(1);
+  assert.equal(lv1.bonusLevels, 0);
+  assert.equal(lv1.bonusMaxHp, 0);
+  assert.equal(lv1.bonusMaxShield, 0);
+  assert.equal(lv1.bonusDamagePct, 0);
+  assert.equal(lv1.startingCoins, 0);
+
+  const lv2 = computeAccountLevelBonus(2);
+  assert.equal(lv2.bonusLevels, 1);
+  assert.equal(lv2.bonusMaxHp, 12);
+  assert.equal(lv2.bonusMaxShield, 8);
+  assert.equal(lv2.bonusDamagePct, 4);
+  assert.equal(lv2.startingCoins, 15);
+  assert.ok(lv2.bonusArmor > 0);
+
+  const lv5 = computeAccountLevelBonus(5);
+  assert.ok(lv5.bonusMaxHp > lv2.bonusMaxHp);
+  assert.ok(lv5.bonusMaxShield > lv2.bonusMaxShield);
+  assert.ok(lv5.bonusDamagePct > lv2.bonusDamagePct);
+  assert.ok(lv5.startingCoins > lv2.startingCoins);
+  assert.equal(lv5.bonusStartingMaterials, 1);
+});
+
+test('spending points directly impacts composite leaderboard ranking and top player has highest achievements + development + points', () => {
+  const beforeSpend = computeLeaderboardRanking({
+    scorePoints: 15_000,
+    achievementsCount: 2,
+    accountLevel: 1,
+    highestRound: 2,
+    unlockedMapsCount: 1,
+  });
+
+  // Spend 10,000 points to buy Lv.2 -> remaining score drops by 10,000 while development increases by 2,500
+  const afterSpend = computeLeaderboardRanking({
+    scorePoints: 5_000,
+    achievementsCount: 2,
+    accountLevel: 2,
+    highestRound: 2,
+    unlockedMapsCount: 1,
+  });
+
+  assert.ok(
+    afterSpend.rankingScore < beforeSpend.rankingScore,
+    'Spending points should noticeably lower immediate rankingScore on the leaderboard'
+  );
+  assert.ok(
+    afterSpend.developmentScore > beforeSpend.developmentScore,
+    'Buying a level increases developmentScore'
+  );
+
+  // Compare 3 players: top player has highest achievements + development + points
+  const veteran = computeLeaderboardRanking({
+    scorePoints: 4500,
+    achievementsCount: 12,
+    accountLevel: 8,
+    highestRound: 10,
+    unlockedMapsCount: 4,
+  });
+  const midPlayer = computeLeaderboardRanking({
+    scorePoints: 3000,
+    achievementsCount: 5,
+    accountLevel: 4,
+    highestRound: 5,
+    unlockedMapsCount: 2,
+  });
+  const rookie = computeLeaderboardRanking({
+    scorePoints: 800,
+    achievementsCount: 1,
+    accountLevel: 1,
+    highestRound: 1,
+    unlockedMapsCount: 1,
+  });
+
+  const rows = [
+    {
+      uid: 'rookie',
+      displayName: 'Rookie',
+      scorePoints: 800,
+      bestScore: 800,
+      accountLevel: 1,
+      achievementsCount: 1,
+      developmentScore: rookie.developmentScore,
+      rankingScore: rookie.rankingScore,
+    },
+    {
+      uid: 'veteran',
+      displayName: 'Veteran',
+      scorePoints: 4500,
+      bestScore: 9000,
+      accountLevel: 8,
+      achievementsCount: 12,
+      developmentScore: veteran.developmentScore,
+      rankingScore: veteran.rankingScore,
+    },
+    {
+      uid: 'mid',
+      displayName: 'Mid',
+      scorePoints: 3000,
+      bestScore: 4000,
+      accountLevel: 4,
+      achievementsCount: 5,
+      developmentScore: midPlayer.developmentScore,
+      rankingScore: midPlayer.rankingScore,
+    },
+  ];
+
+  rows.sort(compareLeaderboardEntries);
+  assert.deepEqual(
+    rows.map((r) => r.uid),
+    ['veteran', 'mid', 'rookie']
+  );
+});
+
+test('isGoogleAuthUser strictly permits verified Google accounts and excludes guests/anonymous users', () => {
+  assert.equal(isGoogleAuthUser(null), false);
+  assert.equal(isGoogleAuthUser(undefined), false);
+  assert.equal(
+    isGoogleAuthUser({ isAnonymous: true, emailVerified: false, providerData: [] }),
+    false
+  );
+  assert.equal(
+    isGoogleAuthUser({
+      isAnonymous: false,
+      emailVerified: true,
+      providerData: [{ providerId: 'password' }],
+    }),
+    false
+  );
+  assert.equal(
+    isGoogleAuthUser({
+      isAnonymous: false,
+      emailVerified: false,
+      providerData: [{ providerId: 'google.com' }],
+    }),
+    false
+  );
+  assert.equal(
+    isGoogleAuthUser({
+      isAnonymous: false,
+      emailVerified: true,
+      providerData: [{ providerId: 'google.com' }],
+    }),
+    true
+  );
+});
+
+test('mergeAccountProgression never resurrects spent points across cloud/local sync', () => {
+  const localAfterBuy = { scorePoints: 100, accountLevel: 2, totalScoreSpent: 500 };
+  const olderCloud = { scorePoints: 600, accountLevel: 1, totalScoreSpent: 0 };
+
+  const merged = mergeAccountProgression(localAfterBuy, olderCloud);
+  assert.equal(merged.accountLevel, 2);
+  assert.equal(merged.scorePoints, 100);
+  assert.equal(merged.totalScoreSpent, 500);
+});

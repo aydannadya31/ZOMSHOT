@@ -1,0 +1,295 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {
+  applyContinuousMissionEvent,
+  buildContinuousMission,
+  computeNoDamageStreakSpec,
+  CONTINUOUS_MISSION_TEMPLATES,
+  syncContinuousMissionContext,
+} from './continuousMissions';
+import {
+  applyMapDifficultyToWave,
+  GAME_MAPS,
+  getGameMapSpec,
+  getPaidGameMaps,
+  isMapUnlocked,
+  scaleZombieStatsForMap,
+  type GameMapId,
+} from './maps';
+import {
+  consumeOwnedExtraLife,
+  createInitialMarketProfile,
+  creditTurkishLira,
+  MARKET_PRODUCT_BY_ID,
+  mergeMarketProfiles,
+  purchaseMapLicense,
+  purchaseMarketProduct,
+  selectUnlockedMap,
+} from './market';
+import { computeWaveDifficulty, createInitialUpgrades } from './rules';
+import { sanitizeSavedRunSnapshot } from './savedRun';
+import { createInitialWeaponLevels } from './arsenal';
+
+test('all 5 paid arenas are strictly harder than Standard across swarm, spawn, HP, speed, and damage', () => {
+  const std = getGameMapSpec('standard');
+  const paid = getPaidGameMaps();
+  assert.equal(GAME_MAPS.length, 6);
+  assert.equal(paid.length, 5);
+
+  const baseWave = computeWaveDifficulty(2, 45);
+  const stdWave = applyMapDifficultyToWave(baseWave, std);
+  const stdZombie = scaleZombieStatsForMap('walker', 100, 90, 12, 5, 25, std);
+
+  for (const map of paid) {
+    assert.ok(map.priceTl > 0, `${map.id} must have a positive TL price`);
+    assert.ok(map.zombieCountMult > std.zombieCountMult, `${map.id} zombieCountMult > standard`);
+    assert.ok(map.spawnRateMult > std.spawnRateMult, `${map.id} spawnRateMult > standard`);
+    assert.ok(map.zombieHpMult > std.zombieHpMult, `${map.id} zombieHpMult > standard`);
+    assert.ok(map.zombieSpeedMult > std.zombieSpeedMult, `${map.id} zombieSpeedMult > standard`);
+    assert.ok(map.zombieDamageMult > std.zombieDamageMult, `${map.id} zombieDamageMult > standard`);
+
+    const mapWave = applyMapDifficultyToWave(baseWave, map);
+    assert.ok(
+      mapWave.maxActiveZombies > stdWave.maxActiveZombies,
+      `${map.id} maxActiveZombies > standard`
+    );
+    assert.ok(mapWave.spawnInterval < stdWave.spawnInterval, `${map.id} spawnInterval faster`);
+
+    const scaled = scaleZombieStatsForMap('walker', 100, 90, 12, 5, 25, map);
+    assert.ok(scaled.maxHp > stdZombie.maxHp, `${map.id} HP > standard`);
+    assert.ok(scaled.speed > stdZombie.speed, `${map.id} speed > standard`);
+    assert.ok(scaled.damage > stdZombie.damage, `${map.id} damage > standard`);
+    assert.ok(scaled.scoreValue > stdZombie.scoreValue, `${map.id} score bonus > standard`);
+  }
+});
+
+test('paid maps require individual purchase in Market before selection', () => {
+  let profile = createInitialMarketProfile();
+  assert.equal(isMapUnlocked('standard', profile.unlockedMapIds), true);
+  assert.equal(isMapUnlocked('industrial_foundry', profile.unlockedMapIds), false);
+
+  // Blocked selection while locked
+  const blockedSelect = selectUnlockedMap(profile, 'industrial_foundry');
+  assert.equal(blockedSelect.ok, false);
+  assert.equal(blockedSelect.profile.selectedMapId, 'standard');
+
+  // Blocked purchase with insufficient TL
+  const blockedBuy = purchaseMapLicense(profile, 'industrial_foundry');
+  assert.equal(blockedBuy.ok, false);
+  assert.equal(blockedBuy.reason, 'insufficient_tl');
+
+  // Credit exact price for industrial_foundry (100 TL)
+  const foundry = getGameMapSpec('industrial_foundry');
+  profile = creditTurkishLira(profile, foundry.priceTl);
+  const bought = purchaseMapLicense(profile, 'industrial_foundry');
+  assert.equal(bought.ok, true);
+  assert.equal(bought.profile.tlBalance, 0);
+  assert.equal(isMapUnlocked('industrial_foundry', bought.profile.unlockedMapIds), true);
+
+  // Other 4 paid maps MUST remain locked
+  const others: GameMapId[] = [
+    'toxic_harbor',
+    'frozen_outpost',
+    'crimson_desert',
+    'obsidian_citadel',
+  ];
+  for (const id of others) {
+    assert.equal(isMapUnlocked(id, bought.profile.unlockedMapIds), false);
+    assert.equal(selectUnlockedMap(bought.profile, id).ok, false);
+  }
+
+  // Selecting newly unlocked map succeeds
+  const selected = selectUnlockedMap(bought.profile, 'industrial_foundry');
+  assert.equal(selected.ok, true);
+  assert.equal(selected.profile.selectedMapId, 'industrial_foundry');
+});
+
+test('Extra Life Market product respects TL price, max stock 10, and clean consumption', () => {
+  const extraLifeSpec = MARKET_PRODUCT_BY_ID.extra_life;
+  let profile = createInitialMarketProfile();
+  assert.equal(purchaseMarketProduct(profile, 'extra_life').ok, false);
+
+  profile = creditTurkishLira(profile, extraLifeSpec.priceTl * (extraLifeSpec.maxStock + 2));
+  for (let i = 1; i <= extraLifeSpec.maxStock; i++) {
+    const res = purchaseMarketProduct(profile, 'extra_life');
+    assert.equal(res.ok, true);
+    profile = res.profile;
+    assert.equal(profile.ownedExtraLives, i);
+  }
+
+  // Buying past max stock fails with max_stock
+  const over = purchaseMarketProduct(profile, 'extra_life');
+  assert.equal(over.ok, false);
+  assert.equal(over.reason, 'max_stock');
+  assert.equal(profile.ownedExtraLives, extraLifeSpec.maxStock);
+
+  // Consuming extra life decrements cleanly down to 0
+  profile = consumeOwnedExtraLife(profile);
+  assert.equal(profile.ownedExtraLives, extraLifeSpec.maxStock - 1);
+  const zeroConsumed = consumeOwnedExtraLife({ ...profile, ownedExtraLives: 0 });
+  assert.equal(zeroConsumed.ownedExtraLives, 0);
+});
+
+test('continuous missions pay Turkish Lira immediately and roll over to next mission without waiting', () => {
+  assert.ok(CONTINUOUS_MISSION_TEMPLATES.length >= 10);
+  const initial = buildContinuousMission(0, 0, 0, 0, 2);
+  assert.equal(initial.missionIndex, 0);
+  assert.equal(initial.target, 2);
+  assert.ok(initial.rewardTl > 0);
+
+  // Partial progress (1/2)
+  const step1 = applyContinuousMissionEvent(
+    initial,
+    {
+      type: 'zombie_killed',
+      archetype: 'walker',
+      hunterId: 'male',
+      fromVehicleRam: false,
+      combo: 1,
+    },
+    2
+  );
+  assert.equal(step1.justCompleted, false);
+  assert.equal(step1.rewardTl, 0);
+  assert.equal(step1.state.missionIndex, 0);
+  assert.equal(step1.state.progress, 1);
+
+  // Completion (2/2) immediately pays TL and advances to mission #2 (index 1)
+  const step2 = applyContinuousMissionEvent(
+    step1.state,
+    {
+      type: 'zombie_killed',
+      archetype: 'runner',
+      hunterId: 'male',
+      fromVehicleRam: false,
+      combo: 2,
+    },
+    2
+  );
+  assert.equal(step2.justCompleted, true);
+  assert.equal(step2.rewardTl, initial.rewardTl);
+  assert.equal(step2.state.missionIndex, 1);
+  assert.equal(step2.state.totalCompleted, 1);
+  assert.equal(step2.state.totalTlEarned, initial.rewardTl);
+  assert.equal(step2.state.progress, 0);
+
+  // Verify house_spot_found template also triggers cleanly
+  const houseIdx = CONTINUOUS_MISSION_TEMPLATES.findIndex((t) => t.kind === 'house_spots');
+  assert.ok(houseIdx >= 0);
+  const houseMission = buildContinuousMission(houseIdx, 5, 100, 0, 1);
+  const houseDone = applyContinuousMissionEvent(houseMission, { type: 'house_spot_found' });
+  assert.equal(houseDone.justCompleted, true);
+  assert.equal(houseDone.state.missionIndex, houseIdx + 1);
+  assert.equal(houseDone.rewardTl, houseMission.rewardTl);
+});
+
+test('no_damage_streak replaces flawless round with 15s tier-1 base scaling by level and map difficulty', () => {
+  const streakIdx = CONTINUOUS_MISSION_TEMPLATES.findIndex((t) => t.kind === 'no_damage_streak');
+  assert.ok(streakIdx >= 0, 'no_damage_streak mission must exist');
+  assert.equal(
+    CONTINUOUS_MISSION_TEMPLATES.some((t) => t.id === 'flawless_rounds'),
+    false,
+    'old full-round flawless mission must be replaced'
+  );
+
+  // Tier 1: Level 1, Standard map, Cycle 0 -> exactly 15s ("Hasar almadan 15 saniye dayan")
+  const baseSpec = computeNoDamageStreakSpec(0, { playerLevel: 1, mapId: 'standard' });
+  assert.equal(baseSpec.targetSeconds, 15);
+  const tier1 = buildContinuousMission(streakIdx, streakIdx, 0, 0, undefined, {
+    playerLevel: 1,
+    mapId: 'standard',
+  });
+  assert.equal(tier1.target, 15);
+  assert.equal(tier1.title, 'Hasar almadan 15 saniye dayan');
+
+  // Higher player level & harder map scale target and reward TL progressively, capped at 45s
+  const midScaled = syncContinuousMissionContext(tier1, {
+    playerLevel: 5,
+    mapId: 'frozen_outpost',
+  });
+  assert.ok(midScaled.target > tier1.target && midScaled.target <= 45);
+  assert.ok(midScaled.rewardTl > tier1.rewardTl);
+
+  const highCap = computeNoDamageStreakSpec(4, { playerLevel: 20, mapId: 'obsidian_citadel' });
+  assert.equal(highCap.targetSeconds, 45);
+
+  // Progress ticks up per second, resets to 0 on damage, and completes upon reaching target
+  const tick10 = applyContinuousMissionEvent(tier1, { type: 'no_damage_second', streakSeconds: 10 });
+  assert.equal(tick10.changed, true);
+  assert.equal(tick10.justCompleted, false);
+  assert.equal(tick10.state.progress, 10);
+
+  const hitReset = applyContinuousMissionEvent(tick10.state, { type: 'no_damage_reset' });
+  assert.equal(hitReset.changed, true);
+  assert.equal(hitReset.state.progress, 0);
+
+  const completed = applyContinuousMissionEvent(hitReset.state, {
+    type: 'no_damage_second',
+    streakSeconds: 15,
+  });
+  assert.equal(completed.justCompleted, true);
+  assert.equal(completed.rewardTl, tier1.rewardTl);
+  assert.equal(completed.state.missionIndex, streakIdx + 1);
+});
+
+test('mergeMarketProfiles unions unlocked maps and preserves highest balance/stock', () => {
+  const local = {
+    tlBalance: 120,
+    ownedExtraLives: 2,
+    unlockedMapIds: ['standard', 'industrial_foundry'] as GameMapId[],
+    selectedMapId: 'industrial_foundry' as GameMapId,
+  };
+  const cloud = {
+    tlBalance: 240,
+    ownedExtraLives: 1,
+    unlockedMapIds: ['standard', 'toxic_harbor'] as GameMapId[],
+    selectedMapId: 'toxic_harbor' as GameMapId,
+  };
+  const merged = mergeMarketProfiles(local, cloud);
+  assert.equal(merged.tlBalance, 240);
+  assert.equal(merged.ownedExtraLives, 2);
+  assert.equal(isMapUnlocked('industrial_foundry', merged.unlockedMapIds), true);
+  assert.equal(isMapUnlocked('toxic_harbor', merged.unlockedMapIds), true);
+});
+
+test('sanitizeSavedRunSnapshot preserves valid snapshots and rejects corrupted input', () => {
+  assert.equal(sanitizeSavedRunSnapshot(null), null);
+  assert.equal(sanitizeSavedRunSnapshot({ round: 0 }), null);
+  assert.equal(sanitizeSavedRunSnapshot({ round: 2, lives: 0 }), null);
+
+  const valid = sanitizeSavedRunSnapshot({
+    version: 1,
+    savedAtMs: 1700000000000,
+    mapId: 'frozen_outpost',
+    worldSeed: 12345,
+    hunterId: 'female',
+    round: 4,
+    timeRemaining: 84,
+    elapsedInRound: 36,
+    score: 2450,
+    coins: 610,
+    kills: 53,
+    roundKills: 12,
+    lives: 4,
+    maxLives: 5,
+    hp: 112,
+    shield: 45,
+    playerX: 480,
+    playerY: 520,
+    materials: 5,
+    timeWatchCharges: 1,
+    equippedWeaponId: 'pipe_pistol',
+    weaponLevels: createInitialWeaponLevels(),
+    equippedOutfitId: 'street_leather',
+    highestLevelReached: 4,
+    upgrades: createInitialUpgrades(),
+    chunksDiscovered: 3,
+  });
+
+  assert.ok(valid !== null);
+  assert.equal(valid.mapId, 'frozen_outpost');
+  assert.equal(valid.hunterId, 'female');
+  assert.equal(valid.round, 4);
+  assert.equal(valid.lives, 4);
+  assert.equal(valid.score, 2450);
+});

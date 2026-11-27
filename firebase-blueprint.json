@@ -2,7 +2,7 @@
   "entities": {
     "UserProfileSave": {
       "title": "UserProfileSave",
-      "description": "Private player profile, cloud save progress, high score, and audio/language settings owned exclusively by the signed-in Google user.",
+      "description": "Private player profile, cloud save progress, market balance, unlocked maps, continuous missions, optional saved run snapshot, and audio/language settings owned exclusively by the signed-in Google user.",
       "type": "object",
       "properties": {
         "uid": {
@@ -11,15 +11,18 @@
         },
         "displayName": {
           "type": "string",
+          "maxLength": 100,
           "description": "Player display name from Google profile."
         },
         "email": {
           "type": "string",
           "format": "email",
+          "maxLength": 160,
           "description": "Private user email address (stored strictly in owner-only users collection)."
         },
         "photoURL": {
           "type": "string",
+          "maxLength": 500,
           "description": "Optional avatar URL from Google profile."
         },
         "bestScore": {
@@ -45,7 +48,10 @@
         },
         "characterSkinId": {
           "type": "string",
-          "description": "Selected playable character appearance ID (default or uploaded survivor ID)."
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[a-z0-9_-]{1,32}$",
+          "description": "Selected playable character appearance ID."
         },
         "language": {
           "type": "string",
@@ -63,6 +69,74 @@
         "sfxEnabled": {
           "type": "boolean",
           "description": "Whether sound effects are enabled."
+        },
+        "tlBalance": {
+          "type": "number",
+          "description": "Turkish Lira (TL) balance earned from continuous in-game missions for the Game Market."
+        },
+        "ownedExtraLives": {
+          "type": "number",
+          "description": "Purchased Extra Life (Can Hakki) stock ready to boost combat runs (0..10)."
+        },
+        "unlockedMapIds": {
+          "type": "array",
+          "description": "Bounded list (1..6) of unlocked arena map IDs including standard and purchased arenas."
+        },
+        "selectedMapId": {
+          "type": "string",
+          "enum": [
+            "standard",
+            "industrial_foundry",
+            "toxic_harbor",
+            "frozen_outpost",
+            "crimson_desert",
+            "obsidian_citadel"
+          ],
+          "description": "Currently selected playable arena map ID."
+        },
+        "missionIndex": {
+          "type": "number",
+          "description": "Zero-based index of the active continuous mission."
+        },
+        "missionProgress": {
+          "type": "number",
+          "description": "Current progress count toward the active continuous mission."
+        },
+        "missionTotalCompleted": {
+          "type": "number",
+          "description": "Total number of continuous missions completed."
+        },
+        "missionTotalTlEarned": {
+          "type": "number",
+          "description": "Cumulative Turkish Lira earned from continuous missions."
+        },
+        "savedRun": {
+          "type": "object",
+          "description": "Optional native Firestore Map containing the player's manually saved live run snapshot for resuming later."
+        },
+        "achievementStats": {
+          "type": "object",
+          "description": "Native Firestore Map of lifetime milestone counters (totalKills, totalAreasDiscovered, totalSurvivalSeconds, highestRound, bossKills, chestsOpened, vehicleKills, houseDiscoveries)."
+        },
+        "unlockedAchievementIds": {
+          "type": "array",
+          "description": "Bounded list (0..16) of unlocked achievement medal IDs."
+        },
+        "equippedTitleId": {
+          "type": "string",
+          "description": "Optional unlocked achievement ID whose in-game title (Unvan) is currently equipped, or null."
+        },
+        "scorePoints": {
+          "type": "number",
+          "description": "Live spendable score points balance earned from runs; decreases when spent to buy permanent account levels."
+        },
+        "accountLevel": {
+          "type": "number",
+          "description": "Permanent hunter account level purchased with score points (1..50), granting separate starting advantages."
+        },
+        "totalScoreSpent": {
+          "type": "number",
+          "description": "Cumulative score points spent on permanent account levels."
         },
         "createdAt": {
           "type": "string",
@@ -103,10 +177,13 @@
         },
         "displayName": {
           "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
           "description": "Public player nickname shown on leaderboard."
         },
         "photoURL": {
           "type": "string",
+          "maxLength": 500,
           "description": "Optional public avatar URL."
         },
         "bestScore": {
@@ -123,7 +200,34 @@
         },
         "characterSkinId": {
           "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[a-z0-9_-]{1,32}$",
           "description": "Character skin used on best run."
+        },
+        "equippedTitleId": {
+          "type": "string",
+          "description": "Optional public non-PII equipped achievement title ID."
+        },
+        "scorePoints": {
+          "type": "number",
+          "description": "Live remaining unspent score points balance; decreases when player buys permanent levels."
+        },
+        "accountLevel": {
+          "type": "number",
+          "description": "Permanent purchased hunter account level (1..50)."
+        },
+        "achievementsCount": {
+          "type": "number",
+          "description": "Number of unlocked achievement medals (0..16)."
+        },
+        "developmentScore": {
+          "type": "number",
+          "description": "Development progression score derived from permanent account levels, highest round, and unlocked maps."
+        },
+        "rankingScore": {
+          "type": "number",
+          "description": "Composite leaderboard ranking score combining achievements, development, and remaining score points."
         },
         "updatedAt": {
           "type": "string",
@@ -147,7 +251,7 @@
       "schema": {
         "$ref": "#/entities/UserProfileSave"
       },
-      "description": "Private user save document & preferences accessible strictly by the owning authenticated user."
+      "description": "Private user save document, market wallet, unlocked maps, continuous missions, and saved run snapshot accessible strictly by the owning authenticated user."
     },
     "/leaderboard/{userId}": {
       "schema": {

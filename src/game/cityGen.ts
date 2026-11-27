@@ -1,3 +1,4 @@
+import { getGameMapSpec, type GameMapId } from './maps';
 import type { CityChunk, CityProp, RectObstacle, UpgradeKey } from './types';
 
 export const CHUNK_SIZE = 640; // 10 tiles x 64px
@@ -33,9 +34,15 @@ export function worldToChunkCoord(value: number): number {
  * Every chunk has guaranteed open avenues along its center cross (horizontal + vertical)
  * so the player can seamlessly travel in any direction infinitely without dead ends.
  */
-export function generateCityChunk(cx: number, cy: number, worldSeed = 7391): CityChunk {
+export function generateCityChunk(
+  cx: number,
+  cy: number,
+  worldSeed = 7391,
+  mapId: GameMapId = 'standard'
+): CityChunk {
   const key = getChunkKey(cx, cy);
-  const rand = seededRandom(hashCoords(cx, cy, worldSeed));
+  const mapSpec = getGameMapSpec(mapId);
+  const rand = seededRandom(hashCoords(cx, cy, worldSeed ^ mapSpec.worldSeedSalt));
 
   const ox = cx * CHUNK_SIZE;
   const oy = cy * CHUNK_SIZE;
@@ -45,16 +52,29 @@ export function generateCityChunk(cx: number, cy: number, worldSeed = 7391): Cit
   const roadVertical = true;
 
   const districtRoll = rand();
-  const district: CityChunk['district'] =
-    cx === 0 && cy === 0
-      ? 'avenue'
-      : districtRoll < 0.36
+  let district: CityChunk['district'];
+  if (cx === 0 && cy === 0) {
+    district = 'avenue';
+  } else if (mapId === 'industrial_foundry') {
+    district = districtRoll < 0.62 ? 'industrial' : districtRoll < 0.84 ? 'avenue' : 'courtyard';
+  } else if (mapId === 'toxic_harbor') {
+    district = districtRoll < 0.48 ? 'industrial' : districtRoll < 0.78 ? 'avenue' : 'courtyard';
+  } else if (mapId === 'frozen_outpost') {
+    district = districtRoll < 0.42 ? 'avenue' : districtRoll < 0.72 ? 'courtyard' : 'residential';
+  } else if (mapId === 'crimson_desert') {
+    district = districtRoll < 0.5 ? 'courtyard' : districtRoll < 0.8 ? 'avenue' : 'industrial';
+  } else if (mapId === 'obsidian_citadel') {
+    district = districtRoll < 0.55 ? 'industrial' : districtRoll < 0.85 ? 'residential' : 'avenue';
+  } else {
+    district =
+      districtRoll < 0.36
         ? 'residential'
         : districtRoll < 0.65
           ? 'industrial'
           : districtRoll < 0.85
             ? 'avenue'
             : 'courtyard';
+  }
 
   const obstacles: RectObstacle[] = [];
   const props: CityProp[] = [];
@@ -89,8 +109,9 @@ export function generateCityChunk(cx: number, cy: number, worldSeed = 7391): Cit
     const isSafeCorner = chunkHasSafeHouse && i === safeHouseCorner;
 
     // Keep spawn crossroads slightly roomier while still framing it with atmospheric ruined buildings
-    const buildingChance =
+    const baseBuildingChance =
       district === 'courtyard' ? 0.38 : district === 'avenue' ? 0.68 : 0.84;
+    const buildingChance = Math.max(0.24, Math.min(0.94, baseBuildingChance + mapSpec.buildingDensityBias));
 
     if (isSafeCorner || r < buildingChance) {
       const w = isSafeCorner ? Math.round(lotW * 0.9) : Math.round(lotW * (0.78 + rand() * 0.22));
