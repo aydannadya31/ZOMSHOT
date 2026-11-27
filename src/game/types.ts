@@ -1,0 +1,450 @@
+import type {
+  OutfitId,
+  WeaponId,
+  WeaponLevelsMap,
+  ZombieInspectionSession,
+} from './arsenal';
+import type { DailyMissionState } from './dailyMission';
+
+export type GamePhase = 'title' | 'playing' | 'time_freeze' | 'shop' | 'paused' | 'gameover';
+
+export type UpgradeKey = 'weapon' | 'health' | 'speed' | 'shield';
+
+export type HunterId = 'male' | 'female';
+
+export type ZombieGender = 'male' | 'female';
+
+export type Direction8 = 'S' | 'SE' | 'E' | 'NE' | 'N' | 'NW' | 'W' | 'SW';
+
+export type ZombieArchetype = 'walker' | 'runner' | 'brute' | 'spitter' | 'boss';
+
+export type UpgradeTier = 'base' | 'star' | 'diamond' | 'orb';
+
+export interface UpgradeMastery {
+  totalLevel: number;
+  tier: UpgradeTier;
+  marks: number; // 0 for base, 1..5 for star/diamond, 1 for orb
+  subLevel: number; // 1..8 within current tier
+  isTierMax: boolean; // subLevel === 8 (ready to promote to next star/diamond/orb)
+  isUltimate: boolean; // reached Prismatic Super Orb (final evolution)
+  nextPromotionKind: 'level' | 'star' | 'diamond' | 'orb' | 'max';
+  tierLabel: string;
+}
+
+export interface UpgradeLevels {
+  weapon: number;
+  health: number;
+  speed: number;
+  shield: number;
+}
+
+export interface PlayerStats {
+  maxHp: number;
+  maxShield: number;
+  shieldRegenRate: number; // per second after delay
+  moveSpeed: number; // px/s
+  damage: number;
+  fireInterval: number; // seconds between shots
+  pellets: number;
+  spreadRad: number;
+  bulletSpeed: number;
+  pierce: number;
+  weaponName: string;
+  passiveDamageReduction: number; // bonus armor from high prestige tiers
+}
+
+export interface PlayerState {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  radius: number;
+  aimAngle: number;
+  facing: Direction8;
+  hp: number;
+  displayHp: number; // trailing damage ghost bar
+  maxHp: number;
+  shield: number;
+  maxShield: number;
+  shieldRegenDelay: number;
+  fireCooldown: number;
+  recoil: number;
+  walkDist: number;
+  invulnTimer: number;
+  hurtFlash: number;
+  speedBoostTimer: number;
+  weaponBoostTimer: number;
+  protectionTimer: number; // extra zombie protection from max-level surprise chests
+}
+
+export interface ZombieEntity {
+  id: number;
+  archetype: ZombieArchetype;
+  variant: ZombieGender;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  radius: number;
+  hp: number;
+  maxHp: number;
+  armor: number; // fraction [0..0.5] of incoming damage absorbed
+  knockbackResist: number; // multiplier on knockback impulse (<1 = heavier)
+  speed: number;
+  damage: number;
+  scoreValue: number;
+  coinDrop: number;
+  facing: Direction8;
+  angle: number;
+  walkDist: number;
+  hitFlash: number;
+  knockVx: number;
+  knockVy: number;
+  // State machine for telegraphed attacks & KO dissolve
+  aiState: 'chase' | 'windup' | 'attack' | 'recover' | 'ko';
+  aiTimer: number;
+  chargeDirX: number;
+  chargeDirY: number;
+  flankSign: number;
+  koTimer: number;
+  hasAttackToken: boolean;
+  isBoss?: boolean;
+  bossName?: string;
+  bossTier?: number;
+  bossBaseCooldown?: number;
+  bossAttackKind?: 'charge' | 'acid_nova' | 'slam';
+  bossSpecialCooldown?: number;
+  extraSkinIdx?: number; // -1 for base sheet, 0..9 for extra zombie gallery
+}
+
+export interface BossProfile {
+  tier: number;
+  name: string;
+  titleTag: string;
+  maxHp: number;
+  damage: number;
+  armor: number;
+  speed: number;
+  specialCooldown: number;
+  coinDrop: number;
+  scoreValue: number;
+  powerLevel: number;
+}
+
+export type HouseSpotRewardKind = 'weapon' | 'health' | 'speed' | 'shield' | 'coins' | 'materials';
+
+export interface HouseLootSpot {
+  id: string;
+  label: string;
+  hint: string;
+  xPct: number;
+  yPct: number;
+  rewardKind: HouseSpotRewardKind;
+  searched: boolean;
+  rewardSummary: string | null;
+}
+
+export interface HouseSurvivorProfile {
+  id: string;
+  gender: 'male' | 'female';
+  name: string;
+  role: string;
+  imageUrl: string;
+  greeting: string;
+  kissReply: string;
+  giftCategory: UpgradeKey;
+  secondaryCategory: UpgradeKey;
+  giftTitle: string;
+}
+
+export interface HouseSurvivorState extends HouseSurvivorProfile {
+  kissed: boolean;
+  rewardSummary: string | null;
+}
+
+export interface HouseInteriorSession {
+  buildingKey: string;
+  roomId: string;
+  roomTitle: string;
+  roomSubtitle: string;
+  imageUrl: string;
+  spots: HouseLootSpot[];
+  survivor: HouseSurvivorState | null;
+  lastEventText: string | null;
+  lastEventKind: 'loot' | 'kiss' | null;
+}
+
+export interface ZombieCorpse {
+  id: number;
+  archetype: ZombieArchetype;
+  variant: ZombieGender;
+  facing: Direction8;
+  x: number;
+  y: number;
+  fallSide: number; // +1 or -1 topple lean
+  age: number;
+  solidDuration: number;
+  fadeDuration: number;
+  isBoss?: boolean;
+  rammed?: boolean;
+  extraSkinIdx?: number;
+}
+
+export interface DrivableVehicle {
+  id: number;
+  chunkKey: string;
+  x: number;
+  y: number;
+  length: number;
+  width: number;
+  angle: number;
+  vx: number;
+  vy: number;
+  speed: number;
+  variant: number;
+  fuel: number;
+  maxFuel: number;
+  depleted: boolean;
+  hitFlash: number;
+  ramCooldowns: Record<number, number>;
+  turretCooldown?: number;
+}
+
+export interface ChronoWatchPickup {
+  id: string;
+  x: number;
+  y: number;
+  chunkKey: string;
+  collected: boolean;
+  pulsePhase: number;
+}
+
+export interface Projectile {
+  id: number;
+  fromPlayer: boolean;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  radius: number;
+  damage: number;
+  life: number;
+  maxLife: number;
+  pierceLeft: number;
+  hitIds: number[];
+  color: string;
+  splashRadius?: number;
+}
+
+export interface AcidPool {
+  id: number;
+  x: number;
+  y: number;
+  radius: number;
+  life: number;
+  maxLife: number;
+  tickTimer: number;
+  damage: number;
+}
+
+export interface CoinPickup {
+  id: number;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  value: number;
+  age: number;
+  magnetized: boolean;
+}
+
+export interface SurpriseChest {
+  id: string;
+  x: number;
+  y: number;
+  chunkKey: string;
+  rewardType: UpgradeKey;
+  opened: boolean;
+  openAnim: number;
+  hp: number;
+  pulsePhase: number;
+}
+
+export interface FloatingText {
+  x: number;
+  y: number;
+  vy: number;
+  text: string;
+  color: string;
+  life: number;
+  maxLife: number;
+  scale: number;
+}
+
+export interface RectObstacle {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  kind: 'building' | 'car' | 'barricade' | 'crate_prop';
+  variant: number;
+  roofTone: number;
+  floors: number;
+  isSafeHouse?: boolean;
+}
+
+export interface PlayerBarricade {
+  id: number;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  hp: number;
+  maxHp: number;
+  horizontal: boolean;
+  hitFlash: number;
+}
+
+export interface MaterialPickup {
+  id: number;
+  x: number;
+  y: number;
+  chunkKey: string;
+  amount: number;
+  collected: boolean;
+  pulsePhase: number;
+}
+
+export interface ExplosiveBarrel {
+  id: number;
+  x: number;
+  y: number;
+  chunkKey: string;
+  exploded: boolean;
+  radius: number;
+}
+
+export interface CityProp {
+  x: number;
+  y: number;
+  kind: 'barrel_fire' | 'lamp' | 'rubble' | 'puddle' | 'manhole' | 'tree' | 'crate_pile';
+  seed: number;
+}
+
+export interface CityChunk {
+  cx: number;
+  cy: number;
+  key: string;
+  district: 'avenue' | 'residential' | 'industrial' | 'courtyard';
+  obstacles: RectObstacle[];
+  props: CityProp[];
+  roadHorizontal: boolean;
+  roadVertical: boolean;
+}
+
+export interface ChestToast {
+  id: number;
+  type: UpgradeKey;
+  title: string;
+  detail: string;
+}
+
+export interface DailyMissionToast {
+  id: number;
+  title: string;
+  rewardCoins: number;
+}
+
+export interface MinimapBlip {
+  dx: number;
+  dy: number;
+  kind:
+    | 'walker'
+    | 'runner'
+    | 'brute'
+    | 'spitter'
+    | 'boss'
+    | 'chest'
+    | 'safehouse'
+    | 'material'
+    | 'vehicle'
+    | 'chrono_watch';
+}
+
+export interface HudSnapshot {
+  phase: GamePhase;
+  hunterId: HunterId;
+  characterSkinId: string;
+  round: number;
+  timeRemaining: number;
+  roundDuration: number;
+  score: number;
+  bestScore: number;
+  coins: number;
+  kills: number;
+  roundKills: number;
+  combo: number;
+  lives: number;
+  maxLives: number;
+  hp: number;
+  displayHp: number;
+  maxHp: number;
+  shield: number;
+  maxShield: number;
+  upgrades: UpgradeLevels;
+  weaponName: string;
+  speedBoostActive: boolean;
+  weaponBoostActive: boolean;
+  protectionActive: boolean;
+  protectionRemaining: number;
+  hasSuperOrb: boolean;
+  isBossRound: boolean;
+  bossName: string | null;
+  bossTier: number;
+  bossArmorPct: number;
+  bossHp: number;
+  bossMaxHp: number;
+  bossDefeated: boolean;
+  chunksDiscovered: number;
+  nearestChestAngle: number | null;
+  nearestChestDist: number | null;
+  chestToast: ChestToast | null;
+  materials: number;
+  activeBarricadeCount: number;
+  nearSafeHouse: boolean;
+  isRestingOnRoof: boolean;
+  houseInterior: HouseInteriorSession | null;
+  inVehicle: boolean;
+  nearVehicle: boolean;
+  vehicleFuel: number;
+  vehicleMaxFuel: number;
+  vehicleSpeedKmh: number;
+  vehicleName: string | null;
+  vehicleHasTurret: boolean;
+  equippedWeaponId: WeaponId;
+  weaponLevels: WeaponLevelsMap;
+  equippedOutfitId: OutfitId;
+  highestLevelReached: number;
+  timeWatchCharges: number;
+  timeFrozen: boolean;
+  frozenZombieCount: number;
+  zombieInspection: ZombieInspectionSession | null;
+  lifestealActive: boolean;
+  autoFire: boolean;
+  muted: boolean;
+  dailyMission: DailyMissionState;
+  missionToast: DailyMissionToast | null;
+  tookDamageThisRound: boolean;
+  minimapBlips: MinimapBlip[];
+  minimapObstacles: Array<{ dx: number; dy: number; w: number; h: number; isSafeHouse?: boolean }>;
+}
+
+export interface RunSummary {
+  score: number;
+  bestScore: number;
+  round: number;
+  kills: number;
+  coins: number;
+  chunksDiscovered: number;
+  isNewBest: boolean;
+}

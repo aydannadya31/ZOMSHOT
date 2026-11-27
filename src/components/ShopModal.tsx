@@ -1,0 +1,414 @@
+import React from 'react';
+import { Crosshair, Shield } from 'lucide-react';
+import { OUTFIT_MAP, WEAPON_MAP } from '../game/arsenal';
+import type { Translations } from '../game/i18n';
+import {
+  HUNTER_PROFILES,
+  MAX_DIAMONDS,
+  MAX_STARS,
+  MAX_UPGRADE_LEVEL,
+  canAffordUpgrade,
+  formatUpgradeStatPreview,
+  getUpgradeCost,
+  getUpgradeMastery,
+  isBossRound,
+} from '../game/rules';
+import type { GameLanguage } from '../game/settings';
+import type { HudSnapshot, HunterId, UpgradeKey } from '../game/types';
+import { CoinIcon, UpgradeIcon } from './Icons';
+
+interface ShopModalProps {
+  hud: HudSnapshot;
+  portraits: Record<HunterId, string | null>;
+  t: Translations;
+  language: GameLanguage;
+  onSelectHunter: (hunterId: HunterId) => void;
+  onOpenArsenal: (tab?: 'weapons' | 'outfits') => void;
+  onBuy: (key: UpgradeKey) => void;
+  onContinue: () => void;
+}
+
+const UPGRADE_ORDER: UpgradeKey[] = ['weapon', 'health', 'speed', 'shield'];
+const HUNTER_IDS: HunterId[] = ['male', 'female'];
+
+const ACCENT_BY_KEY: Record<UpgradeKey, { bar: string; border: string; text: string }> = {
+  weapon: { bar: 'bg-[#e87f35]', border: 'border-[#6e4526]', text: 'text-[#f2a663]' },
+  health: { bar: 'bg-[#d94848]', border: 'border-[#662c2c]', text: 'text-[#f07a7a]' },
+  speed: { bar: 'bg-[#3fb37f]', border: 'border-[#275942]', text: 'text-[#6ee0ac]' },
+  shield: { bar: 'bg-[#4c94d8]', border: 'border-[#2c4e6e]', text: 'text-[#7ec0fa]' },
+};
+
+export function ShopModal({
+  hud,
+  portraits,
+  t,
+  language,
+  onSelectHunter,
+  onOpenArsenal,
+  onBuy,
+  onContinue,
+}: ShopModalProps) {
+  const nextRound = hud.round + 1;
+  const nextIsBoss = isBossRound(nextRound);
+  const isTr = language === 'tr';
+  const activeWeapon = WEAPON_MAP[hud.equippedWeaponId];
+  const activeOutfit = OUTFIT_MAP[hud.equippedOutfitId];
+
+  return (
+    <div
+      className="fixed inset-0 z-40 flex items-center justify-center p-3 sm:p-5 bg-[#0b0d0f]/86 overflow-y-auto pointer-events-auto"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="shop-heading"
+      data-testid="shop-modal"
+    >
+      <div className="w-full max-w-2xl bg-[#171a1c] border-2 border-[#4d4437] rounded-lg shadow-[0_18px_48px_rgba(0,0,0,0.85)] overflow-hidden my-auto">
+        {/* Header Bar */}
+        <div className="px-4 py-3 sm:px-6 sm:py-3.5 bg-[#1f2326] border-b border-[#34302a] flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div className="text-xs font-semibold uppercase tracking-widest text-[#d4a34a]">
+              {t.roundLabel} {hud.round} {t.roundCompleteHeader} · {t.livesLabel} {hud.lives}/{hud.maxLives}
+            </div>
+            <h2
+              id="shop-heading"
+              className="font-display text-2xl sm:text-3xl font-bold tracking-wide text-[#f5edd8] leading-tight"
+            >
+              {t.shopHeading}
+            </h2>
+          </div>
+
+          <div className="flex items-center gap-4">
+            <div className="text-right">
+              <div className="text-[11px] uppercase tracking-wider text-[#9c9282]">{t.goldLabel}</div>
+              <div className="flex items-center justify-end gap-1.5">
+                <CoinIcon className="w-5 h-5" />
+                <span
+                  className="font-mono-num text-xl sm:text-2xl font-bold text-[#f5c851]"
+                  data-testid="shop-coins"
+                >
+                  {hud.coins}
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Round Summary Strip */}
+        <div className="px-4 py-2 sm:px-6 bg-[#131618] border-b border-[#292622] flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-xs sm:text-sm text-[#bfb5a3]">
+          <span>
+            {t.roundZombies}: <strong className="font-mono-num text-[#ede6d8]">{hud.roundKills}</strong>
+          </span>
+          <span>
+            {t.totalScore}: <strong className="font-mono-num text-[#ede6d8]">{hud.score}</strong>
+          </span>
+          <span>
+            {t.hpLabel}:{' '}
+            <strong className="font-mono-num text-[#f07a7a]">
+              {hud.hp}/{hud.maxHp}
+            </strong>
+          </span>
+          <span>
+            {t.shieldLabel}:{' '}
+            <strong className="font-mono-num text-[#7ec0fa]">
+              {hud.shield}/{hud.maxShield}
+            </strong>
+          </span>
+        </div>
+
+        {/* Daily Mission Progress Strip */}
+        <div
+          data-testid="shop-daily-mission"
+          className={`px-4 py-2 sm:px-6 border-b flex flex-wrap items-center justify-between gap-2 text-xs ${
+            hud.dailyMission.completed
+              ? 'bg-[#11241d] border-[#2e6b53]'
+              : 'bg-[#171815] border-[#2d2922]'
+          }`}
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <span
+              className={`text-[10px] font-bold uppercase tracking-widest shrink-0 ${
+                hud.dailyMission.completed ? 'text-[#62e6b0]' : 'text-[#e8b454]'
+              }`}
+            >
+              {hud.dailyMission.completed ? t.dailyMissionCompleted : t.dailyMission}
+            </span>
+            <span className="text-[#e6dfd1] font-medium truncate">{hud.dailyMission.title}</span>
+          </div>
+          <div className="flex items-center gap-2.5 shrink-0 font-mono-num">
+            <span
+              className={`font-bold ${
+                hud.dailyMission.completed ? 'text-[#62e6b0]' : 'text-[#f5edd8]'
+              }`}
+            >
+              {hud.dailyMission.progress}/{hud.dailyMission.target}
+            </span>
+            <span className="inline-flex items-center gap-1 font-bold text-[#f5c851]">
+              <CoinIcon className="w-3.5 h-3.5 shrink-0" />
+              +{hud.dailyMission.rewardCoins}
+            </span>
+          </div>
+        </div>
+
+        {/* Pre-Round Warrior Switcher (Kaan & Elif ONLY) + Arsenal (Weapons & Outfits) Quick Access */}
+        <div className="px-4 py-2.5 sm:px-6 bg-[#15181a] border-b border-[#2a2723]">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+            <span className="text-[11px] font-semibold uppercase tracking-widest text-[#b5aa98]">
+              {t.chooseNextHunter} ({t.roundLabel} {nextRound})
+            </span>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                data-testid="shop-open-arsenal-btn"
+                onClick={() => onOpenArsenal('weapons')}
+                className="px-2.5 py-1 rounded bg-[#6b3a1b] hover:bg-[#824722] border border-[#f09e54] text-[11px] font-bold uppercase tracking-wider text-[#fff5e6] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+              >
+                <Crosshair className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  {isTr ? 'Silahlar' : 'Weapons'} · {isTr ? activeWeapon.nameTr : activeWeapon.nameEn}
+                </span>
+              </button>
+              <button
+                type="button"
+                data-testid="shop-open-outfits-btn"
+                onClick={() => onOpenArsenal('outfits')}
+                className="px-2.5 py-1 rounded bg-[#1b453b] hover:bg-[#23594c] border border-[#5be0bd] text-[11px] font-bold uppercase tracking-wider text-[#e8fff8] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+              >
+                <Shield className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  {isTr ? 'Kıyafetler' : 'Outfits'} · {isTr ? activeOutfit.nameTr : activeOutfit.nameEn}
+                </span>
+              </button>
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            {HUNTER_IDS.map((id) => {
+              const profile = HUNTER_PROFILES[id];
+              const selected = hud.hunterId === id;
+              const portrait = portraits[id];
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  data-testid={`shop-hunter-${id}`}
+                  aria-pressed={selected}
+                  onClick={() => onSelectHunter(id)}
+                  className={`min-h-[48px] px-2.5 py-1.5 rounded-md border text-left flex items-center gap-2 transition-colors cursor-pointer ${
+                    selected
+                      ? 'bg-[#28241d] border-[#e8a948] shadow-[0_0_0_1px_rgba(232,169,72,0.35)]'
+                      : 'bg-[#1a1e21] border-[#33302b] hover:border-[#63594a]'
+                  }`}
+                >
+                  <div className="w-9 h-9 rounded bg-[#111315] border border-[#38332b] flex items-center justify-center overflow-hidden shrink-0">
+                    {portrait ? (
+                      <img src={portrait} alt={profile.name} className="w-8 h-8 object-contain" />
+                    ) : (
+                      <span className="font-display text-sm font-bold text-[#c7beae]">
+                        {profile.name[0]}
+                      </span>
+                    )}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="font-display text-base font-bold tracking-wide text-[#f5edd8] leading-none">
+                        {profile.name}
+                      </span>
+                      {selected && (
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-[#f5c851]">
+                          {t.activeBadge}
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-[11px] text-[#a89e8c] truncate mt-0.5">
+                      {t.hunterWeapon[id]} · {t.hunterPerk[id]}
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* 4 Prestige Upgrade Cards Grid */}
+        <div className="p-4 sm:p-5 grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-3.5">
+          {UPGRADE_ORDER.map((key) => {
+            const totalLevel = hud.upgrades[key];
+            const mastery = getUpgradeMastery(totalLevel);
+            const isMax = mastery.isUltimate;
+            const cost = getUpgradeCost(key, totalLevel);
+            const affordable = canAffordUpgrade(hud.coins, key, hud.upgrades);
+            const preview = formatUpgradeStatPreview(key, totalLevel, hud.hunterId);
+            const accent = ACCENT_BY_KEY[key];
+            const localizedName = t.upgradeNames[key];
+            const localizedDesc = t.upgradeDescs[key];
+
+            const barFillClass =
+              mastery.tier === 'orb'
+                ? 'bg-gradient-to-r from-[#ff4d8d] via-[#ffd166] via-[#56e39f] to-[#4cc9f0]'
+                : mastery.tier === 'diamond'
+                  ? 'bg-[#4cc9f0]'
+                  : mastery.tier === 'star'
+                    ? 'bg-[#f5c851]'
+                    : accent.bar;
+
+            const cardBorderClass =
+              mastery.tier === 'orb'
+                ? 'border-[#b97aff]'
+                : mastery.tier === 'diamond'
+                  ? 'border-[#3d98c4]'
+                  : mastery.tier === 'star'
+                    ? 'border-[#9e7d34]'
+                    : accent.border;
+
+            let actionLabel = t.upgradeAction(localizedName);
+            if (mastery.nextPromotionKind === 'star') {
+              actionLabel = t.starPromo(mastery.marks + 1);
+            } else if (mastery.nextPromotionKind === 'diamond') {
+              const nextDiamond = mastery.tier === 'star' ? 1 : mastery.marks + 1;
+              actionLabel = t.diamondPromo(nextDiamond);
+            } else if (mastery.nextPromotionKind === 'orb') {
+              actionLabel = t.orbPromo;
+            } else if (mastery.nextPromotionKind === 'max') {
+              actionLabel = t.ultimateLevel;
+            }
+
+            const promoBtnTone =
+              mastery.nextPromotionKind === 'orb'
+                ? 'bg-gradient-to-r from-[#b83280] via-[#7c3aed] to-[#0ea5e9] hover:brightness-110 text-white border-[#e2c2ff]'
+                : mastery.nextPromotionKind === 'diamond'
+                  ? 'bg-[#1c6b9c] hover:bg-[#2381bd] text-[#eef9ff] border-[#76d4ff]'
+                  : mastery.nextPromotionKind === 'star'
+                    ? 'bg-[#a67617] hover:bg-[#bf8a1f] text-[#fff8e1] border-[#ffd86b]'
+                    : 'bg-[#b85a25] hover:bg-[#cf692e] text-[#fff6ea] border-[#eba059]';
+
+            return (
+              <div
+                key={key}
+                data-testid={`upgrade-card-${key}`}
+                className={`bg-[#1d2124] border ${cardBorderClass} rounded-md p-3.5 flex flex-col justify-between gap-2.5`}
+              >
+                <div>
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="w-10 h-10 rounded bg-[#131618] border border-[#34302a] flex items-center justify-center shrink-0">
+                        <UpgradeIcon type={key} className="w-6 h-6" />
+                      </div>
+                      <div className="min-w-0">
+                        <h3 className="font-display text-xl font-bold tracking-wide text-[#f2eadb] leading-none">
+                          {localizedName}
+                        </h3>
+                        <div className="mt-1 flex items-center gap-1.5 flex-wrap">
+                          {mastery.tier === 'orb' ? (
+                            <span className="text-[11px] font-bold uppercase tracking-wider bg-gradient-to-r from-[#ff7ab6] via-[#ffe066] to-[#6ef2ff] bg-clip-text text-transparent">
+                              {t.superOrb}
+                            </span>
+                          ) : mastery.tier === 'diamond' ? (
+                            <span className="text-xs font-mono-num font-bold text-[#66d9ff]">
+                              {'◆'.repeat(mastery.marks)}
+                              <span className="text-[#355466]">
+                                {'◆'.repeat(MAX_DIAMONDS - mastery.marks)}
+                              </span>{' '}
+                              {mastery.subLevel}/{MAX_UPGRADE_LEVEL}
+                            </span>
+                          ) : mastery.tier === 'star' ? (
+                            <span className="text-xs font-mono-num font-bold text-[#f7cb52]">
+                              {'★'.repeat(mastery.marks)}
+                              <span className="text-[#594c2c]">
+                                {'★'.repeat(MAX_STARS - mastery.marks)}
+                              </span>{' '}
+                              {mastery.subLevel}/{MAX_UPGRADE_LEVEL}
+                            </span>
+                          ) : (
+                            <span className={`text-xs font-mono-num font-semibold ${accent.text}`}>
+                              {t.levelWord} {mastery.subLevel}/{MAX_UPGRADE_LEVEL}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <p className="mt-1.5 text-xs text-[#aba190] leading-snug">{localizedDesc}</p>
+
+                  <div className="mt-2 grid grid-cols-8 gap-1" aria-hidden="true">
+                    {Array.from({ length: MAX_UPGRADE_LEVEL }).map((_, idx) => (
+                      <div
+                        key={idx}
+                        className={`h-1.5 rounded-[1px] ${
+                          idx < mastery.subLevel ? barFillClass : 'bg-[#2c3033]'
+                        }`}
+                      />
+                    ))}
+                  </div>
+
+                  <div className="mt-2 flex items-center justify-between text-xs font-mono-num text-[#cfc6b6]">
+                    <span>{preview.current}</span>
+                    {!isMax && (
+                      <>
+                        <span className="text-[#787064]">→</span>
+                        <span className={accent.text}>{preview.next}</span>
+                      </>
+                    )}
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={!affordable || isMax}
+                  onClick={() => onBuy(key)}
+                  data-testid={`buy-${key}`}
+                  className={`min-h-[44px] w-full px-3.5 py-2 rounded font-display text-base font-bold tracking-wider uppercase flex items-center justify-center gap-2 transition-colors whitespace-nowrap ${
+                    isMax
+                      ? 'bg-[#25292c] text-[#b99cff] border border-[#524375] cursor-not-allowed'
+                      : affordable
+                        ? `${promoBtnTone} active:scale-[0.98] border cursor-pointer`
+                        : 'bg-[#222629] text-[#7a7368] border border-[#32363a] cursor-not-allowed'
+                  }`}
+                >
+                  {isMax ? (
+                    <span>{actionLabel}</span>
+                  ) : (
+                    <>
+                      <span>{actionLabel}</span>
+                      <span className="inline-flex items-center gap-1 font-mono-num text-sm">
+                        <CoinIcon className="w-4 h-4" />
+                        {cost}
+                      </span>
+                    </>
+                  )}
+                </button>
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Continue CTA Footer */}
+        <div className="px-4 py-3.5 sm:px-6 sm:py-4 bg-[#141719] border-t border-[#34302a] flex flex-col sm:flex-row items-center justify-between gap-3">
+          <div className="text-center sm:text-left">
+            {nextIsBoss ? (
+              <p className="text-xs sm:text-sm font-bold text-[#ff5c9f]">{t.bossNextWarning}</p>
+            ) : (
+              <p className="text-xs text-[#9c9282]">{t.continueHint}</p>
+            )}
+          </div>
+          <button
+            type="button"
+            data-continue="true"
+            onClick={(e) => {
+              e.currentTarget.blur();
+              onContinue();
+            }}
+            className={`w-full sm:w-auto min-h-[48px] px-7 py-2.5 rounded-md active:scale-[0.98] font-display text-xl font-bold tracking-wider uppercase border shadow-md transition-all cursor-pointer whitespace-nowrap ${
+              nextIsBoss
+                ? 'bg-[#9c2254] hover:bg-[#b82a64] text-[#fff2f7] border-[#ff7db2]'
+                : 'bg-[#3c7a4e] hover:bg-[#49915d] text-[#f5fff7] border-[#72ba84]'
+            }`}
+          >
+            {nextIsBoss
+              ? `${t.enterBossRound} (${t.roundLabel} ${nextRound})`
+              : `${t.continueRound} (${t.roundLabel} ${nextRound})`}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

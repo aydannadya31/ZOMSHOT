@@ -1,0 +1,229 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --font-display: 'Barlow Condensed', system-ui, sans-serif;
+    --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+  }
+
+  html,
+  body,
+  #root {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    background-color: #111315;
+    color: #ede6d8;
+    font-family: var(--font-sans);
+    overscroll-behavior: none;
+    -webkit-tap-highlight-color: transparent;
+    touch-action: none;
+  }
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-mono-num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.hud-text-shadow {
+  text-shadow: 0 2px 4px rgba(0, 0, 0, 0.85), 0 0 2px rgba(0, 0, 0, 0.9);
+}
+
+.hud-stroke {
+  paint-order: stroke fill;
+  -webkit-text-stroke: 2px rgba(10, 12, 14, 0.9);
+}
+
+/* Animated Safe-House Interior Effects */
+@keyframes houseLanternFlicker {
+  0%, 100% {
+    opacity: 0.72;
+    transform: scale(1);
+  }
+  42% {
+    opacity: 0.92;
+    transform: scale(1.04);
+  }
+  70% {
+    opacity: 0.65;
+    transform: scale(0.98);
+  }
+}
+
+@keyframes houseDustFloat {
+  0% {
+    transform: translate3d(0, 14px, 0) scale(0.75);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.75;
+  }
+  80% {
+    opacity: 0.55;
+  }
+  100% {
+    transform: translate3d(18px, -48px, 0) scale(1.1);
+    opacity: 0;
+  }
+}
+
+@keyframes houseCharacterBreathe {
+  0%, 100% {
+    transform: translateY(0) scaleY(1) rotate(-0.6deg);
+  }
+  50% {
+    transform: translateY(-2.5px) scaleY(1.018) rotate(0.7deg);
+  }
+}
+
+@keyframes houseCharacterWalk {
+  0%, 100% {
+    transform: translateY(0) rotate(-3deg);
+  }
+  25% {
+    transform: translateY(-6px) rotate(1.5deg);
+  }
+  50% {
+    transform: translateY(0) rotate(3deg);
+  }
+  75% {
+    transform: translateY(-6px) rotate(-1.5deg);
+  }
+}
+
+@keyframes houseHeartRise {
+  0% {
+    transform: translate3d(0, 0, 0) scale(0.5);
+    opacity: 0;
+  }
+  18% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(var(--heart-dx, 12px), -92px, 0) scale(1.25);
+    opacity: 0;
+  }
+}
+
+@keyframes houseFloatUp {
+  0% {
+    transform: translate(-50%, 6px) scale(0.9);
+    opacity: 0;
+  }
+  18% {
+    transform: translate(-50%, -6px) scale(1);
+    opacity: 1;
+  }
+  80% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate(-50%, -44px) scale(0.96);
+    opacity: 0;
+  }
+}
+
+@keyframes houseHotspotPulse {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(242, 193, 78, 0.48), 0 6px 20px rgba(0, 0, 0, 0.78);
+  }
+  50% {
+    box-shadow: 0 0 0 7px rgba(242, 193, 78, 0), 0 6px 22px rgba(0, 0, 0, 0.82);
+  }
+}
+
+.animate-house-lantern {
+  animation: houseLanternFlicker 3.4s ease-in-out infinite;
+}
+
+.animate-house-dust {
+  animation: houseDustFloat 6.5s ease-in-out infinite;
+}
+
+.animate-house-breathe {
+  animation: houseCharacterBreathe 2.8s ease-in-out infinite;
+}
+
+.animate-house-walk {
+  animation: houseCharacterWalk 0.36s ease-in-out infinite;
+}
+
+.animate-house-heart {
+  animation: houseHeartRise 1.35s ease-out forwards;
+}
+
+.animate-house-float {
+  animation: houseFloatUp 1.8s ease-out forwards;
+}
+
+.animate-house-hotspot {
+  animation: houseHotspotPulse 2.1s ease-in-out infinite;
+}
+
+@keyframes kissLeanLeft {
+  0% {
+    transform: translateX(-28px) rotate(-1deg) scale(1);
+  }
+  30% {
+    transform: translateX(18px) rotate(7deg) scale(1.04);
+  }
+  65% {
+    transform: translateX(22px) rotate(8.5deg) scale(1.05);
+  }
+  100% {
+    transform: translateX(14px) rotate(5deg) scale(1.03);
+  }
+}
+
+@keyframes kissLeanRight {
+  0% {
+    transform: translateX(28px) rotate(1deg) scale(1);
+  }
+  30% {
+    transform: translateX(-18px) rotate(-7deg) scale(1.04);
+  }
+  65% {
+    transform: translateX(-22px) rotate(-8.5deg) scale(1.05);
+  }
+  100% {
+    transform: translateX(-14px) rotate(-5deg) scale(1.03);
+  }
+}
+
+@keyframes kissGlowPulse {
+  0%, 100% {
+    transform: scale(0.92);
+    opacity: 0.72;
+  }
+  50% {
+    transform: scale(1.16);
+    opacity: 1;
+  }
+}
+
+.animate-kiss-left {
+  animation: kissLeanLeft 1.9s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-kiss-right {
+  animation: kissLeanRight 1.9s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-kiss-glow {
+  animation: kissGlowPulse 1.2s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "Zomshot",
+  "description": "Sonsuz genişleyen post-apokaliptik şehirde zombilere karşı hayatta kal, 2 dakikalık turlarda altın ve sürpriz sandıklar toplayıp silah, can, hız ve kalkanını geliştir.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

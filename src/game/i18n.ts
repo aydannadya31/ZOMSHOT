@@ -1,0 +1,1001 @@
+import type { GameLanguage } from './settings';
+import type { HunterId, UpgradeKey } from './types';
+
+export interface Translations {
+  // General & Title
+  bestScore: string;
+  titleSubtitle: string;
+  selectCharacter: string;
+  huntersTab: string;
+  survivorsTab: string;
+  selectedBadge: string;
+  activeBadge: string;
+  startGame: string;
+  settings: string;
+  featureInfiniteCity: string;
+  featureTwoMinRounds: string;
+  featureSurpriseChests: string;
+  featureDailyMissions: string;
+  controlsHint: string;
+
+  // Google Auth & Cloud Save
+  googleSignIn: string;
+  googleSigningIn: string;
+  googleSignInHint: string;
+  signedInAs: string;
+  cloudSynced: string;
+  cloudSyncing: string;
+  signOut: string;
+  guestMode: string;
+  topScores: string;
+  noLeaderboardYet: string;
+  authPopupClosed: string;
+  authErrorGeneric: string;
+
+  // Settings Modal
+  settingsTitle: string;
+  settingsSubtitle: string;
+  vibrationLabel: string;
+  vibrationDesc: string;
+  musicLabel: string;
+  musicDesc: string;
+  sfxLabel: string;
+  sfxDesc: string;
+  languageLabel: string;
+  languageDesc: string;
+  toggleOn: string;
+  toggleOff: string;
+  closeSettings: string;
+
+  // PWA & Android
+  installApp: string;
+  appInstalled: string;
+  offlineBanner: string;
+  iosInstallTip: string;
+
+  // Daily Mission
+  dailyMission: string;
+  dailyMissionCompleted: string;
+  dailyMissionRewardClaimed: string;
+  progressLabel: string;
+  nextMissionIn: string;
+  dailyMissionToastTitle: string;
+  coinsWord: string;
+
+  // HUD
+  livesLabel: string;
+  hpLabel: string;
+  shieldLabel: string;
+  roundLabel: string;
+  zoneLabel: string;
+  scoreLabel: string;
+  comboLabel: string;
+  restingPaused: string;
+  lifestealWarning: string;
+  bossMainLabel: string;
+  bossObjective: string;
+  bossArmor: string;
+  chestLabel: string;
+  superProtection: string;
+  superOrb: string;
+  weaponBoost: string;
+  speedBoost: string;
+  flawlessYes: string;
+  flawlessNo: string;
+  fuelRamMode: string;
+  driveHint: string;
+  enterVehicle: string;
+  exitVehicle: string;
+  roofRestBanner: string;
+  enterHouse: string;
+  climbRoof: string;
+  leaveRoof: string;
+  placeBarricade: string;
+  autoFireOn: string;
+  autoFireOff: string;
+  fireButton: string;
+  muteLabel: string;
+  unmuteLabel: string;
+  pauseLabel: string;
+
+  // Shop Modal
+  roundCompleteHeader: string;
+  shopHeading: string;
+  goldLabel: string;
+  roundZombies: string;
+  totalScore: string;
+  chooseNextHunter: string;
+  switchHunterHint: string;
+  levelWord: string;
+  ultimateLevel: string;
+  bossNextWarning: string;
+  continueHint: string;
+  enterBossRound: string;
+  continueRound: string;
+  upgradeNames: Record<UpgradeKey, string>;
+  upgradeDescs: Record<UpgradeKey, string>;
+  upgradeAction: (name: string) => string;
+  starPromo: (n: number) => string;
+  diamondPromo: (n: number) => string;
+  orbPromo: string;
+
+  // House Interior Modal
+  safeHousePaused: string;
+  houseSearchCount: string;
+  searchedWord: string;
+  searchGiftHint: string;
+  survivorFound: string;
+  femaleSurvivor: string;
+  maleSurvivor: string;
+  kissedBadge: string;
+  strongerGiftTitle: string;
+  strongerGiftSummary: string;
+  kissSurvivorBtn: string;
+  strongerGiftClaimed: string;
+  emptyApartmentTitle: string;
+  emptyApartmentDesc: string;
+  exitBuildingBtn: string;
+  exitBuildingHint: string;
+
+  // Pause & Game Over
+  pausedTitle: string;
+  resumeBtn: string;
+  restartBtn: string;
+  mainMenuBtn: string;
+  allLivesLost: string;
+  gameOverTitle: string;
+  gameOverDesc: string;
+  newRecord: string;
+  finalScore: string;
+  zombiesKilled: string;
+  zonesExplored: string;
+  playAgainBtn: string;
+
+  // Hunter base labels
+  hunterWeapon: Record<HunterId, string>;
+  hunterPerk: Record<HunterId, string>;
+  maleGenderLabel: string;
+  femaleGenderLabel: string;
+}
+
+const TR: Translations = {
+  bestScore: 'En İyi Puan',
+  titleSubtitle:
+    'Sonsuz genişleyen harabe şehirde zombileri avla, sürpriz sandıkları aç ve her 2 dakikanın sonunda altınlarınla silah, can, hız ve kalkanını geliştir.',
+  selectCharacter: 'Karakterini Seç',
+  huntersTab: 'Ana Avcılar',
+  survivorsTab: 'Özel Karakterler (10)',
+  selectedBadge: 'Seçili',
+  activeBadge: 'Aktif',
+  startGame: 'Oyuna Başla',
+  settings: 'Ayarlar',
+  featureInfiniteCity: 'Sonsuz Şehir',
+  featureTwoMinRounds: '2 Dakikalık Turlar',
+  featureSurpriseChests: 'Sürpriz Sandıklar',
+  featureDailyMissions: 'Günlük Görevler',
+  controlsHint:
+    'WASD / Joystick Hareket · Fare / Ateş Saldırı · B Barikat · F Araç / Mola · P Duraklat · M Ses',
+
+  googleSignIn: 'Google ile Giriş Yap',
+  googleSigningIn: 'Bağlanıyor...',
+  googleSignInHint: 'Puanlarını, en iyi rekorunu ve ayarlarını bulutta kaydet.',
+  signedInAs: 'Kayıtlı Hesap',
+  cloudSynced: 'Bulut Kaydı Aktif',
+  cloudSyncing: 'Kaydediliyor...',
+  signOut: 'Çıkış',
+  guestMode: 'Misafir Modu',
+  topScores: 'Liderlik Tablosu',
+  noLeaderboardYet: 'Henüz kayıtlı skor yok — ilk rekoru sen kır!',
+  authPopupClosed: 'Giriş penceresi kapatıldı. Misafir olarak oynayabilir veya tekrar deneyebilirsin.',
+  authErrorGeneric: 'Google girişi tamamlanamadı. Lütfen tekrar dene.',
+
+  settingsTitle: 'Oyun Ayarları',
+  settingsSubtitle: 'Ses, titreşim ve dil tercihlerini oyuna başlamadan özelleştir.',
+  vibrationLabel: 'Titreşim',
+  vibrationDesc: 'Ateş, hasar ve patlamalarda dokunsal geri bildirim',
+  musicLabel: 'Müzik',
+  musicDesc: 'Post-apokaliptik ortam müziği',
+  sfxLabel: 'Efekt Sesleri',
+  sfxDesc: 'Silah, zombi hırlaması, araç ve patlama efektleri',
+  languageLabel: 'Dil Seçimi',
+  languageDesc: 'Oyun arayüzü için tercih ettiğin dili seç',
+  toggleOn: 'Açık',
+  toggleOff: 'Kapalı',
+  closeSettings: 'Kaydet ve Kapat',
+
+  installApp: 'Uygulamayı Yükle (Android / Web)',
+  appInstalled: 'Uygulama Yüklü',
+  offlineBanner: 'Çevrimdışı mod — yerel olarak oynamaya devam edebilirsin',
+  iosInstallTip: 'Paylaş > Ana Ekrana Ekle ile uygulamayı yükleyebilirsin.',
+
+  dailyMission: 'Günün Görevi',
+  dailyMissionCompleted: '✓ Günlük Görev Tamamlandı',
+  dailyMissionRewardClaimed: 'Bonus altın ödülü kazanıldı',
+  progressLabel: 'İlerleme',
+  nextMissionIn: 'Yeni görev',
+  dailyMissionToastTitle: 'GÜNLÜK GÖREV TAMAMLANDI!',
+  coinsWord: 'Altın',
+
+  livesLabel: 'Can Hakkı',
+  hpLabel: 'Can',
+  shieldLabel: 'Kalkan',
+  roundLabel: 'Tur',
+  zoneLabel: 'Bölge',
+  scoreLabel: 'Puan',
+  comboLabel: 'Kombo',
+  restingPaused: 'Mola · Süre Duraklatıldı',
+  lifestealWarning: 'Hızlı + Can Çalan Zombiler',
+  bossMainLabel: 'ANA BOSS',
+  bossObjective: 'Boss’u Yok Et veya 2 Dakika Dayan',
+  bossArmor: 'Zırh',
+  chestLabel: 'Sandık',
+  superProtection: 'Süper Koruma',
+  superOrb: '✦ Süper Küre',
+  weaponBoost: 'Aşırı Güç',
+  speedBoost: 'Turbo Hız',
+  flawlessYes: 'Bu tur hasarsız ✓',
+  flawlessNo: 'Bu tur hasar alındı',
+  fuelRamMode: 'Benzin · Zombi Ezme Modu',
+  driveHint: 'WASD / Oklarla Sür · Zombilere Çarp',
+  enterVehicle: 'Araca Bin (F)',
+  exitVehicle: 'Araçtan İn (F)',
+  roofRestBanner: 'Çatıda Moladasın · Ev İçine Girip Sürpriz Hediye ve Yaşayan Arayabilirsin',
+  enterHouse: 'Ev İçine Gir (E)',
+  climbRoof: 'Çatıya Çık · Mola Ver (F)',
+  leaveRoof: 'Çatıdan İn (F)',
+  placeBarricade: 'Barikat Kur (B)',
+  autoFireOn: 'Oto-Ateş: Açık',
+  autoFireOff: 'Oto-Ateş: Kapalı',
+  fireButton: 'ATEŞ',
+  muteLabel: 'Sesi Kapat (M)',
+  unmuteLabel: 'Sesi Aç (M)',
+  pauseLabel: 'Oyunu Duraklat (P)',
+
+  roundCompleteHeader: 'Tamamlandı',
+  shopHeading: 'İkmal ve Geliştirme Mağazası',
+  goldLabel: 'Altın',
+  roundZombies: 'Tur Zombisi',
+  totalScore: 'Toplam Puan',
+  chooseNextHunter: 'Sonraki Tur Avcısını Seç',
+  switchHunterHint: 'Her tur öncesi karakter değiştirebilirsin',
+  levelWord: 'Seviye',
+  ultimateLevel: '✦ Son Gelişim Seviyesi',
+  bossNextWarning: 'Sıradaki Tur: ANA BOSS TURU! Boss’u yok et veya süre bitene kadar dayan.',
+  continueHint: 'Kalkanın yenilenir ve keşfettiğin şehirde yeni tur başlar.',
+  enterBossRound: 'Boss Turuna Gir',
+  continueRound: 'Oyuna Devam Et',
+  upgradeNames: {
+    weapon: 'Silah',
+    health: 'Can',
+    speed: 'Hız',
+    shield: 'Kalkan',
+  },
+  upgradeDescs: {
+    weapon: 'Hasar, saçma adedi ve atış hızını yükseltir.',
+    health: 'Maksimum canı artırır ve anında iyileştirir.',
+    speed: 'Koşu hızını ve çevikliği yükseltir.',
+    shield: 'Hasar emen kalkanı ve yenilenme hızını güçlendirir.',
+  },
+  upgradeAction: (name) => `${name} Geliştir`,
+  starPromo: (n) => `★ ${n}. Yıldızı Al`,
+  diamondPromo: (n) => `◆ ${n}. Mavi Elması Al`,
+  orbPromo: '✦ Süper Renkli Küre Al',
+
+  safeHousePaused: 'Güvenli Ev · Süre Duraklatıldı',
+  houseSearchCount: 'Ev İçi Arama',
+  searchedWord: 'Arandı',
+  searchGiftHint: 'Ara · Sürpriz Hediye',
+  survivorFound: 'Evde Yaşayan İnsan Bulundu',
+  femaleSurvivor: 'Kadın Sığınmacı',
+  maleSurvivor: 'Erkek Sığınmacı',
+  kissedBadge: 'Öpüldü',
+  strongerGiftTitle: 'Daha Güçlü Sürpriz Hediye',
+  strongerGiftSummary: '+2 Seviye Geliştirme · Yüksek Coin · Tam Can & Kalkan · 24sn Süper Koruma',
+  kissSurvivorBtn: 'Yaşayanı Öp',
+  strongerGiftClaimed: 'Güçlü Sürpriz Hediye Alındı!',
+  emptyApartmentTitle: 'Sessiz Boş Daire',
+  emptyApartmentDesc:
+    'Bu evde şu an kimse saklanmıyor ama dolaplarda ve çantalarda işine yarayacak sürpriz hediyeler kalmış olabilir.',
+  exitBuildingBtn: 'Binadan Çık',
+  exitBuildingHint: 'Çıkışta çevredeki zombiler temizlenir ve güvenli şekilde sokağa inersin.',
+
+  pausedTitle: 'Oyun Duraklatıldı',
+  resumeBtn: 'Devam Et',
+  restartBtn: 'Yeniden Başla',
+  mainMenuBtn: 'Ana Menü',
+  allLivesLost: 'Tüm Can Hakları Bitti',
+  gameOverTitle: 'Oyun Bitti',
+  gameOverDesc: '3 can hakkın tükendi. Tekrar başladığında oyun 1. turdan en başa sıfırlanır.',
+  newRecord: 'Yeni En İyi Rekor!',
+  finalScore: 'Son Puan',
+  zombiesKilled: 'Vurulan Zombi',
+  zonesExplored: 'Keşfedilen Bölge',
+  playAgainBtn: 'Tekrar Oyna',
+
+  hunterWeapon: {
+    male: 'Pompalı Tüfek',
+    female: 'Nişancı Tüfeği',
+  },
+  hunterPerk: {
+    male: 'Geniş saçma · +15 Can',
+    female: 'Hızlı delici atış · +%7 Hız',
+  },
+  maleGenderLabel: 'Erkek',
+  femaleGenderLabel: 'Kadın',
+};
+
+const EN: Translations = {
+  bestScore: 'Best Score',
+  titleSubtitle:
+    'Hunt zombies across an endless ruined city, open surprise supply chests, and upgrade your weapon, health, speed, and shield every 2 minutes.',
+  selectCharacter: 'Choose Your Character',
+  huntersTab: 'Lead Hunters',
+  survivorsTab: 'Custom Characters (10)',
+  selectedBadge: 'Selected',
+  activeBadge: 'Active',
+  startGame: 'Start Game',
+  settings: 'Settings',
+  featureInfiniteCity: 'Endless City',
+  featureTwoMinRounds: '2-Minute Rounds',
+  featureSurpriseChests: 'Surprise Chests',
+  featureDailyMissions: 'Daily Missions',
+  controlsHint:
+    'WASD / Joystick Move · Mouse / Fire Shoot · B Barricade · F Vehicle / Roof · P Pause · M Audio',
+
+  googleSignIn: 'Sign in with Google',
+  googleSigningIn: 'Signing in...',
+  googleSignInHint: 'Save your scores, best records, and settings to the cloud.',
+  signedInAs: 'Signed In',
+  cloudSynced: 'Cloud Save Active',
+  cloudSyncing: 'Syncing...',
+  signOut: 'Sign Out',
+  guestMode: 'Guest Mode',
+  topScores: 'Leaderboard',
+  noLeaderboardYet: 'No scores yet — set the first record!',
+  authPopupClosed: 'Sign-in window closed. Play as guest or try again.',
+  authErrorGeneric: 'Google sign-in failed. Please try again.',
+
+  settingsTitle: 'Game Settings',
+  settingsSubtitle: 'Customize vibration, music, sound effects, and language before playing.',
+  vibrationLabel: 'Vibration',
+  vibrationDesc: 'Haptic feedback on shots, hits, and explosions',
+  musicLabel: 'Music',
+  musicDesc: 'Post-apocalyptic ambient soundtrack',
+  sfxLabel: 'Sound Effects',
+  sfxDesc: 'Firearms, zombie growls, vehicles, and explosions',
+  languageLabel: 'Language',
+  languageDesc: 'Choose your preferred game interface language',
+  toggleOn: 'On',
+  toggleOff: 'Off',
+  closeSettings: 'Save & Close',
+
+  installApp: 'Install App (Android / Web)',
+  appInstalled: 'App Installed',
+  offlineBanner: 'Offline mode — you can keep playing locally',
+  iosInstallTip: 'Tap Share > Add to Home Screen to install.',
+
+  dailyMission: 'Daily Mission',
+  dailyMissionCompleted: '✓ Daily Mission Complete',
+  dailyMissionRewardClaimed: 'Bonus coin reward claimed',
+  progressLabel: 'Progress',
+  nextMissionIn: 'Next mission',
+  dailyMissionToastTitle: 'DAILY MISSION COMPLETE!',
+  coinsWord: 'Coins',
+
+  livesLabel: 'Lives',
+  hpLabel: 'Health',
+  shieldLabel: 'Shield',
+  roundLabel: 'Round',
+  zoneLabel: 'Sector',
+  scoreLabel: 'Score',
+  comboLabel: 'Combo',
+  restingPaused: 'Resting · Timer Paused',
+  lifestealWarning: 'Fast + Lifesteal Zombies',
+  bossMainLabel: 'MAIN BOSS',
+  bossObjective: 'Defeat the Boss or Survive 2 Minutes',
+  bossArmor: 'Armor',
+  chestLabel: 'Chest',
+  superProtection: 'Super Shield',
+  superOrb: '✦ Super Orb',
+  weaponBoost: 'Overdrive',
+  speedBoost: 'Turbo Speed',
+  flawlessYes: 'No damage taken ✓',
+  flawlessNo: 'Damage taken this round',
+  fuelRamMode: 'Fuel · Zombie Ram Mode',
+  driveHint: 'WASD / Arrows Drive · Ram Zombies',
+  enterVehicle: 'Enter Car (F)',
+  exitVehicle: 'Exit Car (F)',
+  roofRestBanner: 'Safe on Rooftop · Enter the House for Surprise Gifts & Survivors',
+  enterHouse: 'Enter House (E)',
+  climbRoof: 'Climb Roof · Rest (F)',
+  leaveRoof: 'Leave Roof (F)',
+  placeBarricade: 'Barricade (B)',
+  autoFireOn: 'Auto-Fire: On',
+  autoFireOff: 'Auto-Fire: Off',
+  fireButton: 'FIRE',
+  muteLabel: 'Mute Audio (M)',
+  unmuteLabel: 'Unmute Audio (M)',
+  pauseLabel: 'Pause Game (P)',
+
+  roundCompleteHeader: 'Completed',
+  shopHeading: 'Supply & Upgrade Shop',
+  goldLabel: 'Coins',
+  roundZombies: 'Round Kills',
+  totalScore: 'Total Score',
+  chooseNextHunter: 'Choose Next Round Hunter',
+  switchHunterHint: 'Switch character before every round',
+  levelWord: 'Level',
+  ultimateLevel: '✦ Final Evolution Tier',
+  bossNextWarning: 'Next Up: MAIN BOSS ROUND! Destroy the Boss or survive until the timer ends.',
+  continueHint: 'Your shield refills and the next round begins in your city.',
+  enterBossRound: 'Enter Boss Round',
+  continueRound: 'Continue',
+  upgradeNames: {
+    weapon: 'Weapon',
+    health: 'Health',
+    speed: 'Speed',
+    shield: 'Shield',
+  },
+  upgradeDescs: {
+    weapon: 'Increases damage, pellet count, and fire rate.',
+    health: 'Raises max health and heals immediately.',
+    speed: 'Boosts movement speed and agility.',
+    shield: 'Strengthens shield capacity and recharge rate.',
+  },
+  upgradeAction: (name) => `Upgrade ${name}`,
+  starPromo: (n) => `★ Claim Star ${n}`,
+  diamondPromo: (n) => `◆ Claim Blue Diamond ${n}`,
+  orbPromo: '✦ Claim Super Prismatic Orb',
+
+  safeHousePaused: 'Safe House · Timer Paused',
+  houseSearchCount: 'House Search',
+  searchedWord: 'Searched',
+  searchGiftHint: 'Search · Surprise Gift',
+  survivorFound: 'Living Survivor Found',
+  femaleSurvivor: 'Female Survivor',
+  maleSurvivor: 'Male Survivor',
+  kissedBadge: 'Kissed',
+  strongerGiftTitle: 'Stronger Surprise Gift',
+  strongerGiftSummary: '+2 Upgrade Levels · High Coins · Full HP & Shield · 24s Super Protection',
+  kissSurvivorBtn: 'Kiss Survivor',
+  strongerGiftClaimed: 'Stronger Surprise Gift Claimed!',
+  emptyApartmentTitle: 'Quiet Empty Apartment',
+  emptyApartmentDesc:
+    'Nobody is sheltering here right now, but useful surprise gifts may still be hidden inside the furniture.',
+  exitBuildingBtn: 'Exit Building',
+  exitBuildingHint: 'Nearby zombies are cleared when you step back onto the street safely.',
+
+  pausedTitle: 'Game Paused',
+  resumeBtn: 'Resume',
+  restartBtn: 'Restart',
+  mainMenuBtn: 'Main Menu',
+  allLivesLost: 'All Lives Depleted',
+  gameOverTitle: 'Game Over',
+  gameOverDesc: 'All 3 lives are gone. Starting again resets your run back to Round 1.',
+  newRecord: 'New High Score!',
+  finalScore: 'Final Score',
+  zombiesKilled: 'Zombies Slain',
+  zonesExplored: 'Sectors Explored',
+  playAgainBtn: 'Play Again',
+
+  hunterWeapon: {
+    male: 'Combat Shotgun',
+    female: 'Marksman Rifle',
+  },
+  hunterPerk: {
+    male: 'Wide spread · +15 HP',
+    female: 'Fast piercing rounds · +7% Speed',
+  },
+  maleGenderLabel: 'Male',
+  femaleGenderLabel: 'Female',
+};
+
+const DE: Translations = {
+  bestScore: 'Bestpunktzahl',
+  titleSubtitle:
+    'Jage Zombies in einer endlosen Ruinenstadt, öffne Überraschungskisten und verbessere alle 2 Minuten Waffe, Leben, Tempo und Schild.',
+  selectCharacter: 'Wähle deinen Charakter',
+  huntersTab: 'Hauptjäger',
+  survivorsTab: 'Eigene Charaktere (10)',
+  selectedBadge: 'Gewählt',
+  activeBadge: 'Aktiv',
+  startGame: 'Spiel starten',
+  settings: 'Einstellungen',
+  featureInfiniteCity: 'Endlose Stadt',
+  featureTwoMinRounds: '2-Minuten-Runden',
+  featureSurpriseChests: 'Überraschungskisten',
+  featureDailyMissions: 'Tagesmissionen',
+  controlsHint:
+    'WASD / Joystick Bewegung · Maus / Feuer Angriff · B Barrikade · F Fahrzeug / Dach · P Pause · M Ton',
+
+  googleSignIn: 'Mit Google anmelden',
+  googleSigningIn: 'Anmeldung...',
+  googleSignInHint: 'Speichere Punkte, Rekorde und Einstellungen sicher in der Cloud.',
+  signedInAs: 'Angemeldet',
+  cloudSynced: 'Cloud-Speicher aktiv',
+  cloudSyncing: 'Speichert...',
+  signOut: 'Abmelden',
+  guestMode: 'Gastmodus',
+  topScores: 'Bestenliste',
+  noLeaderboardYet: 'Noch keine Punkte — stell den ersten Rekord auf!',
+  authPopupClosed: 'Anmeldefenster geschlossen. Spiele als Gast oder versuche es erneut.',
+  authErrorGeneric: 'Google-Anmeldung fehlgeschlagen. Bitte erneut versuchen.',
+
+  settingsTitle: 'Spieleinstellungen',
+  settingsSubtitle: 'Passe Vibration, Musik, Soundeffekte und Sprache vor dem Start an.',
+  vibrationLabel: 'Vibration',
+  vibrationDesc: 'Haptisches Feedback bei Schüssen, Treffern und Explosionen',
+  musicLabel: 'Musik',
+  musicDesc: 'Postapokalyptische Hintergrundmusik',
+  sfxLabel: 'Soundeffekte',
+  sfxDesc: 'Schüsse, Zombie-Knurren, Fahrzeuge und Explosionen',
+  languageLabel: 'Sprache',
+  languageDesc: 'Wähle deine bevorzugte Spielsprache',
+  toggleOn: 'An',
+  toggleOff: 'Aus',
+  closeSettings: 'Speichern & Schließen',
+
+  installApp: 'App installieren (Android / Web)',
+  appInstalled: 'App installiert',
+  offlineBanner: 'Offline-Modus — du kannst lokal weiterspielen',
+  iosInstallTip: 'Teilen > Zum Home-Bildschirm hinzufügen zum Installieren.',
+
+  dailyMission: 'Tagesmission',
+  dailyMissionCompleted: '✓ Tagesmission abgeschlossen',
+  dailyMissionRewardClaimed: 'Bonus-Münzen erhalten',
+  progressLabel: 'Fortschritt',
+  nextMissionIn: 'Neue Mission',
+  dailyMissionToastTitle: 'TAGESMISSION ABGESCHLOSSEN!',
+  coinsWord: 'Münzen',
+
+  livesLabel: 'Leben',
+  hpLabel: 'Energie',
+  shieldLabel: 'Schild',
+  roundLabel: 'Runde',
+  zoneLabel: 'Sektor',
+  scoreLabel: 'Punkte',
+  comboLabel: 'Kombo',
+  restingPaused: 'Pause · Zeit angehalten',
+  lifestealWarning: 'Schnelle + Lebensraub-Zombies',
+  bossMainLabel: 'HAUPTBOSS',
+  bossObjective: 'Besiege den Boss oder überlebe 2 Minuten',
+  bossArmor: 'Rüstung',
+  chestLabel: 'Kiste',
+  superProtection: 'Superschutz',
+  superOrb: '✦ Superkugel',
+  weaponBoost: 'Überladung',
+  speedBoost: 'Turbo-Tempo',
+  flawlessYes: 'Kein Schaden genommen ✓',
+  flawlessNo: 'Schaden in dieser Runde',
+  fuelRamMode: 'Benzin · Zombie-Rammmodus',
+  driveHint: 'WASD / Pfeile Fahren · Zombies rammen',
+  enterVehicle: 'Einsteigen (F)',
+  exitVehicle: 'Aussteigen (F)',
+  roofRestBanner: 'Sicher auf dem Dach · Betritt das Haus für Geschenke & Überlebende',
+  enterHouse: 'Haus betreten (E)',
+  climbRoof: 'Aufs Dach · Pause (F)',
+  leaveRoof: 'Vom Dach steigen (F)',
+  placeBarricade: 'Barrikade (B)',
+  autoFireOn: 'Auto-Feuer: An',
+  autoFireOff: 'Auto-Feuer: Aus',
+  fireButton: 'FEUER',
+  muteLabel: 'Ton aus (M)',
+  unmuteLabel: 'Ton an (M)',
+  pauseLabel: 'Spiel pausieren (P)',
+
+  roundCompleteHeader: 'Abgeschlossen',
+  shopHeading: 'Versorgungs- & Upgrade-Shop',
+  goldLabel: 'Münzen',
+  roundZombies: 'Runden-Kills',
+  totalScore: 'Gesamtpunkte',
+  chooseNextHunter: 'Jäger für nächste Runde',
+  switchHunterHint: 'Charakter vor jeder Runde wechselbar',
+  levelWord: 'Stufe',
+  ultimateLevel: '✦ Höchste Entwicklungsstufe',
+  bossNextWarning: 'Nächste Runde: HAUPTBOSS! Besiege den Boss oder halte bis zum Ende durch.',
+  continueHint: 'Dein Schild lädt sich auf und die nächste Runde startet.',
+  enterBossRound: 'Boss-Runde starten',
+  continueRound: 'Weiter spielen',
+  upgradeNames: {
+    weapon: 'Waffe',
+    health: 'Leben',
+    speed: 'Tempo',
+    shield: 'Schild',
+  },
+  upgradeDescs: {
+    weapon: 'Erhöht Schaden, Streuung und Feuerrate.',
+    health: 'Erhöht maximales Leben und heilt sofort.',
+    speed: 'Steigert Laufgeschwindigkeit und Agilität.',
+    shield: 'Verstärkt Schildkapazität und Regeneration.',
+  },
+  upgradeAction: (name) => `${name} verbessern`,
+  starPromo: (n) => `★ Stern ${n} freischalten`,
+  diamondPromo: (n) => `◆ Blauer Diamant ${n}`,
+  orbPromo: '✦ Super-Farbkugel erhalten',
+
+  safeHousePaused: 'Schutzhaus · Zeit pausiert',
+  houseSearchCount: 'Haussuche',
+  searchedWord: 'Durchsucht',
+  searchGiftHint: 'Suchen · Überraschung',
+  survivorFound: 'Überlebende Person gefunden',
+  femaleSurvivor: 'Überlebende',
+  maleSurvivor: 'Überlebender',
+  kissedBadge: 'Geküsst',
+  strongerGiftTitle: 'Stärkeres Überraschungsgeschenk',
+  strongerGiftSummary: '+2 Upgrade-Stufen · Viele Münzen · Volles Leben & Schild · 24s Schutz',
+  kissSurvivorBtn: 'Überlebende(n) küssen',
+  strongerGiftClaimed: 'Starkes Geschenk erhalten!',
+  emptyApartmentTitle: 'Stille leere Wohnung',
+  emptyApartmentDesc:
+    'Hier versteckt sich gerade niemand, aber in Schränken und Taschen liegen noch nützliche Geschenke.',
+  exitBuildingBtn: 'Gebäude verlassen',
+  exitBuildingHint: 'Beim Verlassen werden Zombies in der Nähe sicher entfernt.',
+
+  pausedTitle: 'Spiel pausiert',
+  resumeBtn: 'Fortsetzen',
+  restartBtn: 'Neu starten',
+  mainMenuBtn: 'Hauptmenü',
+  allLivesLost: 'Alle Leben verbraucht',
+  gameOverTitle: 'Spiel vorbei',
+  gameOverDesc: 'Alle 3 Leben sind aufgebraucht. Ein Neustart beginnt wieder bei Runde 1.',
+  newRecord: 'Neuer Rekord!',
+  finalScore: 'Endpunktzahl',
+  zombiesKilled: 'Besiegte Zombies',
+  zonesExplored: 'Erkundete Sektoren',
+  playAgainBtn: 'Nochmal spielen',
+
+  hunterWeapon: {
+    male: 'Schrotflinte',
+    female: 'Präzisionsgewehr',
+  },
+  hunterPerk: {
+    male: 'Breite Streuung · +15 Leben',
+    female: 'Schnelle Schüsse · +7% Tempo',
+  },
+  maleGenderLabel: 'Männlich',
+  femaleGenderLabel: 'Weiblich',
+};
+
+const FR: Translations = {
+  bestScore: 'Meilleur Score',
+  titleSubtitle:
+    'Chassez les zombies dans une ville en ruines infinie, ouvrez des coffres surprises et améliorez arme, santé, vitesse et bouclier toutes les 2 minutes.',
+  selectCharacter: 'Choisissez votre personnage',
+  huntersTab: 'Chasseurs Principaux',
+  survivorsTab: 'Personnages Perso (10)',
+  selectedBadge: 'Choisi',
+  activeBadge: 'Actif',
+  startGame: 'Commencer',
+  settings: 'Paramètres',
+  featureInfiniteCity: 'Ville Infinie',
+  featureTwoMinRounds: 'Manches de 2 min',
+  featureSurpriseChests: 'Coffres Surprises',
+  featureDailyMissions: 'Missions du Jour',
+  controlsHint:
+    'WASD / Joystick Déplacer · Souris / Tir · B Barricade · F Véhicule / Toit · P Pause · M Son',
+
+  googleSignIn: 'Connexion avec Google',
+  googleSigningIn: 'Connexion...',
+  googleSignInHint: 'Sauvegardez vos scores, records et préférences dans le cloud.',
+  signedInAs: 'Connecté',
+  cloudSynced: 'Sauvegarde Cloud active',
+  cloudSyncing: 'Synchronisation...',
+  signOut: 'Déconnexion',
+  guestMode: 'Mode Invité',
+  topScores: 'Classement',
+  noLeaderboardYet: 'Aucun score enregistré — soyez le premier !',
+  authPopupClosed: 'Fenêtre fermée. Jouez en invité ou réessayez.',
+  authErrorGeneric: 'Échec de la connexion Google. Veuillez réessayer.',
+
+  settingsTitle: 'Paramètres du Jeu',
+  settingsSubtitle: 'Configurez vibrations, musique, effets sonores et langue avant de jouer.',
+  vibrationLabel: 'Vibration',
+  vibrationDesc: 'Retour haptique lors des tirs, dégâts et explosions',
+  musicLabel: 'Musique',
+  musicDesc: 'Ambiance musicale post-apocalyptique',
+  sfxLabel: 'Effets Sonores',
+  sfxDesc: 'Tirs, grognements de zombies, véhicules et explosions',
+  languageLabel: 'Langue',
+  languageDesc: 'Sélectionnez la langue de l’interface',
+  toggleOn: 'Activé',
+  toggleOff: 'Désactivé',
+  closeSettings: 'Enregistrer et Fermer',
+
+  installApp: 'Installer l’App (Android / Web)',
+  appInstalled: 'App Installée',
+  offlineBanner: 'Mode hors ligne — vous pouvez continuer à jouer localement',
+  iosInstallTip: 'Partager > Sur l’écran d’accueil pour installer.',
+
+  dailyMission: 'Mission du Jour',
+  dailyMissionCompleted: '✓ Mission du Jour Terminée',
+  dailyMissionRewardClaimed: 'Récompense en pièces obtenue',
+  progressLabel: 'Progression',
+  nextMissionIn: 'Prochaine mission',
+  dailyMissionToastTitle: 'MISSION DU JOUR TERMINÉE !',
+  coinsWord: 'Pièces',
+
+  livesLabel: 'Vies',
+  hpLabel: 'Santé',
+  shieldLabel: 'Bouclier',
+  roundLabel: 'Manche',
+  zoneLabel: 'Secteur',
+  scoreLabel: 'Score',
+  comboLabel: 'Combo',
+  restingPaused: 'Repos · Chrono en pause',
+  lifestealWarning: 'Zombies Rapides + Vol de Vie',
+  bossMainLabel: 'BOSS PRINCIPAL',
+  bossObjective: 'Vainquez le Boss ou survivez 2 minutes',
+  bossArmor: 'Armure',
+  chestLabel: 'Coffre',
+  superProtection: 'Super Protection',
+  superOrb: '✦ Super Orbe',
+  weaponBoost: 'Surcharge',
+  speedBoost: 'Vitesse Turbo',
+  flawlessYes: 'Aucun dégât subi ✓',
+  flawlessNo: 'Dégâts subis cette manche',
+  fuelRamMode: 'Carburant · Mode Bélier',
+  driveHint: 'WASD / Flèches Conduire · Percuter les zombies',
+  enterVehicle: 'Monter (F)',
+  exitVehicle: 'Descendre (F)',
+  roofRestBanner: 'En sécurité sur le toit · Entrez dans la maison pour cadeaux et survivants',
+  enterHouse: 'Entrer dans la Maison (E)',
+  climbRoof: 'Monter sur le Toit (F)',
+  leaveRoof: 'Quitter le Toit (F)',
+  placeBarricade: 'Barricade (B)',
+  autoFireOn: 'Tir Auto : Activé',
+  autoFireOff: 'Tir Auto : Désactivé',
+  fireButton: 'TIR',
+  muteLabel: 'Couper le son (M)',
+  unmuteLabel: 'Activer le son (M)',
+  pauseLabel: 'Pause (P)',
+
+  roundCompleteHeader: 'Terminée',
+  shopHeading: 'Boutique d’Améliorations',
+  goldLabel: 'Pièces',
+  roundZombies: 'Zombies (Manche)',
+  totalScore: 'Score Total',
+  chooseNextHunter: 'Choisir le Chasseur Suivant',
+  switchHunterHint: 'Changez de personnage avant chaque manche',
+  levelWord: 'Niveau',
+  ultimateLevel: '✦ Niveau Ultime',
+  bossNextWarning: 'Suivant : MANCHE BOSS ! Éliminez le Boss ou survivez jusqu’à la fin.',
+  continueHint: 'Votre bouclier se recharge et la manche suivante démarre.',
+  enterBossRound: 'Affronter le Boss',
+  continueRound: 'Continuer',
+  upgradeNames: {
+    weapon: 'Arme',
+    health: 'Santé',
+    speed: 'Vitesse',
+    shield: 'Bouclier',
+  },
+  upgradeDescs: {
+    weapon: 'Augmente dégâts, projectiles et cadence de tir.',
+    health: 'Augmente la santé max et soigne immédiatement.',
+    speed: 'Améliore vitesse de course et agilité.',
+    shield: 'Renforce le bouclier et sa régénération.',
+  },
+  upgradeAction: (name) => `Améliorer ${name}`,
+  starPromo: (n) => `★ Débloquer Étoile ${n}`,
+  diamondPromo: (n) => `◆ Diamant Bleu ${n}`,
+  orbPromo: '✦ Obtenir Super Orbe Colorée',
+
+  safeHousePaused: 'Abri Sûr · Chrono en pause',
+  houseSearchCount: 'Fouille de la Maison',
+  searchedWord: 'Fouillé',
+  searchGiftHint: 'Fouiller · Cadeau Surprise',
+  survivorFound: 'Survivant Trouvé',
+  femaleSurvivor: 'Survivante',
+  maleSurvivor: 'Survivant',
+  kissedBadge: 'Embrassé',
+  strongerGiftTitle: 'Cadeau Surprise Renforcé',
+  strongerGiftSummary: '+2 Niveaux · Gros Bonus Pièces · Santé & Bouclier Max · 24s Protection',
+  kissSurvivorBtn: 'Embrasser le Survivant',
+  strongerGiftClaimed: 'Cadeau Renforcé Reçu !',
+  emptyApartmentTitle: 'Appartement Vide et Calme',
+  emptyApartmentDesc:
+    'Personne ne s’abrite ici pour le moment, mais des cadeaux utiles se cachent peut-être dans les meubles.',
+  exitBuildingBtn: 'Sortir du Bâtiment',
+  exitBuildingHint: 'Les zombies proches sont dégagés pour sortir en toute sécurité.',
+
+  pausedTitle: 'Jeu en Pause',
+  resumeBtn: 'Reprendre',
+  restartBtn: 'Recommencer',
+  mainMenuBtn: 'Menu Principal',
+  allLivesLost: 'Toutes les vies épuisées',
+  gameOverTitle: 'Partie Terminée',
+  gameOverDesc: 'Vos 3 vies sont épuisées. Recommencer réinitialise la partie à la manche 1.',
+  newRecord: 'Nouveau Record !',
+  finalScore: 'Score Final',
+  zombiesKilled: 'Zombies Éliminés',
+  zonesExplored: 'Secteurs Explorés',
+  playAgainBtn: 'Rejouer',
+
+  hunterWeapon: {
+    male: 'Fusil à Pompe',
+    female: 'Fusil de Précision',
+  },
+  hunterPerk: {
+    male: 'Tir dispersé · +15 Santé',
+    female: 'Tirs perçants rapides · +7% Vitesse',
+  },
+  maleGenderLabel: 'Homme',
+  femaleGenderLabel: 'Femme',
+};
+
+const ES: Translations = {
+  bestScore: 'Mejor Puntuación',
+  titleSubtitle:
+    'Caza zombis en una ciudad en ruinas infinita, abre cofres sorpresa y mejora arma, salud, velocidad y escudo cada 2 minutos.',
+  selectCharacter: 'Elige tu Personaje',
+  huntersTab: 'Cazadores Principales',
+  survivorsTab: 'Personajes Propios (10)',
+  selectedBadge: 'Elegido',
+  activeBadge: 'Activo',
+  startGame: 'Empezar Juego',
+  settings: 'Ajustes',
+  featureInfiniteCity: 'Ciudad Infinita',
+  featureTwoMinRounds: 'Rondas de 2 Min',
+  featureSurpriseChests: 'Cofres Sorpresa',
+  featureDailyMissions: 'Misiones Diarias',
+  controlsHint:
+    'WASD / Joystick Mover · Ratón / Disparo · B Barricada · F Vehículo / Techo · P Pausa · M Audio',
+
+  googleSignIn: 'Iniciar sesión con Google',
+  googleSigningIn: 'Conectando...',
+  googleSignInHint: 'Guarda tus puntuaciones, récords y ajustes en la nube.',
+  signedInAs: 'Sesión iniciada',
+  cloudSynced: 'Guardado en la Nube Activo',
+  cloudSyncing: 'Guardando...',
+  signOut: 'Salir',
+  guestMode: 'Modo Invitado',
+  topScores: 'Clasificación',
+  noLeaderboardYet: 'Aún no hay puntuaciones — ¡sé el primero!',
+  authPopupClosed: 'Ventana cerrada. Juega como invitado o inténtalo de nuevo.',
+  authErrorGeneric: 'No se pudo iniciar sesión con Google. Inténtalo de nuevo.',
+
+  settingsTitle: 'Ajustes del Juego',
+  settingsSubtitle: 'Configura vibración, música, efectos de sonido e idioma antes de empezar.',
+  vibrationLabel: 'Vibración',
+  vibrationDesc: 'Respuesta háptica en disparos, golpes y explosiones',
+  musicLabel: 'Música',
+  musicDesc: 'Banda sonora ambiental postapocalíptica',
+  sfxLabel: 'Efectos de Sonido',
+  sfxDesc: 'Disparos, gruñidos de zombis, vehículos y explosiones',
+  languageLabel: 'Idioma',
+  languageDesc: 'Selecciona el idioma de la interfaz del juego',
+  toggleOn: 'Activado',
+  toggleOff: 'Desactivado',
+  closeSettings: 'Guardar y Cerrar',
+
+  installApp: 'Instalar App (Android / Web)',
+  appInstalled: 'App Instalada',
+  offlineBanner: 'Modo sin conexión — puedes seguir jugando localmente',
+  iosInstallTip: 'Pulsa Compartir > Añadir a pantalla de inicio para instalar.',
+
+  dailyMission: 'Misión Diaria',
+  dailyMissionCompleted: '✓ Misión Diaria Completada',
+  dailyMissionRewardClaimed: 'Recompensa de monedas obtenida',
+  progressLabel: 'Progreso',
+  nextMissionIn: 'Nueva misión',
+  dailyMissionToastTitle: '¡MISIÓN DIARIA COMPLETADA!',
+  coinsWord: 'Monedas',
+
+  livesLabel: 'Vidas',
+  hpLabel: 'Salud',
+  shieldLabel: 'Escudo',
+  roundLabel: 'Ronda',
+  zoneLabel: 'Sector',
+  scoreLabel: 'Puntos',
+  comboLabel: 'Combo',
+  restingPaused: 'Descanso · Tiempo en Pausa',
+  lifestealWarning: 'Zombis Rápidos + Robo de Vida',
+  bossMainLabel: 'JEFE PRINCIPAL',
+  bossObjective: 'Derrota al Jefe o sobrevive 2 minutos',
+  bossArmor: 'Armadura',
+  chestLabel: 'Cofre',
+  superProtection: 'Súper Protección',
+  superOrb: '✦ Súper Orbe',
+  weaponBoost: 'Sobrecarga',
+  speedBoost: 'Velocidad Turbo',
+  flawlessYes: 'Sin daño en esta ronda ✓',
+  flawlessNo: 'Daño recibido esta ronda',
+  fuelRamMode: 'Combustible · Modo Atropello',
+  driveHint: 'WASD / Flechas Conducir · Atropella Zombis',
+  enterVehicle: 'Subir al Coche (F)',
+  exitVehicle: 'Bajar del Coche (F)',
+  roofRestBanner: 'Seguro en la Azotea · Entra a la Casa para Regalos y Supervivientes',
+  enterHouse: 'Entrar en la Casa (E)',
+  climbRoof: 'Subir al Techo (F)',
+  leaveRoof: 'Bajar del Techo (F)',
+  placeBarricade: 'Barricada (B)',
+  autoFireOn: 'Auto-Disparo: Sí',
+  autoFireOff: 'Auto-Disparo: No',
+  fireButton: 'FUEGO',
+  muteLabel: 'Silenciar (M)',
+  unmuteLabel: 'Activar sonido (M)',
+  pauseLabel: 'Pausar Juego (P)',
+
+  roundCompleteHeader: 'Completada',
+  shopHeading: 'Tienda de Suministros y Mejoras',
+  goldLabel: 'Monedas',
+  roundZombies: 'Zombis de Ronda',
+  totalScore: 'Puntuación Total',
+  chooseNextHunter: 'Elige Cazador para Siguiente Ronda',
+  switchHunterHint: 'Puedes cambiar de personaje antes de cada ronda',
+  levelWord: 'Nivel',
+  ultimateLevel: '✦ Nivel de Evolución Final',
+  bossNextWarning: '¡Siguiente: RONDA DE JEFE! Elimina al Jefe o resiste hasta el final.',
+  continueHint: 'Tu escudo se recarga y comienza una nueva ronda en la ciudad.',
+  enterBossRound: 'Entrar a Ronda Jefe',
+  continueRound: 'Continuar',
+  upgradeNames: {
+    weapon: 'Arma',
+    health: 'Salud',
+    speed: 'Velocidad',
+    shield: 'Escudo',
+  },
+  upgradeDescs: {
+    weapon: 'Aumenta daño, proyectiles y cadencia de fuego.',
+    health: 'Sube la salud máxima y cura al instante.',
+    speed: 'Mejora velocidad de carrera y agilidad.',
+    shield: 'Refuerza capacidad y regeneración del escudo.',
+  },
+  upgradeAction: (name) => `Mejorar ${name}`,
+  starPromo: (n) => `★ Obtener Estrella ${n}`,
+  diamondPromo: (n) => `◆ Diamante Azul ${n}`,
+  orbPromo: '✦ Obtener Súper Orbe Colorido',
+
+  safeHousePaused: 'Refugio Seguro · Tiempo en Pausa',
+  houseSearchCount: 'Búsqueda en Casa',
+  searchedWord: 'Revisado',
+  searchGiftHint: 'Buscar · Regalo Sorpresa',
+  survivorFound: 'Superviviente Encontrado',
+  femaleSurvivor: 'Superviviente Mujer',
+  maleSurvivor: 'Superviviente Hombre',
+  kissedBadge: 'Besado',
+  strongerGiftTitle: 'Regalo Sorpresa Más Fuerte',
+  strongerGiftSummary: '+2 Niveles · Muchas Monedas · Salud y Escudo al Máx · 24s Protección',
+  kissSurvivorBtn: 'Besar al Superviviente',
+  strongerGiftClaimed: '¡Regalo Sorpresa Fuerte Recibido!',
+  emptyApartmentTitle: 'Apartamento Vacío y Silencioso',
+  emptyApartmentDesc:
+    'No hay nadie refugiado ahora mismo, pero puede haber regalos sorpresa escondidos en los muebles.',
+  exitBuildingBtn: 'Salir del Edificio',
+  exitBuildingHint: 'Al salir se despejan los zombis cercanos para volver seguro a la calle.',
+
+  pausedTitle: 'Juego en Pausa',
+  resumeBtn: 'Reanudar',
+  restartBtn: 'Reiniciar',
+  mainMenuBtn: 'Menú Principal',
+  allLivesLost: 'Sin Vidas Restantes',
+  gameOverTitle: 'Fin del Juego',
+  gameOverDesc: 'Se acabaron tus 3 vidas. Al reiniciar volverás a empezar desde la Ronda 1.',
+  newRecord: '¡Nuevo Récord!',
+  finalScore: 'Puntuación Final',
+  zombiesKilled: 'Zombis Eliminados',
+  zonesExplored: 'Sectores Explorados',
+  playAgainBtn: 'Jugar de Nuevo',
+
+  hunterWeapon: {
+    male: 'Escopeta Táctica',
+    female: 'Rifle de Precisión',
+  },
+  hunterPerk: {
+    male: 'Amplia dispersión · +15 Salud',
+    female: 'Disparo perforante rápido · +7% Vel.',
+  },
+  maleGenderLabel: 'Hombre',
+  femaleGenderLabel: 'Mujer',
+};
+
+export const TRANSLATIONS: Record<GameLanguage, Translations> = {
+  tr: TR,
+  en: EN,
+  de: DE,
+  fr: FR,
+  es: ES,
+};
+
+export function getTranslations(lang: GameLanguage): Translations {
+  return TRANSLATIONS[lang] ?? TRANSLATIONS.tr;
+}

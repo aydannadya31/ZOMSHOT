@@ -1,0 +1,1570 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Check,
+  DoorOpen,
+  Heart,
+  Home,
+  MapPin,
+  Radio,
+  ShieldCheck,
+  Sparkles,
+  UserRound,
+} from 'lucide-react';
+import {
+  HOUSE_WORLD_H,
+  HOUSE_WORLD_W,
+  buildHouseFloorplan,
+  computeHouseWaypoints,
+  computeSignalReading,
+  getCurrentHouseRoom,
+  isNearSurvivor,
+  resolveHouseMovement,
+  type HouseFloorplan,
+  type SignalReading,
+} from '../game/houseFloorplan';
+import type { Translations } from '../game/i18n';
+import type { HouseInteriorSession, HunterId } from '../game/types';
+
+interface HouseInteriorModalProps {
+  session: HouseInteriorSession;
+  hunterId: HunterId;
+  playerPortraitUrl: string | null;
+  playerDisplayName: string;
+  coins: number;
+  t: Translations;
+  onSearchSpot: (spotId: string) => void;
+  onKissSurvivor: () => void;
+  onExitBuilding: () => void;
+}
+
+interface FloatingFx {
+  id: number;
+  xPct: number;
+  yPct: number;
+  text: string;
+  kind: 'loot' | 'kiss';
+}
+
+interface HeartParticle {
+  id: number;
+  xPct: number;
+  yPct: number;
+  dx: number;
+  delayMs: number;
+  color: string;
+}
+
+interface DiscoveryBurst {
+  x: number;
+  y: number;
+  bornAt: number;
+}
+
+/**
+ * Strips pitch-black studio backgrounds cleanly using border-BFS
+ * so both the player warrior and household resident stand naturally inside the architectural home!
+ */
+function useCutoutImage(src: string | null): { url: string | null; img: HTMLImageElement | null; failed: boolean } {
+  const [url, setUrl] = useState<string | null>(null);
+  const [imgObj, setImgObj] = useState<HTMLImageElement | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    if (!src) {
+      setUrl(null);
+      setImgObj(null);
+      return;
+    }
+    let cancelled = false;
+    setFailed(false);
+
+    if (src.startsWith('data:image/png')) {
+      setUrl(src);
+      const im = new Image();
+      im.onload = () => {
+        if (!cancelled) setImgObj(im);
+      };
+      im.src = src;
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      if (cancelled) return;
+      try {
+        const w = img.naturalWidth;
+        const h = img.naturalHeight;
+        const c = document.createElement('canvas');
+        c.width = w;
+        c.height = h;
+        const ctx = c.getContext('2d', { willReadFrequently: true });
+        if (!ctx) {
+          setUrl(src);
+          setImgObj(img);
+          return;
+        }
+        ctx.drawImage(img, 0, 0);
+        const imageData = ctx.getImageData(0, 0, w, h);
+        const data = imageData.data;
+        const total = w * h;
+        const visited = new Uint8Array(total);
+        const queue = new Int32Array(total);
+        let qHead = 0;
+        let qTail = 0;
+
+        const isDarkNeutral = (idx: number) => {
+          const o = idx * 4;
+          const r = data[o];
+          const g = data[o + 1];
+          const b = data[o + 2];
+          const maxC = Math.max(r, g, b);
+          const minC = Math.min(r, g, b);
+          const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+          return lum < 29 && maxC < 36 && maxC - minC < 11;
+        };
+
+        const push = (x: number, y: number) => {
+          const idx = y * w + x;
+          if (!visited[idx] && isDarkNeutral(idx)) {
+            visited[idx] = 1;
+            queue[qTail++] = idx;
+          }
+        };
+
+        for (let x = 0; x < w; x++) {
+          push(x, 0);
+          push(x, h - 1);
+        }
+        for (let y = 0; y < h; y++) {
+          push(0, y);
+          push(w - 1, y);
+        }
+
+        while (qHead < qTail) {
+          const idx = queue[qHead++];
+          data[idx * 4 + 3] = 0;
+          const x = idx % w;
+          const y = (idx - x) / w;
+          if (x > 0) push(x - 1, y);
+          if (x < w - 1) push(x + 1, y);
+          if (y > 0) push(x, y - 1);
+          if (y < h - 1) push(x, y + 1);
+        }
+
+        ctx.putImageData(imageData, 0, 0);
+        const dataUrl = c.toDataURL('image/png');
+        setUrl(dataUrl);
+        const readyImg = new Image();
+        readyImg.onload = () => {
+          if (!cancelled) setImgObj(readyImg);
+        };
+        readyImg.src = dataUrl;
+      } catch {
+        setUrl(src);
+        setImgObj(img);
+      }
+    };
+    img.onerror = () => {
+      if (!cancelled) setFailed(true);
+    };
+    img.src = src;
+
+    return () => {
+      cancelled = true;
+    };
+  }, [src]);
+
+  return { url, img: imgObj, failed };
+}
+
+/**
+ * Draws the detailed architectural 4-room house floorplan, hardwood & tile floors,
+ * thick interior walls, doorways, detailed 2.5D furniture, warm lighting pools,
+ * sonar scanner waves around the player, discovered-item checkmarks (NEVER hidden items!),
+ * visible household resident sanctuary beacon, and walk destination ripple.
+ */
+function renderArchitecturalHouseCanvas(
+  ctx: CanvasRenderingContext2D,
+  floorplan: HouseFloorplan,
+  session: HouseInteriorSession,
+  player: { x: number; y: number; facingLeft: boolean; walking: boolean },
+  signal: SignalReading,
+  nowSec: number,
+  walkTarget: { x: number; y: number } | null,
+  bursts: DiscoveryBurst[],
+  playerImg: HTMLImageElement | null,
+  survivorImg: HTMLImageElement | null,
+  playerDisplayName: string,
+  kissEmbraceActive: boolean
+): void {
+  const W = floorplan.width;
+  const H = floorplan.height;
+  ctx.clearRect(0, 0, W, H);
+
+  // Outer architectural foundation backdrop
+  ctx.fillStyle = '#0d0c0b';
+  ctx.fillRect(0, 0, W, H);
+
+  // 1. Render each room's unique floor material & soft nameplate
+  for (const room of floorplan.rooms) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(room.x, room.y, room.w, room.h);
+    ctx.clip();
+
+    if (room.floorStyle === 'hardwood') {
+      ctx.fillStyle = '#473322';
+      ctx.fillRect(room.x, room.y, room.w, room.h);
+      // Warm walnut wood planks
+      for (let py = room.y; py < room.y + room.h; py += 16) {
+        ctx.fillStyle = ((py / 16) | 0) % 2 === 0 ? 'rgba(255,215,165,0.055)' : 'rgba(0,0,0,0.08)';
+        ctx.fillRect(room.x, py, room.w, 15);
+        ctx.fillStyle = 'rgba(18, 10, 4, 0.35)';
+        ctx.fillRect(room.x, py + 15, room.w, 1);
+      }
+      // Subtle vertical plank seams
+      ctx.strokeStyle = 'rgba(18, 10, 4, 0.24)';
+      ctx.lineWidth = 1;
+      for (let py = room.y, row = 0; py < room.y + room.h; py += 16, row++) {
+        const offset = (row % 3) * 34;
+        for (let px = room.x + offset; px < room.x + room.w; px += 92) {
+          ctx.beginPath();
+          ctx.moveTo(px, py);
+          ctx.lineTo(px, py + 16);
+          ctx.stroke();
+        }
+      }
+    } else if (room.floorStyle === 'tile') {
+      // Kitchen warm stone & slate ceramic tiles
+      const tile = 26;
+      for (let ty = room.y, r = 0; ty < room.y + room.h; ty += tile, r++) {
+        for (let tx = room.x, c = 0; tx < room.x + room.w; tx += tile, c++) {
+          ctx.fillStyle = (r + c) % 2 === 0 ? '#3f454a' : '#343a3f';
+          ctx.fillRect(tx, ty, tile, tile);
+          ctx.strokeStyle = 'rgba(12, 14, 16, 0.45)';
+          ctx.lineWidth = 1;
+          ctx.strokeRect(tx, ty, tile, tile);
+        }
+      }
+    } else if (room.floorStyle === 'warm_oak') {
+      ctx.fillStyle = '#4e3827';
+      ctx.fillRect(room.x, room.y, room.w, room.h);
+      for (let px = room.x; px < room.x + room.w; px += 18) {
+        ctx.fillStyle = ((px / 18) | 0) % 2 === 0 ? 'rgba(255,220,175,0.05)' : 'rgba(0,0,0,0.07)';
+        ctx.fillRect(px, room.y, 17, room.h);
+        ctx.fillStyle = 'rgba(16, 9, 4, 0.32)';
+        ctx.fillRect(px + 17, room.y, 1, room.h);
+      }
+    } else {
+      // Entrance hall parquet
+      ctx.fillStyle = '#3d3024';
+      ctx.fillRect(room.x, room.y, room.w, room.h);
+      const block = 24;
+      for (let ty = room.y, r = 0; ty < room.y + room.h; ty += block, r++) {
+        for (let tx = room.x, c = 0; tx < room.x + room.w; tx += block, c++) {
+          ctx.fillStyle = (r + c) % 2 === 0 ? '#423326' : '#392c20';
+          ctx.fillRect(tx, ty, block, block);
+          ctx.strokeStyle = 'rgba(15, 10, 5, 0.25)';
+          ctx.strokeRect(tx, ty, block, block);
+        }
+      }
+    }
+
+    // Subtle room watermark label positioned cleanly away from furniture
+    ctx.font = '700 11px "Barlow Condensed", sans-serif';
+    ctx.fillStyle = 'rgba(246, 232, 206, 0.34)';
+    if (room.id === 'bedroom') {
+      ctx.textAlign = 'right';
+      ctx.fillText(room.nameTr.toUpperCase(), room.x + room.w - 14, room.y + room.h - 10);
+    } else if (room.id === 'living') {
+      ctx.textAlign = 'right';
+      ctx.fillText(room.nameTr.toUpperCase(), room.x + room.w - 14, room.y + room.h - 10);
+    } else {
+      ctx.textAlign = 'left';
+      ctx.fillText(room.nameTr.toUpperCase(), room.x + 12, room.y + room.h - 10);
+    }
+
+    ctx.restore();
+  }
+
+  // 2. Doorway wooden thresholds
+  for (const d of floorplan.doorwayMarkers) {
+    ctx.fillStyle = '#6b4c2e';
+    ctx.fillRect(d.x, d.y, d.w, d.h);
+    ctx.strokeStyle = 'rgba(14, 10, 6, 0.6)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(d.x, d.y, d.w, d.h);
+  }
+
+  // 3. Floor rugs & entrance doormat (drawn under actors)
+  for (const f of floorplan.furniture) {
+    if (f.solid) continue;
+    ctx.save();
+    if (f.kind === 'rug_living') {
+      ctx.fillStyle = '#6e2e2a';
+      ctx.beginPath();
+      ctx.roundRect(f.x, f.y, f.w, f.h, 6);
+      ctx.fill();
+      ctx.strokeStyle = '#d4a159';
+      ctx.lineWidth = 2.5;
+      ctx.strokeRect(f.x + 8, f.y + 8, f.w - 16, f.h - 16);
+      ctx.strokeStyle = 'rgba(235, 198, 128, 0.45)';
+      ctx.lineWidth = 1.2;
+      ctx.strokeRect(f.x + 15, f.y + 15, f.w - 30, f.h - 30);
+    } else if (f.kind === 'rug_bedroom') {
+      ctx.fillStyle = '#334a54';
+      ctx.beginPath();
+      ctx.roundRect(f.x, f.y, f.w, f.h, 8);
+      ctx.fill();
+      ctx.strokeStyle = '#7ea6b5';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(f.x + 8, f.y + 8, f.w - 16, f.h - 16);
+    } else if (f.kind === 'doormat') {
+      ctx.fillStyle = '#694e32';
+      ctx.fillRect(f.x, f.y, f.w, f.h);
+      ctx.strokeStyle = '#332415';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(f.x + 2, f.y + 2, f.w - 4, f.h - 4);
+      ctx.font = '700 10px "Barlow Condensed", sans-serif';
+      ctx.fillStyle = '#d9c4a3';
+      ctx.textAlign = 'center';
+      ctx.fillText('GİRİŞ', f.x + f.w * 0.5, f.y + f.h * 0.58);
+    }
+    ctx.restore();
+  }
+
+  // 4. Solid 2.5D Furniture Items with realistic depth & soft ground shadow
+  for (const f of floorplan.furniture) {
+    if (!f.solid) continue;
+    ctx.save();
+    // Contact shadow
+    ctx.fillStyle = 'rgba(5, 4, 3, 0.48)';
+    ctx.beginPath();
+    ctx.roundRect(f.x + 4, f.y + 6, f.w, f.h, 5);
+    ctx.fill();
+
+    if (f.kind === 'sofa') {
+      ctx.fillStyle = '#4a3a31';
+      ctx.beginPath();
+      ctx.roundRect(f.x, f.y, f.w, f.h, 7);
+      ctx.fill();
+      // Backrest & armrests
+      ctx.fillStyle = '#362922';
+      ctx.fillRect(f.x, f.y, 14, f.h);
+      ctx.fillRect(f.x, f.y, f.w, 11);
+      ctx.fillRect(f.x, f.y + f.h - 11, f.w, 11);
+      // 3 plush cushions
+      ctx.fillStyle = '#665044';
+      const ch = (f.h - 28) / 3;
+      for (let i = 0; i < 3; i++) {
+        ctx.beginPath();
+        ctx.roundRect(f.x + 15, f.y + 13 + i * (ch + 1), f.w - 19, ch - 2, 4);
+        ctx.fill();
+      }
+    } else if (f.kind === 'coffee_table') {
+      ctx.fillStyle = '#5e3d24';
+      ctx.beginPath();
+      ctx.roundRect(f.x, f.y, f.w, f.h, 5);
+      ctx.fill();
+      ctx.fillStyle = '#754e30';
+      ctx.fillRect(f.x + 4, f.y + 4, f.w - 8, f.h - 8);
+      // Magazine & teacup detail
+      ctx.fillStyle = '#d9cdb8';
+      ctx.fillRect(f.x + 12, f.y + 12, 18, 12);
+      ctx.fillStyle = '#cf6f4a';
+      ctx.beginPath();
+      ctx.arc(f.x + f.w - 18, f.y + 22, 5, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (f.kind === 'bookshelf') {
+      ctx.fillStyle = '#4a2e1a';
+      ctx.fillRect(f.x, f.y, f.w, f.h);
+      ctx.strokeStyle = '#29180c';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(f.x, f.y, f.w, f.h);
+      // Colored book spines
+      const colors = ['#a83c32', '#35697a', '#b58d35', '#496e43', '#7a4b6e'];
+      for (let bx = f.x + 6, i = 0; bx < f.x + f.w - 10; bx += 9, i++) {
+        ctx.fillStyle = colors[i % colors.length];
+        ctx.fillRect(bx, f.y + 5, 7, f.h - 10);
+      }
+    } else if (f.kind === 'tv_stand') {
+      ctx.fillStyle = '#2b2522';
+      ctx.fillRect(f.x, f.y, f.w, f.h);
+      ctx.fillStyle = '#14191f';
+      ctx.fillRect(f.x + 14, f.y + 5, f.w - 28, 12);
+      ctx.fillStyle = '#2e4a5e';
+      ctx.fillRect(f.x + 16, f.y + 7, f.w - 32, 8);
+    } else if (f.kind === 'counter') {
+      ctx.fillStyle = '#6c7278';
+      ctx.fillRect(f.x, f.y, f.w, f.h);
+      ctx.fillStyle = '#8b9299';
+      ctx.fillRect(f.x + 2, f.y + 2, f.w - 4, f.h - 6);
+      // Stainless sink basin
+      ctx.fillStyle = '#3c434a';
+      ctx.fillRect(f.x + 28, f.y + 8, 46, 24);
+      ctx.strokeStyle = '#b4bdc7';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(f.x + 28, f.y + 8, 46, 24);
+      // 4-burner stovetop
+      ctx.fillStyle = '#1b1f24';
+      ctx.fillRect(f.x + 128, f.y + 6, 62, 28);
+      ctx.strokeStyle = '#6b7580';
+      for (const [bx, by] of [
+        [144, 14],
+        [174, 14],
+        [144, 27],
+        [174, 27],
+      ]) {
+        ctx.beginPath();
+        ctx.arc(f.x + bx, f.y + by, 5, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    } else if (f.kind === 'fridge') {
+      ctx.fillStyle = '#adb8c2';
+      ctx.beginPath();
+      ctx.roundRect(f.x, f.y, f.w, f.h, 4);
+      ctx.fill();
+      ctx.fillStyle = '#d3dce3';
+      ctx.fillRect(f.x + 3, f.y + 3, f.w - 6, f.h - 10);
+      ctx.fillStyle = '#535d66';
+      ctx.fillRect(f.x + f.w - 11, f.y + 10, 4, 24);
+    } else if (f.kind === 'dining_table') {
+      // Chairs tucked around dining table
+      ctx.fillStyle = '#47301e';
+      ctx.fillRect(f.x + 16, f.y - 9, 24, 9);
+      ctx.fillRect(f.x + f.w - 40, f.y - 9, 24, 9);
+      ctx.fillRect(f.x + 16, f.y + f.h, 24, 9);
+      ctx.fillRect(f.x + f.w - 40, f.y + f.h, 24, 9);
+      ctx.fillStyle = '#6e492b';
+      ctx.beginPath();
+      ctx.roundRect(f.x, f.y, f.w, f.h, 6);
+      ctx.fill();
+      ctx.strokeStyle = '#422a16';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      // Tablecloth runner
+      ctx.fillStyle = '#c4b195';
+      ctx.fillRect(f.x + 8, f.y + f.h * 0.5 - 9, f.w - 16, 18);
+    } else if (f.kind === 'bed') {
+      // Wooden bed frame
+      ctx.fillStyle = '#4a2f1d';
+      ctx.beginPath();
+      ctx.roundRect(f.x, f.y, f.w, f.h, 6);
+      ctx.fill();
+      // Crisp sheets & warm quilt blanket
+      ctx.fillStyle = '#e3dacb';
+      ctx.beginPath();
+      ctx.roundRect(f.x + 6, f.y + 6, f.w - 16, f.h - 12, 4);
+      ctx.fill();
+      ctx.fillStyle = '#753948';
+      ctx.beginPath();
+      ctx.roundRect(f.x + 6, f.y + 6, f.w - 50, f.h - 12, 4);
+      ctx.fill();
+      // Folded quilt trim
+      ctx.fillStyle = '#994e61';
+      ctx.fillRect(f.x + f.w - 52, f.y + 6, 10, f.h - 12);
+      // Two fluffy pillows against right headboard
+      ctx.fillStyle = '#f5f0e6';
+      ctx.beginPath();
+      ctx.roundRect(f.x + f.w - 36, f.y + 14, 24, 42, 6);
+      ctx.roundRect(f.x + f.w - 36, f.y + f.h - 56, 24, 42, 6);
+      ctx.fill();
+    } else if (f.kind === 'wardrobe') {
+      ctx.fillStyle = '#472c18';
+      ctx.fillRect(f.x, f.y, f.w, f.h);
+      ctx.strokeStyle = '#29170b';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(f.x, f.y, f.w, f.h);
+      ctx.fillStyle = '#633f24';
+      ctx.fillRect(f.x + 4, f.y + 4, f.w * 0.5 - 6, f.h - 8);
+      ctx.fillRect(f.x + f.w * 0.5 + 2, f.y + 4, f.w * 0.5 - 6, f.h - 8);
+    } else if (f.kind === 'nightstand') {
+      ctx.fillStyle = '#52341e';
+      ctx.fillRect(f.x, f.y, f.w, f.h);
+      ctx.fillStyle = '#f2c14e';
+      ctx.beginPath();
+      ctx.arc(f.x + f.w * 0.5, f.y + f.h * 0.5, 6, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (f.kind === 'lamp') {
+      ctx.fillStyle = '#332b22';
+      ctx.beginPath();
+      ctx.arc(f.x + f.w * 0.5, f.y + f.h * 0.5, 11, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#ffdc8a';
+      ctx.beginPath();
+      ctx.arc(f.x + f.w * 0.5, f.y + f.h * 0.5, 7, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (f.kind === 'plant') {
+      ctx.fillStyle = '#7a452d';
+      ctx.beginPath();
+      ctx.arc(f.x + f.w * 0.5, f.y + f.h * 0.5, 11, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#3d7d44';
+      for (let k = 0; k < 5; k++) {
+        const a = (k / 5) * Math.PI * 2 + 0.3;
+        ctx.beginPath();
+        ctx.ellipse(
+          f.x + f.w * 0.5 + Math.cos(a) * 6,
+          f.y + f.h * 0.5 + Math.sin(a) * 6,
+          7,
+          3.5,
+          a,
+          0,
+          Math.PI * 2
+        );
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+  }
+
+  // 5. Interior & Exterior Architectural Walls (thick 3D cut-away walls)
+  for (const w of floorplan.walls) {
+    ctx.fillStyle = '#0a0908';
+    ctx.fillRect(w.x - 1, w.y - 1, w.w + 2, w.h + 2);
+    ctx.fillStyle = '#2d2721';
+    ctx.fillRect(w.x, w.y, w.w, w.h);
+    ctx.fillStyle = '#473e34';
+    ctx.fillRect(w.x + 2, w.y + 2, Math.max(0, w.w - 4), Math.max(0, w.h - 4));
+  }
+
+  // 6. Discovered-only floor markers (NOTE: Undiscovered hidden objects are NEVER drawn on the floor!)
+  for (const spot of session.spots) {
+    if (!spot.searched) continue;
+    const coord = floorplan.hiddenSpotCoords[spot.id];
+    if (!coord) continue;
+    ctx.save();
+    ctx.fillStyle = 'rgba(20, 48, 36, 0.88)';
+    ctx.strokeStyle = '#6bf2c8';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(coord.x, coord.y, 13, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    // Crisp checkmark
+    ctx.strokeStyle = '#9effde';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(coord.x - 5, coord.y);
+    ctx.lineTo(coord.x - 1, coord.y + 4);
+    ctx.lineTo(coord.x + 6, coord.y - 4);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // 7. Golden discovery burst animations when an object is auto-found
+  for (const b of bursts) {
+    const age = nowSec - b.bornAt;
+    if (age < 0 || age > 1.2) continue;
+    const p = age / 1.2;
+    ctx.save();
+    ctx.strokeStyle = `rgba(255, 214, 92, ${1 - p})`;
+    ctx.lineWidth = 3.5 * (1 - p);
+    ctx.beginPath();
+    ctx.arc(b.x, b.y, 12 + p * 52, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = `rgba(255, 232, 135, ${(1 - p) * 0.45})`;
+    ctx.beginPath();
+    ctx.arc(b.x, b.y, 10 + p * 22, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // 8. Click-to-walk destination indicator ripple
+  if (walkTarget) {
+    const pulse = (nowSec * 2.4) % 1;
+    ctx.save();
+    ctx.strokeStyle = `rgba(110, 238, 198, ${0.75 * (1 - pulse)})`;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(walkTarget.x, walkTarget.y, 6 + pulse * 14, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // 9. Expanding Signal Tracker sonar pulse around the walking player
+  if (signal.remainingCount > 0) {
+    const wavePhase = (nowSec * Math.max(0.7, signal.pulseHz)) % 1;
+    const ringColor =
+      signal.tier === 'found' || signal.tier === 'hot'
+        ? `rgba(255, 196, 61, ${0.78 * (1 - wavePhase)})`
+        : signal.tier === 'strong'
+          ? `rgba(245, 158, 66, ${0.65 * (1 - wavePhase)})`
+          : signal.tier === 'medium'
+            ? `rgba(92, 224, 196, ${0.55 * (1 - wavePhase)})`
+            : `rgba(120, 178, 224, ${0.42 * (1 - wavePhase)})`;
+    const maxR = signal.tier === 'hot' ? 46 : signal.tier === 'strong' ? 56 : 68;
+    ctx.save();
+    ctx.strokeStyle = ringColor;
+    ctx.lineWidth = signal.tier === 'hot' ? 3 : 2;
+    ctx.beginPath();
+    ctx.arc(player.x, player.y, 14 + wavePhase * maxR, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // 10. Visible Household Resident Sanctuary Beacon & Standing Character
+  const survivor = session.survivor;
+  const sp = floorplan.survivorPos;
+  if (survivor) {
+    const sPulse = 0.5 + 0.5 * Math.sin(nowSec * 3.8);
+    ctx.save();
+    // Clearly visible warm rose-gold beacon ring on floor so player always knows where the resident is!
+    const grad = ctx.createRadialGradient(sp.x, sp.y, 6, sp.x, sp.y, 44);
+    grad.addColorStop(0, survivor.kissed ? 'rgba(107, 242, 200, 0.32)' : 'rgba(255, 111, 165, 0.34)');
+    grad.addColorStop(1, 'rgba(255, 111, 165, 0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(sp.x, sp.y, 44, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = survivor.kissed
+      ? `rgba(107, 242, 200, ${0.55 + sPulse * 0.35})`
+      : `rgba(255, 125, 176, ${0.6 + sPulse * 0.38})`;
+    ctx.lineWidth = 2.4;
+    ctx.setLineDash([6, 4]);
+    ctx.beginPath();
+    ctx.arc(sp.x, sp.y, 26 + sPulse * 3, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+  }
+
+  // Depth-sort standing actors (Player + Resident) by Y so closer actor renders cleanly in front
+  const actors: Array<{ y: number; draw: () => void }> = [];
+
+  if (survivor) {
+    actors.push({
+      y: sp.y,
+      draw: () => {
+        const bob = Math.sin(nowSec * 2.8) * 1.6;
+        const leanToPlayer = kissEmbraceActive ? (player.x < sp.x ? -0.14 : 0.14) : 0;
+        ctx.save();
+        // Ground shadow
+        ctx.fillStyle = 'rgba(0,0,0,0.56)';
+        ctx.beginPath();
+        ctx.ellipse(sp.x, sp.y + 4, 18, 8, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.translate(sp.x, sp.y + 4);
+        ctx.rotate(leanToPlayer);
+        if (survivorImg) {
+          const targetH = 82;
+          const sc = targetH / Math.max(1, survivorImg.naturalHeight);
+          const dw = survivorImg.naturalWidth * sc;
+          const dh = targetH;
+          if (player.x < sp.x) {
+            ctx.scale(-1, 1);
+          }
+          ctx.drawImage(survivorImg, -dw * 0.5, -dh + bob, dw, dh);
+        } else {
+          ctx.fillStyle = '#e06c9f';
+          ctx.beginPath();
+          ctx.arc(0, -34, 14, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+
+        // Crisp visible name + room nameplate above resident
+        const tag = `${survivor.kissed ? '✓' : '♥'} ${survivor.name}`;
+        ctx.save();
+        ctx.font = '700 12px "Barlow Condensed", sans-serif';
+        ctx.textAlign = 'center';
+        const tw = Math.max(76, ctx.measureText(tag).width + 18);
+        const tagY = sp.y - 86;
+        ctx.fillStyle = survivor.kissed ? 'rgba(16, 36, 28, 0.94)' : 'rgba(38, 15, 27, 0.94)';
+        ctx.beginPath();
+        ctx.roundRect(sp.x - tw * 0.5, tagY - 13, tw, 20, 10);
+        ctx.fill();
+        ctx.strokeStyle = survivor.kissed ? '#6bf2c8' : '#ff7db0';
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+        ctx.fillStyle = survivor.kissed ? '#b9ffe8' : '#ffe3ee';
+        ctx.fillText(tag, sp.x, tagY + 1);
+        ctx.restore();
+      },
+    });
+  }
+
+  actors.push({
+    y: player.y,
+    draw: () => {
+      const walkBob = player.walking ? Math.abs(Math.sin(nowSec * 14)) * -5.5 : Math.sin(nowSec * 3) * 1.4;
+      const walkTilt = player.walking ? Math.sin(nowSec * 14) * 0.06 : 0;
+      const embraceTilt = kissEmbraceActive ? (player.x < sp.x ? 0.14 : -0.14) : 0;
+
+      ctx.save();
+      ctx.fillStyle = 'rgba(0,0,0,0.6)';
+      ctx.beginPath();
+      ctx.ellipse(player.x, player.y + 4, 18, 8, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.translate(player.x, player.y + 4);
+      ctx.rotate(walkTilt + embraceTilt);
+      if (playerImg) {
+        const targetH = 84;
+        const sc = targetH / Math.max(1, playerImg.naturalHeight);
+        const dw = playerImg.naturalWidth * sc;
+        const dh = targetH;
+        if (player.facingLeft) {
+          ctx.scale(-1, 1);
+        }
+        ctx.drawImage(playerImg, -dw * 0.5, -dh + walkBob, dw, dh);
+      } else {
+        ctx.fillStyle = '#4ad4a8';
+        ctx.beginPath();
+        ctx.arc(0, -34, 14, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+
+      // Player label badge
+      ctx.save();
+      ctx.font = '700 11px "Barlow Condensed", sans-serif';
+      ctx.textAlign = 'center';
+      const tw = Math.max(58, ctx.measureText(playerDisplayName).width + 14);
+      const tagY = player.y - 88;
+      ctx.fillStyle = 'rgba(15, 26, 22, 0.92)';
+      ctx.beginPath();
+      ctx.roundRect(player.x - tw * 0.5, tagY - 11, tw, 17, 6);
+      ctx.fill();
+      ctx.strokeStyle = '#6be8c3';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+      ctx.fillStyle = '#ccfff0';
+      ctx.fillText(playerDisplayName, player.x, tagY + 1);
+      ctx.restore();
+    },
+  });
+
+  actors.sort((a, b) => a.y - b.y);
+  for (const a of actors) a.draw();
+
+  // 11. Warm floor-lamp radial ambient lighting pools
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  for (const light of floorplan.lights) {
+    const flicker = 0.94 + Math.sin(nowSec * 3.1 + light.x) * 0.06;
+    const g = ctx.createRadialGradient(light.x, light.y, 4, light.x, light.y, light.radius * flicker);
+    g.addColorStop(0, light.color);
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(light.x, light.y, light.radius * flicker, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+export const HouseInteriorModal: React.FC<HouseInteriorModalProps> = ({
+  session,
+  hunterId,
+  playerPortraitUrl,
+  playerDisplayName,
+  coins,
+  t,
+  onSearchSpot,
+  onKissSurvivor,
+  onExitBuilding,
+}) => {
+  const floorplan = useMemo(
+    () => buildHouseFloorplan(session.buildingKey, session.spots),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [session.buildingKey]
+  );
+
+  const playerCutout = useCutoutImage(playerPortraitUrl);
+  const survivorCutout = useCutoutImage(session.survivor?.imageUrl ?? null);
+
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const playerRef = useRef({
+    x: floorplan.playerSpawn.x,
+    y: floorplan.playerSpawn.y,
+    facingLeft: false,
+    walking: false,
+  });
+  const walkQueueRef = useRef<{ waypoints: Array<{ x: number; y: number }>; pendingKiss?: boolean } | null>(null);
+  const keysRef = useRef<Set<string>>(new Set());
+  const sessionRef = useRef(session);
+  sessionRef.current = session;
+  const discoveredIdsRef = useRef<Set<string>>(new Set(session.spots.filter((s) => s.searched).map((s) => s.id)));
+  const burstsRef = useRef<DiscoveryBurst[]>([]);
+  const fxIdRef = useRef(1);
+  const lastPingTimeRef = useRef(0);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+
+  // Sync already-searched spots when session prop updates
+  useEffect(() => {
+    for (const s of session.spots) {
+      if (s.searched) discoveredIdsRef.current.add(s.id);
+    }
+  }, [session.spots]);
+
+  const [signalState, setSignalState] = useState<SignalReading>(() =>
+    computeSignalReading(
+      floorplan.playerSpawn.x,
+      floorplan.playerSpawn.y,
+      session.spots,
+      floorplan.hiddenSpotCoords
+    )
+  );
+  const [currentRoomName, setCurrentRoomName] = useState<string>('Giriş Holü');
+  const [nearSurvivor, setNearSurvivor] = useState<boolean>(false);
+  const [kissSceneOpen, setKissSceneOpen] = useState<boolean>(false);
+  const [floatingFx, setFloatingFx] = useState<FloatingFx[]>([]);
+  const [heartParticles, setHeartParticles] = useState<HeartParticle[]>([]);
+
+  const survivor = session.survivor;
+  const searchedCount = session.spots.filter((s) => s.searched).length;
+  const totalSpots = session.spots.length;
+
+  const playSonarPing = useCallback((pct: number) => {
+    try {
+      const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      if (!AC) return;
+      if (!audioCtxRef.current) {
+        audioCtxRef.current = new AC();
+      }
+      const ac = audioCtxRef.current;
+      if (ac.state === 'suspended') return;
+      const osc = ac.createOscillator();
+      const gain = ac.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = 520 + pct * 6.8;
+      gain.gain.setValueAtTime(0.035, ac.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.0008, ac.currentTime + 0.085);
+      osc.connect(gain);
+      gain.connect(ac.destination);
+      osc.start();
+      osc.stop(ac.currentTime + 0.09);
+    } catch {
+      // Audio unavailable in headless environments
+    }
+  }, []);
+
+  const spawnFloatingText = useCallback(
+    (worldX: number, worldY: number, text: string, kind: 'loot' | 'kiss') => {
+      const id = fxIdRef.current++;
+      const xPct = (worldX / HOUSE_WORLD_W) * 100;
+      const yPct = Math.max(12, ((worldY - 54) / HOUSE_WORLD_H) * 100);
+      setFloatingFx((prev) => [...prev.slice(-4), { id, xPct, yPct, text, kind }]);
+      window.setTimeout(() => {
+        setFloatingFx((prev) => prev.filter((item) => item.id !== id));
+      }, 2100);
+    },
+    []
+  );
+
+  const launchRomanticKiss = useCallback(() => {
+    const curSurv = sessionRef.current.survivor;
+    if (!curSurv || curSurv.kissed) return;
+
+    // Position player right beside resident facing each other (respecting furniture bounds)
+    const sp = floorplan.survivorPos;
+    const resolvedStand = resolveHouseMovement(sp.x - 18, sp.y + 24, floorplan);
+    playerRef.current = { x: resolvedStand.x, y: resolvedStand.y, facingLeft: false, walking: false };
+    walkQueueRef.current = null;
+
+    onKissSurvivor();
+    setKissSceneOpen(true);
+
+    const colors = ['#ff5c93', '#ff85b3', '#ffd166', '#ff477e', '#ff9ec4'];
+    const burst: HeartParticle[] = Array.from({ length: 16 }, (_, i) => ({
+      id: fxIdRef.current++,
+      xPct: 44 + Math.random() * 12,
+      yPct: 42 + (Math.random() - 0.5) * 16,
+      dx: (Math.random() - 0.5) * 72,
+      delayMs: i * 85,
+      color: colors[i % colors.length],
+    }));
+    setHeartParticles(burst);
+    spawnFloatingText(sp.x, sp.y - 20, `♥ ${curSurv.name}`, 'kiss');
+
+    window.setTimeout(() => {
+      setKissSceneOpen(false);
+    }, 3600);
+    window.setTimeout(() => {
+      setHeartParticles([]);
+    }, 3900);
+  }, [floorplan, onKissSurvivor, spawnFloatingText]);
+
+  const handleKissButtonClick = useCallback(() => {
+    if (!survivor || survivor.kissed) return;
+    const p = playerRef.current;
+    if (isNearSurvivor(p.x, p.y, floorplan)) {
+      launchRomanticKiss();
+    } else {
+      // Smoothly route through open doorways directly to clear floor in front of the resident!
+      const destX = floorplan.survivorPos.x;
+      const destY = floorplan.survivorPos.y + 34;
+      const waypoints = computeHouseWaypoints(p.x, p.y, destX, destY, floorplan);
+      walkQueueRef.current = { waypoints, pendingKiss: true };
+    }
+  }, [survivor, floorplan, launchRomanticKiss]);
+
+  const onSearchSpotRef = useRef(onSearchSpot);
+  onSearchSpotRef.current = onSearchSpot;
+  const launchKissRef = useRef(launchRomanticKiss);
+  launchKissRef.current = launchRomanticKiss;
+  const playerImgRef = useRef<HTMLImageElement | null>(null);
+  playerImgRef.current = playerCutout.img;
+  const survivorImgRef = useRef<HTMLImageElement | null>(null);
+  survivorImgRef.current = survivorCutout.img;
+  const kissSceneRef = useRef(kissSceneOpen);
+  kissSceneRef.current = kissSceneOpen;
+
+  // Main 60fps walkable room simulation & Canvas2D architectural renderer
+  useEffect(() => {
+    let rafId = 0;
+    let lastTime = performance.now();
+    let hudSyncAccum = 0;
+
+    const frame = (now: number) => {
+      const dt = Math.min(0.05, (now - lastTime) / 1000);
+      lastTime = now;
+      const nowSec = now / 1000;
+
+      const p = playerRef.current;
+      let vx = 0;
+      let vy = 0;
+      const keys = keysRef.current;
+      if (keys.has('KeyA') || keys.has('ArrowLeft')) vx -= 1;
+      if (keys.has('KeyD') || keys.has('ArrowRight')) vx += 1;
+      if (keys.has('KeyW') || keys.has('ArrowUp')) vy -= 1;
+      if (keys.has('KeyS') || keys.has('ArrowDown')) vy += 1;
+
+      let moving = false;
+      const speedPx = 198;
+
+      if (!kissSceneRef.current) {
+        if (vx !== 0 || vy !== 0) {
+          walkQueueRef.current = null;
+          const len = Math.hypot(vx, vy);
+          const desiredX = p.x + (vx / len) * speedPx * dt;
+          const desiredY = p.y + (vy / len) * speedPx * dt;
+          const resolved = resolveHouseMovement(desiredX, desiredY, floorplan);
+          p.x = resolved.x;
+          p.y = resolved.y;
+          moving = true;
+          if (vx < -0.1) p.facingLeft = true;
+          else if (vx > 0.1) p.facingLeft = false;
+        } else if (walkQueueRef.current && walkQueueRef.current.waypoints.length > 0) {
+          const queue = walkQueueRef.current;
+          const wt = queue.waypoints[0];
+          const dx = wt.x - p.x;
+          const dy = wt.y - p.y;
+          const dist = Math.hypot(dx, dy);
+          if (dist > 8) {
+            const step = Math.min(dist, speedPx * 1.35 * dt);
+            const desiredX = p.x + (dx / dist) * step;
+            const desiredY = p.y + (dy / dist) * step;
+            const resolved = resolveHouseMovement(desiredX, desiredY, floorplan);
+            const movedDist = Math.hypot(resolved.x - p.x, resolved.y - p.y);
+            p.x = resolved.x;
+            p.y = resolved.y;
+            moving = true;
+            if (dx < -1) p.facingLeft = true;
+            else if (dx > 1) p.facingLeft = false;
+            if (queue.pendingKiss && isNearSurvivor(p.x, p.y, floorplan)) {
+              walkQueueRef.current = null;
+              launchKissRef.current();
+            } else if (movedDist < step * 0.1 && dist > 18) {
+              // Advance or clear if bumped into a furniture edge
+              queue.waypoints.shift();
+              if (queue.waypoints.length === 0) walkQueueRef.current = null;
+            }
+          } else {
+            queue.waypoints.shift();
+            if (queue.waypoints.length === 0) {
+              const shouldKiss = queue.pendingKiss;
+              walkQueueRef.current = null;
+              if (shouldKiss) {
+                launchKissRef.current();
+              }
+            }
+          }
+        }
+      }
+      p.walking = moving;
+
+      // Compute Signal Tracker telemetry & trigger AUTOMATIC discovery when close!
+      const curSession = sessionRef.current;
+      const reading = computeSignalReading(p.x, p.y, curSession.spots, floorplan.hiddenSpotCoords);
+
+      if (reading.autoDiscoverSpotId && !discoveredIdsRef.current.has(reading.autoDiscoverSpotId)) {
+        const spotId = reading.autoDiscoverSpotId;
+        discoveredIdsRef.current.add(spotId);
+        const foundSpot = curSession.spots.find((s) => s.id === spotId);
+        const coord = floorplan.hiddenSpotCoords[spotId];
+        if (coord) {
+          burstsRef.current.push({ x: coord.x, y: coord.y, bornAt: nowSec });
+          spawnFloatingText(coord.x, coord.y, `+ ${foundSpot?.label ?? 'Gizli Eşya'} BULUNDU!`, 'loot');
+        }
+        playSonarPing(100);
+        onSearchSpotRef.current(spotId);
+      } else if (moving && reading.remainingCount > 0 && reading.pulseHz > 0) {
+        const pingInterval = 1 / reading.pulseHz;
+        if (nowSec - lastPingTimeRef.current >= pingInterval) {
+          lastPingTimeRef.current = nowSec;
+          playSonarPing(reading.signalPct);
+        }
+      }
+
+      // Draw architectural multi-room house onto canvas (skip redundant redraws while full kiss overlay covers it)
+      if (!kissSceneRef.current) {
+        const canvas = canvasRef.current;
+        if (canvas) {
+          const ctx = canvas.getContext('2d');
+          if (ctx) {
+            const finalDest =
+              walkQueueRef.current && walkQueueRef.current.waypoints.length > 0
+                ? walkQueueRef.current.waypoints[walkQueueRef.current.waypoints.length - 1]
+                : null;
+            renderArchitecturalHouseCanvas(
+              ctx,
+              floorplan,
+              curSession,
+              p,
+              reading,
+              nowSec,
+              finalDest,
+              burstsRef.current,
+              playerImgRef.current,
+              survivorImgRef.current,
+              playerDisplayName,
+              false
+            );
+          }
+        }
+      }
+
+      // Sync React HUD state at ~10Hz only when values actually change (zero idle re-render churn)
+      hudSyncAccum += dt;
+      if (hudSyncAccum >= 0.1) {
+        hudSyncAccum = 0;
+        setSignalState((prev) =>
+          prev.signalPct === reading.signalPct &&
+          prev.tier === reading.tier &&
+          prev.bars === reading.bars &&
+          prev.remainingCount === reading.remainingCount
+            ? prev
+            : reading
+        );
+        const roomTr = getCurrentHouseRoom(p.x, p.y, floorplan).nameTr;
+        setCurrentRoomName((prev) => (prev === roomTr ? prev : roomTr));
+        const near = isNearSurvivor(p.x, p.y, floorplan);
+        setNearSurvivor((prev) => (prev === near ? prev : near));
+      }
+
+      rafId = requestAnimationFrame(frame);
+    };
+
+    rafId = requestAnimationFrame(frame);
+    return () => cancelAnimationFrame(rafId);
+  }, [floorplan, playerDisplayName, playSonarPing, spawnFloatingText]);
+
+  // Keyboard controls inside the house: WASD / Arrows walk, E kisses resident when near, Escape exits
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.code === 'Escape') {
+        e.preventDefault();
+        if (kissSceneRef.current) {
+          setKissSceneOpen(false);
+        } else {
+          onExitBuilding();
+        }
+        return;
+      }
+      if (e.code === 'KeyE') {
+        e.preventDefault();
+        const curSurv = sessionRef.current.survivor;
+        if (curSurv && !curSurv.kissed) {
+          const p = playerRef.current;
+          if (isNearSurvivor(p.x, p.y, floorplan)) {
+            launchKissRef.current();
+          } else {
+            const destX = floorplan.survivorPos.x;
+            const destY = floorplan.survivorPos.y + 34;
+            walkQueueRef.current = {
+              waypoints: computeHouseWaypoints(p.x, p.y, destX, destY, floorplan),
+              pendingKiss: true,
+            };
+          }
+        }
+        return;
+      }
+      keysRef.current.add(e.code);
+    };
+
+    const onKeyUp = (e: KeyboardEvent) => {
+      keysRef.current.delete(e.code);
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+    };
+  }, [floorplan, onExitBuilding]);
+
+  const handleCanvasPointerDown = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const wx = ((e.clientX - rect.left) / rect.width) * HOUSE_WORLD_W;
+    const wy = ((e.clientY - rect.top) / rect.height) * HOUSE_WORLD_H;
+
+    // Clicking on or very near the visible resident walks up and initiates the kiss!
+    if (
+      survivor &&
+      !survivor.kissed &&
+      Math.hypot(wx - floorplan.survivorPos.x, wy - floorplan.survivorPos.y) <= 48
+    ) {
+      handleKissButtonClick();
+      return;
+    }
+
+    const p = playerRef.current;
+    walkQueueRef.current = {
+      waypoints: computeHouseWaypoints(p.x, p.y, wx, wy, floorplan),
+    };
+  };
+
+  // Signal Tracker color & Turkish status text
+  const signalUi = useMemo(() => {
+    if (signalState.tier === 'done') {
+      return {
+        label: 'TÜM NESNELER BULUNDU',
+        barColor: 'bg-[#57e3b3]',
+        textColor: 'text-[#82f5ce]',
+        borderColor: 'border-[#33785f]',
+      };
+    }
+    if (signalState.tier === 'found' || signalState.tier === 'hot') {
+      return {
+        label: 'ÇOK YAKIN! HEMEN YANINDA',
+        barColor: 'bg-[#ffcf48]',
+        textColor: 'text-[#ffe078]',
+        borderColor: 'border-[#e0a838]',
+      };
+    }
+    if (signalState.tier === 'strong') {
+      return {
+        label: 'GÜÇLÜ SİNYAL · YAKLAŞTIN',
+        barColor: 'bg-[#f59c42]',
+        textColor: 'text-[#ffc482]',
+        borderColor: 'border-[#b86d28]',
+      };
+    }
+    if (signalState.tier === 'medium') {
+      return {
+        label: 'ORTA SİNYAL · ODALARI GEZ',
+        barColor: 'bg-[#48d1b5]',
+        textColor: 'text-[#85f0da]',
+        borderColor: 'border-[#2f8070]',
+      };
+    }
+    return {
+      label: 'ZAYIF SİNYAL · ARAŞTIR',
+      barColor: 'bg-[#5fa4e0]',
+      textColor: 'text-[#9bd0ff]',
+      borderColor: 'border-[#355a7d]',
+    };
+  }, [signalState.tier]);
+
+  return (
+    <div
+      className="fixed inset-0 z-40 flex items-center justify-center bg-black/88 p-2 sm:p-4 overflow-y-auto"
+      role="dialog"
+      aria-modal="true"
+      aria-label={session.roomTitle}
+      data-testid="house-interior-modal"
+    >
+      <div className="w-full max-w-6xl bg-[#111214] border border-[#3a332a] rounded-xl shadow-[0_24px_80px_rgba(0,0,0,0.88)] overflow-hidden flex flex-col max-h-[95vh]">
+        {/* Top Bar */}
+        <div className="flex flex-wrap items-center justify-between gap-3 px-4 sm:px-5 py-2.5 bg-[#171512] border-b border-[#2d2720] shrink-0">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-8 h-8 rounded-lg bg-[#272017] border border-[#5c4830] flex items-center justify-center text-[#f2c14e] shrink-0">
+              <Home className="w-4 h-4" />
+            </div>
+            <div className="min-w-0">
+              <h2 className="font-display text-lg font-bold tracking-wide uppercase text-[#f7eee0] leading-tight truncate">
+                {session.roomTitle} · <span className="text-[#f2c14e]">{currentRoomName}</span>
+              </h2>
+              <p className="text-xs text-[#b7aa96] truncate">
+                Odaları gez (WASD / Tıkla) · Sinyal Takip Cihazı ile gizli eşyaları yaklaşınca bul
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-3 text-xs">
+            <div className="flex items-center gap-1.5 text-[#8affdc] font-semibold">
+              <ShieldCheck className="w-4 h-4 shrink-0" />
+              <span>{t.safeHousePaused}</span>
+            </div>
+            <div className="hidden sm:flex items-center gap-1.5 text-[#f2c14e] font-bold tabular-nums bg-[#201b14] border border-[#3d3223] px-2.5 py-1 rounded-md">
+              <span>{coins}</span>
+              <span className="text-[10px] uppercase tracking-wider text-[#b7aa96]">{t.coinsWord}</span>
+            </div>
+          </div>
+        </div>
+
+        {/* Main Content Grid */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 flex-1 min-h-0 overflow-y-auto lg:overflow-hidden">
+          {/* Left 8 cols: Walkable Multi-Room Architectural House Canvas + Signal Tracker */}
+          <div className="lg:col-span-7 xl:col-span-8 relative bg-[#0c0b09] flex flex-col min-h-0">
+            {/* Signal Tracker ("Sinyal Takip Cihazı") Instrument Bar */}
+            <div
+              data-testid="signal-tracker-hud"
+              data-signal-pct={signalState.signalPct}
+              data-remaining={signalState.remainingCount}
+              className={`flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 bg-[#141311] border-b ${signalUi.borderColor} shrink-0`}
+            >
+              <div className="flex items-center gap-2.5">
+                <div className="w-7 h-7 rounded-md bg-[#1d1c19] border border-[#3d362d] flex items-center justify-center">
+                  <Radio className={`w-4 h-4 ${signalUi.textColor}`} />
+                </div>
+                <div>
+                  <div className="text-[10px] font-bold uppercase tracking-[0.14em] text-[#9e9382] leading-none">
+                    SİNYAL TAKİP CİHAZI
+                  </div>
+                  <div className={`text-xs font-bold tracking-wide mt-0.5 ${signalUi.textColor}`}>
+                    {signalUi.label}
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-3">
+                {/* 5-bar sonar strength meter */}
+                <div className="flex items-end gap-1 h-5" aria-label={`Sinyal gücü %${signalState.signalPct}`}>
+                  {[1, 2, 3, 4, 5].map((bar) => {
+                    const active = signalState.bars >= bar;
+                    return (
+                      <span
+                        key={bar}
+                        className={`w-1.5 rounded-sm transition-colors ${
+                          active ? signalUi.barColor : 'bg-[#2a2722]'
+                        }`}
+                        style={{ height: `${6 + bar * 2.8}px` }}
+                      />
+                    );
+                  })}
+                </div>
+                <div className={`font-mono-num text-sm font-extrabold tabular-nums min-w-[44px] text-right ${signalUi.textColor}`}>
+                  {signalState.tier === 'done' ? '3/3' : `%${signalState.signalPct}`}
+                </div>
+                <div className="text-[11px] font-semibold text-[#cbbba2] bg-[#1e1b17] border border-[#3a332a] px-2 py-0.5 rounded">
+                  Bulunan:{' '}
+                  <span className="text-[#f2c14e] tabular-nums font-bold">
+                    {searchedCount}/{totalSpots}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {/* Interactive Architectural Multi-Room Stage */}
+            <div
+              data-testid="animated-house-stage"
+              className="relative w-full aspect-[820/520] lg:flex-1 bg-[#0d0c0b] flex items-center justify-center overflow-hidden select-none"
+            >
+              <canvas
+                ref={canvasRef}
+                width={HOUSE_WORLD_W}
+                height={HOUSE_WORLD_H}
+                onClick={handleCanvasPointerDown}
+                data-testid="house-floorplan-canvas"
+                className="w-full h-full object-contain cursor-crosshair"
+              />
+
+              {/* Floating discovery / kiss text popups */}
+              {floatingFx.map((fx) => (
+                <div
+                  key={fx.id}
+                  aria-hidden="true"
+                  style={{ left: `${fx.xPct}%`, top: `${fx.yPct}%` }}
+                  className={`pointer-events-none absolute z-30 px-2.5 py-1 rounded-md border text-xs font-bold whitespace-nowrap shadow-xl animate-house-float ${
+                    fx.kind === 'kiss'
+                      ? 'bg-[#361425]/95 border-[#ff7db0] text-[#ffe5f0]'
+                      : 'bg-[#1c1a11]/95 border-[#f2c14e] text-[#ffefc2]'
+                  }`}
+                >
+                  {fx.text}
+                </div>
+              ))}
+
+              {/* Dedicated Close-Up Romantic Kissing Pose Scene! */}
+              {kissSceneOpen && survivor && (
+                <div
+                  data-testid="romantic-kiss-scene"
+                  onClick={() => setKissSceneOpen(false)}
+                  className="absolute inset-0 z-40 flex flex-col items-center justify-center bg-[#140a10]/92 px-4 cursor-pointer overflow-hidden"
+                >
+                  {/* Warm rose-gold spotlight halo behind kissing couple */}
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute w-[360px] h-[360px] rounded-full animate-kiss-glow"
+                    style={{
+                      background:
+                        'radial-gradient(circle, rgba(255, 118, 168, 0.42) 0%, rgba(242, 178, 92, 0.16) 48%, rgba(20, 10, 16, 0) 74%)',
+                    }}
+                  />
+
+                  {/* Rising rose hearts around the kissing couple */}
+                  {heartParticles.map((hp) => (
+                    <div
+                      key={hp.id}
+                      aria-hidden="true"
+                      className="pointer-events-none absolute z-30 animate-house-heart"
+                      style={
+                        {
+                          left: `${hp.xPct}%`,
+                          top: `${hp.yPct}%`,
+                          animationDelay: `${hp.delayMs}ms`,
+                          '--heart-dx': `${hp.dx}px`,
+                        } as React.CSSProperties
+                      }
+                    >
+                      <Heart
+                        className="w-6 h-6 drop-shadow-[0_0_10px_rgba(255,105,160,0.9)]"
+                        style={{ color: hp.color, fill: hp.color }}
+                      />
+                    </div>
+                  ))}
+
+                  {/* Face-to-Face Kissing Couple Pose */}
+                  <div className="relative z-20 flex items-end justify-center h-[230px] sm:h-[268px] w-full max-w-[360px]">
+                    {/* Left Character: Playable Warrior leaning right toward resident */}
+                    <div className="relative h-full w-[150px] flex items-end justify-end -mr-8 animate-kiss-left">
+                      {playerCutout.url ? (
+                        <img
+                          src={playerCutout.url}
+                          alt={playerDisplayName}
+                          draggable={false}
+                          className="h-[220px] sm:h-[252px] w-auto object-contain drop-shadow-[0_12px_22px_rgba(0,0,0,0.85)]"
+                        />
+                      ) : (
+                        <UserRound className="w-24 h-24 text-[#85f0da]" />
+                      )}
+                    </div>
+
+                    {/* Glowing Kiss Contact Heart Burst right between their faces */}
+                    <div className="relative z-30 self-start mt-12 -mx-4 flex items-center justify-center">
+                      <div className="w-11 h-11 rounded-full bg-[#ff4f8b]/30 border border-[#ff9ec4]/70 flex items-center justify-center shadow-[0_0_24px_rgba(255,95,155,0.85)]">
+                        <Heart className="w-6 h-6 text-[#ff73a8] fill-[#ff73a8]" />
+                      </div>
+                    </div>
+
+                    {/* Right Character: Household Resident mirrored left leaning in to kiss */}
+                    <div className="relative h-full w-[150px] flex items-end justify-start -ml-8 animate-kiss-right">
+                      {survivorCutout.url ? (
+                        <img
+                          src={survivorCutout.url}
+                          alt={survivor.name}
+                          draggable={false}
+                          style={{ transform: 'scaleX(-1)' }}
+                          className="h-[220px] sm:h-[252px] w-auto object-contain drop-shadow-[0_12px_22px_rgba(0,0,0,0.85)]"
+                        />
+                      ) : (
+                        <UserRound className="w-24 h-24 text-[#ff9ec4]" />
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Romantic Caption Banner */}
+                  <div className="relative z-30 mt-2 text-center bg-[#24101b]/95 border border-[#ff7db0]/70 rounded-xl px-5 py-2.5 shadow-2xl max-w-md">
+                    <div className="font-display text-xl font-extrabold tracking-wide text-[#ffe3ee] flex items-center justify-center gap-2">
+                      <Heart className="w-4 h-4 text-[#ff6fa5] fill-[#ff6fa5]" />
+                      <span>
+                        {playerDisplayName} &amp; {survivor.name}
+                      </span>
+                      <Heart className="w-4 h-4 text-[#ff6fa5] fill-[#ff6fa5]" />
+                    </div>
+                    <p className="text-xs sm:text-sm text-[#ffd4e5] mt-0.5">
+                      “{survivor.kissReply}”
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              {/* Bottom overlay reward log inside house */}
+              {session.lastEventText && !kissSceneOpen && (
+                <div
+                  className={`absolute bottom-3 left-3 right-3 z-30 px-3.5 py-2 rounded-lg border flex items-center gap-2.5 shadow-lg ${
+                    session.lastEventKind === 'kiss'
+                      ? 'bg-[#2a1320]/95 border-[#e86b99] text-[#ffe4ee]'
+                      : 'bg-[#161a14]/95 border-[#7dc95e] text-[#e9f8e1]'
+                  }`}
+                  data-testid="house-event-banner"
+                >
+                  {session.lastEventKind === 'kiss' ? (
+                    <Heart className="w-4 h-4 text-[#ff6fa5] fill-[#ff6fa5] shrink-0" />
+                  ) : (
+                    <Sparkles className="w-4 h-4 text-[#f2c14e] shrink-0" />
+                  )}
+                  <span className="text-xs sm:text-sm font-semibold">{session.lastEventText}</span>
+                </div>
+              )}
+            </div>
+
+            {/* Bottom Mystery / Discovered Loot Slots (NO location spoilers before discovery!) */}
+            <div className="grid grid-cols-3 gap-2 p-2.5 bg-[#141210] border-t border-[#29231d] shrink-0">
+              {session.spots.map((spot, idx) => (
+                <div
+                  key={`slot-${spot.id}`}
+                  data-testid={`house-slot-${spot.id}`}
+                  className={`text-left px-2.5 py-1.5 rounded-lg border ${
+                    spot.searched
+                      ? 'bg-[#121c17] border-[#2e664f] text-[#98ebd0]'
+                      : 'bg-[#181613] border-[#302a22] text-[#a69a88]'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="text-xs font-bold truncate">
+                      {spot.searched ? spot.label : `Gizli Nesne #${idx + 1}`}
+                    </span>
+                    {spot.searched ? (
+                      <Check className="w-3.5 h-3.5 text-[#6bf2c8] shrink-0" />
+                    ) : (
+                      <Radio className="w-3 h-3 text-[#70a9db] shrink-0" />
+                    )}
+                  </div>
+                  <div className="text-[11px] text-[#9c907d] truncate mt-0.5">
+                    {spot.searched ? spot.rewardSummary : 'Sinyali takip edip yaklaş...'}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Right 4 cols: Visible Household Resident Panel + Kiss Interaction */}
+          <div className="lg:col-span-5 xl:col-span-4 bg-[#151412] border-t lg:border-t-0 lg:border-l border-[#2d2720] p-3.5 sm:p-4 flex flex-col justify-between gap-3 overflow-y-auto">
+            {survivor ? (
+              <div className="flex flex-col gap-2.5" data-testid="house-survivor-panel">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#f2a65a]">
+                    {t.survivorFound}
+                  </span>
+                  <span className="flex items-center gap-1 text-[11px] font-semibold text-[#ffd1e3] bg-[#2a1521] border border-[#612c46] px-2 py-0.5 rounded">
+                    <MapPin className="w-3 h-3 text-[#ff7db0]" />
+                    <span>{floorplan.survivorPos.roomNameTr}</span>
+                  </span>
+                </div>
+
+                {/* Household Resident Portrait Card */}
+                <div className="relative rounded-xl overflow-hidden border border-[#3e3328] bg-[#0a0a0a] shadow-xl">
+                  <div className="relative h-[205px] sm:h-[230px] w-full overflow-hidden flex items-center justify-center bg-[#08090b]">
+                    {!survivorCutout.failed && (survivorCutout.url || survivor.imageUrl) ? (
+                      <img
+                        src={survivorCutout.url ?? survivor.imageUrl}
+                        alt={`${survivor.name} — ${survivor.role}`}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-contain"
+                      />
+                    ) : (
+                      <div className="w-full h-full bg-[#1e1a16] flex items-center justify-center">
+                        <UserRound className="w-16 h-16 text-[#6f5e4b]" />
+                      </div>
+                    )}
+                    <div className="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-[#0b0a09] via-[#0b0a09]/70 to-transparent" />
+
+                    {survivor.kissed && (
+                      <div className="absolute top-2.5 right-2.5 flex items-center gap-1.5 bg-[#331424]/92 border border-[#f06b9b] px-2.5 py-1 rounded-md text-xs font-bold text-[#ffd7e6] shadow-md">
+                        <Heart className="w-3.5 h-3.5 fill-[#ff6fa5] text-[#ff6fa5]" />
+                        <span>{t.kissedBadge}</span>
+                      </div>
+                    )}
+
+                    <div className="absolute bottom-2 left-3 right-3">
+                      <h3 className="font-display text-2xl font-extrabold tracking-wide text-[#fff6e8] leading-none">
+                        {survivor.name}
+                      </h3>
+                      <p className="text-xs text-[#d6c5ad] mt-0.5">
+                        {survivor.role} · {hunterId === 'male' ? t.femaleSurvivor : t.maleSurvivor}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="bg-[#1c1915] border border-[#342c24] rounded-lg px-3 py-2 text-xs sm:text-sm leading-relaxed text-[#ece1cf]">
+                  “{survivor.kissed ? survivor.kissReply : survivor.greeting}”
+                </div>
+
+                {!survivor.kissed ? (
+                  <div className="bg-[#21161c] border border-[#5d2c42] rounded-lg p-3 flex flex-col gap-2.5">
+                    <div>
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-[#ff9bc0]">
+                        {t.strongerGiftTitle}
+                      </div>
+                      <div className="text-sm font-bold text-[#fff1f6] mt-0.5">
+                        {survivor.giftTitle}
+                      </div>
+                      <div className="text-[11px] text-[#d6b3c0] mt-0.5">
+                        {nearSurvivor
+                          ? `${survivor.name} hemen yanında! Öperek hediyeni al.`
+                          : `${survivor.name} ${floorplan.survivorPos.roomNameTr} odasında bekliyor.`}
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={handleKissButtonClick}
+                      data-testid="kiss-survivor-btn"
+                      className="w-full py-2.5 px-4 rounded-lg bg-gradient-to-r from-[#d63b72] to-[#b8295c] hover:from-[#e64780] hover:to-[#cc336a] active:scale-[0.99] text-white font-display font-bold text-base uppercase tracking-wider flex items-center justify-center gap-2 shadow-[0_6px_20px_rgba(214,59,114,0.4)] transition cursor-pointer"
+                    >
+                      <Heart className="w-4 h-4 fill-white" />
+                      <span>
+                        {nearSurvivor
+                          ? `${survivor.name} İle Öpüş & Hediyeyi Al [E]`
+                          : `${survivor.name} Yanına Git & Öp`}
+                      </span>
+                    </button>
+                  </div>
+                ) : (
+                  <div
+                    className="bg-[#15241e] border border-[#367a60] rounded-lg p-3 flex flex-col gap-1"
+                    data-testid="kiss-reward-confirmed"
+                  >
+                    <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#7ff0c6]">
+                      <Sparkles className="w-4 h-4" />
+                      <span>{t.strongerGiftClaimed}</span>
+                    </div>
+                    <p className="text-xs sm:text-sm font-semibold text-[#e6fbf3]">
+                      {survivor.rewardSummary}
+                    </p>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="flex-1 flex flex-col items-center justify-center text-center gap-3 py-8 px-4 bg-[#1a1815] border border-[#2d2720] rounded-xl">
+                <div className="w-12 h-12 rounded-xl bg-[#241f18] border border-[#45392a] flex items-center justify-center text-[#c7b59a]">
+                  <Home className="w-6 h-6" />
+                </div>
+                <h3 className="font-display text-lg font-bold uppercase tracking-wide text-[#f2e8d8]">
+                  {t.emptyApartmentTitle}
+                </h3>
+                <p className="text-xs sm:text-sm text-[#afa28e] leading-relaxed max-w-xs">
+                  {t.emptyApartmentDesc}
+                </p>
+              </div>
+            )}
+
+            <div className="pt-2 border-t border-[#2b251e] flex flex-col gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={onExitBuilding}
+                data-testid="exit-building-btn"
+                className="w-full py-2.5 px-4 rounded-lg bg-[#236b54] hover:bg-[#2c8266] active:scale-[0.99] border border-[#5cd6b0]/50 text-[#f2fff9] font-display font-bold text-base uppercase tracking-wider flex items-center justify-center gap-2 shadow-lg transition cursor-pointer"
+              >
+                <DoorOpen className="w-5 h-5" />
+                <span>{t.exitBuildingBtn}</span>
+              </button>
+              <p className="text-[11px] text-center text-[#998c79]">{t.exitBuildingHint}</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};

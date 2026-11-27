@@ -1,0 +1,159 @@
+{
+  "entities": {
+    "UserProfileSave": {
+      "title": "UserProfileSave",
+      "description": "Private player profile, cloud save progress, high score, and audio/language settings owned exclusively by the signed-in Google user.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owner."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Player display name from Google profile."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Private user email address (stored strictly in owner-only users collection)."
+        },
+        "photoURL": {
+          "type": "string",
+          "description": "Optional avatar URL from Google profile."
+        },
+        "bestScore": {
+          "type": "number",
+          "description": "Highest achieved run score."
+        },
+        "highestRound": {
+          "type": "number",
+          "description": "Highest survived round number."
+        },
+        "totalKills": {
+          "type": "number",
+          "description": "Cumulative zombies eliminated across saved runs."
+        },
+        "savedCoins": {
+          "type": "number",
+          "description": "Last synced coin balance."
+        },
+        "selectedHunter": {
+          "type": "string",
+          "enum": ["male", "female"],
+          "description": "Selected base hunter gender archetype."
+        },
+        "characterSkinId": {
+          "type": "string",
+          "description": "Selected playable character appearance ID (default or uploaded survivor ID)."
+        },
+        "language": {
+          "type": "string",
+          "enum": ["tr", "en", "de", "fr", "es"],
+          "description": "Preferred UI language code."
+        },
+        "vibrationEnabled": {
+          "type": "boolean",
+          "description": "Whether haptic vibration feedback is enabled."
+        },
+        "musicEnabled": {
+          "type": "boolean",
+          "description": "Whether ambient background music is enabled."
+        },
+        "sfxEnabled": {
+          "type": "boolean",
+          "description": "Whether sound effects are enabled."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when profile was first created (immutable)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of latest cloud save update."
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "bestScore",
+        "highestRound",
+        "totalKills",
+        "savedCoins",
+        "selectedHunter",
+        "characterSkinId",
+        "language",
+        "vibrationEnabled",
+        "musicEnabled",
+        "sfxEnabled",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "LeaderboardEntry": {
+      "title": "LeaderboardEntry",
+      "description": "Non-PII public high-score leaderboard entry for Zomshot players.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Public player nickname shown on leaderboard."
+        },
+        "photoURL": {
+          "type": "string",
+          "description": "Optional public avatar URL."
+        },
+        "bestScore": {
+          "type": "number",
+          "description": "Player best score."
+        },
+        "highestRound": {
+          "type": "number",
+          "description": "Highest round reached."
+        },
+        "totalKills": {
+          "type": "number",
+          "description": "Total zombie kills."
+        },
+        "characterSkinId": {
+          "type": "string",
+          "description": "Character skin used on best run."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of latest score submission."
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "bestScore",
+        "highestRound",
+        "totalKills",
+        "characterSkinId",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserProfileSave"
+      },
+      "description": "Private user save document & preferences accessible strictly by the owning authenticated user."
+    },
+    "/leaderboard/{userId}": {
+      "schema": {
+        "$ref": "#/entities/LeaderboardEntry"
+      },
+      "description": "Public non-PII high score entries readable by authenticated players and writable strictly by the owning user."
+    }
+  }
+}

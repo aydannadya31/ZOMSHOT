@@ -1,0 +1,5501 @@
+import {
+  OUTFIT_MAP,
+  WEAPONS_CATALOG,
+  applyWeaponPurchaseOrUpgrade,
+  computeWeaponCombatStats,
+  createInitialWeaponLevels,
+  createZombieInspectionSession,
+  getVehicleModelSpec,
+  getWeaponCasingSpec,
+  getWeaponHandHoldSpec,
+  isOutfitUnlocked,
+  isWeaponUnlocked,
+  resolveZombieInspectSpot,
+  type OutfitId,
+  type WeaponId,
+  type WeaponLevelsMap,
+  type ZombieInspectionSession,
+} from './arsenal';
+import { SoundEngine } from './audio';
+import { triggerHaptic, type GameSettings } from './settings';
+import {
+  CHUNK_SIZE,
+  findOpenSpotsInChunk,
+  generateCityChunk,
+  getChunkChronoWatchSpec,
+  getChunkExplosiveBarrelSpecs,
+  getChunkKey,
+  getChunkMaterialSpecs,
+  getChunkSurpriseChestSpec,
+  getChunkVehicleSpecs,
+  pointCollidesWithObstacles,
+  resolveCircleObstacles,
+  worldToChunkCoord,
+} from './cityGen';
+import {
+  CityRenderer,
+  WORLD_PERSPECTIVE_Y,
+  getBuildingExtrusionHeight,
+  getBuildingSideSkew,
+} from './cityRenderer';
+import {
+  DEFAULT_ROUND_DURATION,
+  MAX_LIVES,
+  MAX_SHOTS_SCALING_ROUND,
+  MAX_TOTAL_UPGRADE_LEVEL,
+  angleToDirection8,
+  applyDamageToPlayer,
+  applyDamageToZombie,
+  applySurpriseChestReward,
+  applyUpgradePurchase,
+  applyZombieBiteLifesteal,
+  calculateKillScore,
+  computeBossProfile,
+  computePlayerStats,
+  computeWaveDifficulty,
+  computeZombieMaxHp,
+  createInitialUpgrades,
+  getDistrictArchetypeWeights,
+  getZombieArchetypeSpec,
+  hasSuperOrb,
+  isBossRound,
+  loadBestScore,
+  pickZombieArchetype,
+  resolvePlayerDeathLife,
+  saveBestScore,
+} from './rules';
+import { createInitialSpriteBank, loadSpriteBank, type SpriteBank } from './sprites';
+import {
+  CORPSE_FADE_DURATION,
+  CORPSE_SOLID_DURATION,
+  MAX_CORPSES,
+  VEHICLE_MAX_FUEL,
+  VEHICLE_RAM_MIN_SPEED,
+  canEnterVehicle,
+  computeCorpseAlpha,
+  computeVehicleRamDamage,
+  isCorpseExpired,
+  stepVehicleKinematics,
+} from './vehiclesAndCorpses';
+import { getStridePixels, getWalkFrameIndex } from './walkCycle';
+import {
+  applyDailyMissionEvent,
+  getLocalDateKey,
+  loadDailyMissionState,
+  saveDailyMissionState,
+  type DailyMissionEvent,
+  type DailyMissionState,
+} from './dailyMission';
+import { computeSpatialAudioMix, shouldTriggerAmbientGrowl } from './soundProfiles';
+import {
+  createHouseInteriorSession,
+  resolveHouseSpotLoot,
+  resolveSurvivorKissGift,
+  type HouseLootOutcome,
+} from './safeHouseInterior';
+import type {
+  AcidPool,
+  ChestToast,
+  ChronoWatchPickup,
+  CityChunk,
+  CoinPickup,
+  DailyMissionToast,
+  DrivableVehicle,
+  ExplosiveBarrel,
+  FloatingText,
+  GamePhase,
+  HouseInteriorSession,
+  HudSnapshot,
+  HunterId,
+  MaterialPickup,
+  MinimapBlip,
+  PlayerBarricade,
+  PlayerState,
+  Projectile,
+  RectObstacle,
+  RunSummary,
+  SurpriseChest,
+  UpgradeKey,
+  UpgradeLevels,
+  ZombieArchetype,
+  ZombieCorpse,
+  ZombieEntity,
+  ZombieGender,
+} from './types';
+
+interface Particle {
+  active: boolean;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  size: number;
+  color: string;
+  alpha: number;
+  life: number;
+  maxLife: number;
+  drag: number;
+  gravity: number;
+}
+
+interface ShellCasing {
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  rot: number;
+  vrot: number;
+  life: number;
+  maxLife: number;
+  weaponId: WeaponId;
+}
+
+const PARTICLE_POOL_SIZE = 280;
+const MAX_SHELL_CASINGS = 48;
+const MAX_ATTACK_TOKENS = 3;
+const HUD_SYNC_INTERVAL = 0.08; // ~12Hz React HUD updates, never 60Hz
+
+export interface EngineCallbacks {
+  onHudUpdate: (snapshot: HudSnapshot) => void;
+  onPhaseChange: (phase: GamePhase, summary: RunSummary | null) => void;
+  onPortraitsReady?: (portraits: Record<HunterId, string | null>) => void;
+}
+
+export class GameEngine {
+  private canvas: HTMLCanvasElement;
+  private ctx: CanvasRenderingContext2D;
+  private callbacks: EngineCallbacks;
+  private cityRenderer: CityRenderer;
+  private sound: SoundEngine;
+  private sprites: SpriteBank;
+
+  private rafId: number | null = null;
+  private resizeObserver: ResizeObserver | null = null;
+  private lastTimestamp = 0;
+  private viewWidth = 1280;
+  private viewHeight = 720;
+  private dpr = 1;
+  private vehicleSteerVisual = 0;
+
+  // Game state
+  private phase: GamePhase = 'title';
+  private round = 1;
+  private roundDuration = DEFAULT_ROUND_DURATION;
+  private timeRemaining = DEFAULT_ROUND_DURATION;
+  private elapsedInRound = 0;
+  private worldTime = 0;
+  private worldSeed = 7391;
+  private score = 0;
+  private bestScore = 0;
+  private coins = 0;
+  private kills = 0;
+  private roundKills = 0;
+  private combo = 0;
+  private comboTimer = 0;
+  private lives = MAX_LIVES;
+  private bossDefeated = false;
+  private bossVictoryTimer = 0;
+  private startRoundOverride = 1;
+  private startCoinsOverride = 0;
+  private startUpgradeOverride = 1;
+  private startWatchOverride = 0;
+  private hunterId: HunterId = 'male';
+  private characterSkinId = 'default';
+  private vibrationEnabled = true;
+  private upgrades: UpgradeLevels = createInitialUpgrades();
+  private equippedWeaponId: WeaponId = 'pipe_pistol';
+  private weaponLevels: WeaponLevelsMap = createInitialWeaponLevels();
+  private equippedOutfitId: OutfitId = 'street_leather';
+  private highestLevelReached = 1;
+  private timeWatchCharges = 0;
+  private zombieInspection: ZombieInspectionSession | null = null;
+
+  // Simulation juice
+  private hitstopTimer = 0;
+  private trauma = 0;
+  private muzzleFlashTimer = 0;
+  private muzzleX = 0;
+  private muzzleY = 0;
+  private defeatDelayTimer = 0;
+  private pendingGameOver = false;
+  private hudSyncTimer = 0;
+  private nextEntityId = 1;
+  private nextToastId = 1;
+  private activeToast: ChestToast | null = null;
+  private toastTimer = 0;
+  private dailyMission!: DailyMissionState;
+  private dailyDateOverride?: string;
+  private dailyMissionIdOverride?: string;
+  private dailyTargetOverride?: number;
+  private tookDamageThisRound = false;
+  private missionToast: DailyMissionToast | null = null;
+  private missionToastTimer = 0;
+
+  // World & entities
+  private chunks = new Map<string, CityChunk>();
+  private discoveredChunks = new Set<string>();
+  private populatedChunks = new Set<string>();
+  private chests = new Map<string, SurpriseChest>();
+  private chronoWatches = new Map<string, ChronoWatchPickup>();
+  private materialPickups = new Map<string, MaterialPickup[]>();
+  private explosiveBarrels = new Map<string, ExplosiveBarrel[]>();
+  private playerBarricades: PlayerBarricade[] = [];
+  private materials = 2;
+  private nearbySafeHouse: RectObstacle | null = null;
+  private isRestingOnRoof = false;
+  private restingBuilding: RectObstacle | null = null;
+  private roofExitX = CHUNK_SIZE * 0.5;
+  private roofExitY = CHUNK_SIZE * 0.5;
+  private houseSessions = new Map<string, HouseInteriorSession>();
+  private houseVisitCount = 0;
+  private activeHouseInterior: HouseInteriorSession | null = null;
+  private vehicles: DrivableVehicle[] = [];
+  private spawnedVehicleChunks = new Set<string>();
+  private activeVehicle: DrivableVehicle | null = null;
+  private nearbyVehicle: DrivableVehicle | null = null;
+  private corpses: ZombieCorpse[] = [];
+  private zombies: ZombieEntity[] = [];
+  private projectiles: Projectile[] = [];
+  private acidPools: AcidPool[] = [];
+  private coinPickups: CoinPickup[] = [];
+  private floatingTexts: FloatingText[] = [];
+  private particles: Particle[] = [];
+  private particleCursor = 0;
+  private spawnTimer = 0.8;
+
+  // Camera
+  private camX = CHUNK_SIZE * 0.5;
+  private camY = CHUNK_SIZE * 0.5;
+
+  // Player
+  private player: PlayerState;
+
+  // Unified input state
+  private keysPressed = new Set<string>();
+  private mouseClientX = 0;
+  private mouseClientY = 0;
+  private hasMouseMoved = false;
+  private mouseDown = false;
+  private touchMoveX = 0;
+  private touchMoveY = 0;
+  private touchAimX = 0;
+  private touchAimY = 0;
+  private touchFiring = false;
+  private autoFire = true;
+  private isTouchDevice = false;
+
+  // Ambient dust motes, drizzle streaks, spent shell casings & spatial audio scheduler
+  private ashMotes: Array<{ x: number; y: number; vx: number; vy: number; size: number; alpha: number }> = [];
+  private drizzleStreaks: Array<{ x: number; y: number; len: number; speed: number; alpha: number }> = [];
+  private shellCasings: ShellCasing[] = [];
+  private ambientGrowlTimer = 1.6;
+
+  constructor(
+    canvas: HTMLCanvasElement,
+    callbacks: EngineCallbacks,
+    options?:
+      | number
+      | {
+          roundDuration?: number;
+          startRound?: number;
+          startCoins?: number;
+          startUpgradeLevel?: number;
+          startWatchCharges?: number;
+          dailyDate?: string;
+          dailyMission?: string;
+          dailyTarget?: number;
+        }
+  ) {
+    this.canvas = canvas;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('Canvas 2D context unavailable');
+    this.ctx = ctx;
+    this.callbacks = callbacks;
+    this.cityRenderer = new CityRenderer();
+    this.sound = new SoundEngine();
+    this.sprites = createInitialSpriteBank();
+    this.bestScore = loadBestScore();
+    try {
+      const savedLv = Number(window.localStorage.getItem('zomshot_highest_level_v1') || '1');
+      if (Number.isFinite(savedLv) && savedLv >= 1) {
+        this.highestLevelReached = Math.floor(savedLv);
+      }
+    } catch {
+      // ignore storage unavailability
+    }
+
+    const roundDurationOverride = typeof options === 'number' ? options : options?.roundDuration;
+    if (roundDurationOverride && roundDurationOverride >= 5 && roundDurationOverride <= 600) {
+      this.roundDuration = roundDurationOverride;
+      this.timeRemaining = roundDurationOverride;
+    }
+    if (typeof options === 'object' && options) {
+      if (options.startRound && options.startRound >= 1 && options.startRound <= 50) {
+        this.startRoundOverride = Math.floor(options.startRound);
+      }
+      if (options.startCoins && options.startCoins >= 0 && options.startCoins <= 999999) {
+        this.startCoinsOverride = Math.floor(options.startCoins);
+      }
+      if (
+        options.startUpgradeLevel &&
+        options.startUpgradeLevel >= 1 &&
+        options.startUpgradeLevel <= MAX_TOTAL_UPGRADE_LEVEL
+      ) {
+        this.startUpgradeOverride = Math.floor(options.startUpgradeLevel);
+      }
+      if (options.startWatchCharges && options.startWatchCharges >= 0 && options.startWatchCharges <= 9) {
+        this.startWatchOverride = Math.floor(options.startWatchCharges);
+      }
+      if (options.dailyDate) {
+        this.dailyDateOverride = options.dailyDate;
+      }
+      if (options.dailyMission) {
+        this.dailyMissionIdOverride = options.dailyMission;
+      }
+      if (options.dailyTarget && options.dailyTarget >= 1 && options.dailyTarget <= 500) {
+        this.dailyTargetOverride = Math.floor(options.dailyTarget);
+      }
+    }
+
+    this.dailyMission = loadDailyMissionState(
+      this.dailyDateOverride ?? getLocalDateKey(),
+      this.dailyMissionIdOverride,
+      this.dailyTargetOverride
+    );
+
+    this.isTouchDevice =
+      typeof window !== 'undefined' &&
+      ('ontouchstart' in window || navigator.maxTouchPoints > 0 || window.innerWidth < 900);
+
+    // Pre-allocate zero-GC particle ring buffer
+    for (let i = 0; i < PARTICLE_POOL_SIZE; i++) {
+      this.particles.push({
+        active: false,
+        x: 0,
+        y: 0,
+        vx: 0,
+        vy: 0,
+        size: 3,
+        color: '#ffffff',
+        alpha: 1,
+        life: 0,
+        maxLife: 0.3,
+        drag: 0.92,
+        gravity: 0,
+      });
+    }
+
+    for (let i = 0; i < 36; i++) {
+      this.ashMotes.push({
+        x: Math.random() * 1440,
+        y: Math.random() * 900,
+        vx: -14 - Math.random() * 16,
+        vy: 6 + Math.random() * 12,
+        size: 1.5 + Math.random() * 1.8,
+        alpha: 0.14 + Math.random() * 0.22,
+      });
+    }
+
+    for (let i = 0; i < 44; i++) {
+      this.drizzleStreaks.push({
+        x: Math.random() * 1440,
+        y: Math.random() * 900,
+        len: 10 + Math.random() * 14,
+        speed: 360 + Math.random() * 180,
+        alpha: 0.045 + Math.random() * 0.065,
+      });
+    }
+
+    this.player = this.createFreshPlayer();
+    this.ensureSurroundingChunks(this.player.x, this.player.y, 2);
+    this.seedTitleAmbientZombies();
+
+    this.bindEvents();
+    this.handleResize();
+    this.pushHudSnapshot();
+
+    loadSpriteBank().then((bank) => {
+      this.sprites = bank;
+      this.callbacks.onPortraitsReady?.(bank.hunterPortraits);
+      this.render();
+    });
+
+    this.pushHudSnapshot();
+  }
+
+  private createFreshPlayer(): PlayerState {
+    const stats = this.getEffectivePlayerStats(false, false);
+    return {
+      x: CHUNK_SIZE * 0.5,
+      y: CHUNK_SIZE * 0.5,
+      vx: 0,
+      vy: 0,
+      radius: 17,
+      aimAngle: Math.PI * 0.5,
+      facing: 'S',
+      hp: stats.maxHp,
+      displayHp: stats.maxHp,
+      maxHp: stats.maxHp,
+      shield: stats.maxShield,
+      maxShield: stats.maxShield,
+      shieldRegenDelay: 0,
+      fireCooldown: 0,
+      recoil: 0,
+      walkDist: 0,
+      invulnTimer: 0.8,
+      hurtFlash: 0,
+      speedBoostTimer: 0,
+      weaponBoostTimer: 0,
+      protectionTimer: 0,
+    };
+  }
+
+  private seedTitleAmbientZombies(): void {
+    this.zombies = [];
+    const offsets = [
+      [250, -120, 'walker', 'male'],
+      [-260, 140, 'runner', 'female'],
+      [180, 240, 'brute', 'male'],
+      [-230, -180, 'spitter', 'female'],
+    ] as const;
+    for (const [dx, dy, arch, variant] of offsets) {
+      this.spawnZombieAt(this.player.x + dx, this.player.y + dy, arch, 1, 1, variant);
+    }
+  }
+
+  public startLoop(): void {
+    if (this.rafId !== null) return;
+    this.lastTimestamp = performance.now();
+    const tick = (now: number) => {
+      const rawDt = (now - this.lastTimestamp) / 1000;
+      this.lastTimestamp = now;
+      const dt = Math.min(Math.max(rawDt, 0), 0.05);
+      if (this.phase === 'title' || (this.phase === 'playing' && !this.activeHouseInterior)) {
+        this.update(dt);
+        this.render();
+      }
+      this.rafId = requestAnimationFrame(tick);
+    };
+    this.rafId = requestAnimationFrame(tick);
+  }
+
+  public destroy(): void {
+    if (this.rafId !== null) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = null;
+    }
+    this.sound.setAmbienceActive(false);
+    this.sound.dispose();
+    this.unbindEvents();
+  }
+
+  public getPhase(): GamePhase {
+    return this.phase;
+  }
+
+  public applySettings(settings: GameSettings): void {
+    this.vibrationEnabled = settings.vibrationEnabled;
+    this.sound.setMusicEnabled(settings.musicEnabled);
+    this.sound.setSfxEnabled(settings.sfxEnabled);
+  }
+
+  public syncBestScoreFromCloud(cloudBestScore: number): void {
+    if (!Number.isFinite(cloudBestScore) || cloudBestScore <= this.bestScore) return;
+    this.bestScore = saveBestScore(cloudBestScore);
+    this.pushHudSnapshot();
+  }
+
+  private getEffectivePlayerStats(weaponBoostActive: boolean, speedBoostActive: boolean) {
+    const base = computePlayerStats(
+      this.upgrades,
+      weaponBoostActive,
+      speedBoostActive,
+      this.hunterId
+    );
+    const wLv = this.weaponLevels[this.equippedWeaponId] || 1;
+    const wStats = computeWeaponCombatStats(
+      this.equippedWeaponId,
+      wLv,
+      this.upgrades.weapon,
+      weaponBoostActive,
+      this.hunterId
+    );
+    const outfit = OUTFIT_MAP[this.equippedOutfitId];
+    return {
+      ...base,
+      maxHp: base.maxHp + (outfit?.bonusHp ?? 0),
+      maxShield: base.maxShield + (outfit?.bonusShield ?? 0),
+      moveSpeed: Math.round(base.moveSpeed * (1 + (outfit?.bonusSpeedPct ?? 0) / 100)),
+      passiveDamageReduction: Math.min(0.62, base.passiveDamageReduction + (outfit?.bonusArmor ?? 0)),
+      damage: wStats.damage,
+      fireInterval: wStats.fireInterval,
+      pellets: wStats.pellets,
+      spreadRad: wStats.spreadRad,
+      bulletSpeed: wStats.bulletSpeed,
+      pierce: wStats.pierce,
+      weaponName: wStats.weaponName,
+      splashRadius: wStats.splashRadius,
+      bulletColor: wStats.bulletColor,
+    };
+  }
+
+  private persistHighestLevel(level: number): void {
+    if (level > this.highestLevelReached) {
+      this.highestLevelReached = level;
+      try {
+        window.localStorage.setItem('zomshot_highest_level_v1', String(level));
+      } catch {
+        // ignore storage errors
+      }
+    }
+  }
+
+  public equipWeapon(weaponId: WeaponId): boolean {
+    if (!isWeaponUnlocked(this.weaponLevels, weaponId)) return false;
+    this.equippedWeaponId = weaponId;
+    if (this.phase === 'playing') {
+      const spec = WEAPONS_CATALOG.find((w) => w.id === weaponId);
+      if (spec) {
+        this.addFloatingText(this.player.x, this.player.y - 40, spec.nameTr.toUpperCase(), '#ffd166', 1.05);
+      }
+    }
+    this.pushHudSnapshot();
+    return true;
+  }
+
+  public buyOrUpgradeWeapon(weaponId: WeaponId): boolean {
+    if (this.phase !== 'playing' && this.phase !== 'shop' && this.phase !== 'paused') return false;
+    const res = applyWeaponPurchaseOrUpgrade(this.coins, weaponId, this.weaponLevels);
+    if (!res.success) return false;
+    this.coins = res.coins;
+    this.weaponLevels = res.levels;
+    this.equippedWeaponId = weaponId;
+    this.sound.playUpgradeBuy();
+    triggerHaptic(20, this.vibrationEnabled);
+    this.pushHudSnapshot();
+    return true;
+  }
+
+  public equipOutfit(outfitId: OutfitId): boolean {
+    if (!isOutfitUnlocked(outfitId, this.highestLevelReached)) return false;
+    if (this.equippedOutfitId === outfitId) return true;
+    const prevMaxHp = Math.max(1, this.player.maxHp);
+    const prevMaxShield = Math.max(1, this.player.maxShield);
+    const hpRatio = this.phase === 'title' ? 1 : Math.min(1, this.player.hp / prevMaxHp);
+    const shieldRatio = this.phase === 'title' ? 1 : Math.min(1, this.player.shield / prevMaxShield);
+
+    this.equippedOutfitId = outfitId;
+    const stats = this.getEffectivePlayerStats(
+      this.player.weaponBoostTimer > 0,
+      this.player.speedBoostTimer > 0
+    );
+    this.player.maxHp = stats.maxHp;
+    this.player.hp = Math.max(1, Math.min(stats.maxHp, Math.round(stats.maxHp * hpRatio)));
+    this.player.displayHp = this.player.hp;
+    this.player.maxShield = stats.maxShield;
+    this.player.shield = Math.min(stats.maxShield, Math.round(stats.maxShield * shieldRatio));
+    this.sound.playUpgradeBuy();
+    if (this.phase === 'playing') {
+      const outfit = OUTFIT_MAP[outfitId];
+      this.addFloatingText(this.player.x, this.player.y - 42, outfit.nameTr.toUpperCase(), outfit.trimHex, 1.08);
+    }
+    this.render();
+    this.pushHudSnapshot();
+    return true;
+  }
+
+  public activateTimeFreeze(): boolean {
+    if (this.phase !== 'playing' || this.activeHouseInterior || this.pendingGameOver) return false;
+    if (this.timeWatchCharges <= 0) return false;
+    const living = this.zombies.filter((z) => z.aiState !== 'ko');
+    if (living.length === 0) {
+      this.addFloatingText(this.player.x, this.player.y - 44, 'YAKINDA ZOMBİ YOK!', '#7ef2ff', 1.05);
+      return false;
+    }
+
+    this.timeWatchCharges = Math.max(0, this.timeWatchCharges - 1);
+    this.zombieInspection = null;
+    this.clearInputs();
+    this.sound.updateVehicleEngine(false, 0, 1);
+    this.sound.playChestOpen();
+    triggerHaptic([35, 45, 70], this.vibrationEnabled);
+    this.setPhase('time_freeze', null);
+    this.pushHudSnapshot();
+    this.render();
+    return true;
+  }
+
+  public selectFrozenZombieForInspect(zombieId?: number): boolean {
+    if (this.phase !== 'time_freeze') return false;
+    const living = this.zombies.filter((z) => z.aiState !== 'ko');
+    if (living.length === 0) {
+      this.resumeFromTimeFreeze();
+      return false;
+    }
+    let target: ZombieEntity | undefined;
+    if (zombieId !== undefined) {
+      target = living.find((z) => z.id === zombieId);
+    }
+    if (!target) {
+      target = living.reduce((best, z) => {
+        const dBest = Math.hypot(best.x - this.player.x, best.y - this.player.y);
+        const dCur = Math.hypot(z.x - this.player.x, z.y - this.player.y);
+        return dCur < dBest ? z : best;
+      });
+    }
+
+    const spec = getZombieArchetypeSpec(target.archetype);
+    const label = target.isBoss ? (target.bossName ?? spec.label) : spec.label;
+    this.zombieInspection = createZombieInspectionSession(
+      target.id,
+      target.archetype,
+      target.variant,
+      target.extraSkinIdx ?? -1,
+      label
+    );
+    this.sound.playUpgradeBuy();
+    this.pushHudSnapshot();
+    return true;
+  }
+
+  public searchZombieInspectSpot(spotId: string): boolean {
+    if (this.phase !== 'time_freeze' || !this.zombieInspection) return false;
+    const idx = this.zombieInspection.spots.findIndex((s) => s.id === spotId);
+    if (idx < 0) return false;
+    const spot = this.zombieInspection.spots[idx];
+    if (spot.found) return false;
+
+    const prevStats = this.getEffectivePlayerStats(
+      this.player.weaponBoostTimer > 0,
+      this.player.speedBoostTimer > 0
+    );
+    const res = resolveZombieInspectSpot(spot, this.upgrades);
+    if (!res.foundNow || !res.spot) return false;
+
+    this.upgrades = res.upgrades;
+    this.coins += res.coinsGained;
+    this.zombieInspection.spots[idx] = res.spot;
+    if (spot.kind === 'mega') {
+      this.zombieInspection.megaFound += 1;
+      this.zombieInspection.totalPowerStepsEarned += res.powerStepsToAll;
+      this.player.protectionTimer = Math.max(this.player.protectionTimer, 22);
+      this.sound.playRoundComplete();
+      triggerHaptic([40, 30, 65], this.vibrationEnabled);
+    } else {
+      this.zombieInspection.superFound += 1;
+      this.sound.playChestOpen();
+      triggerHaptic(24, this.vibrationEnabled);
+    }
+    this.zombieInspection.totalCoinsEarned += res.coinsGained;
+    this.zombieInspection.lastDiscoveryText = res.summary;
+    this.zombieInspection.lastDiscoveryKind = spot.kind;
+
+    const nextStats = this.getEffectivePlayerStats(
+      this.player.weaponBoostTimer > 0,
+      this.player.speedBoostTimer > 0
+    );
+    this.player.maxHp = nextStats.maxHp;
+    this.player.maxShield = nextStats.maxShield;
+    this.player.hp = Math.min(nextStats.maxHp, this.player.hp + Math.max(25, nextStats.maxHp - prevStats.maxHp));
+    this.player.displayHp = this.player.hp;
+    this.player.shield = Math.min(nextStats.maxShield, this.player.shield + Math.max(25, nextStats.maxShield - prevStats.maxShield));
+
+    this.pushHudSnapshot();
+    return true;
+  }
+
+  public resumeFromTimeFreeze(): void {
+    if (this.phase !== 'time_freeze') return;
+    this.zombieInspection = null;
+    this.player.invulnTimer = Math.max(this.player.invulnTimer, 1.8);
+    this.clearInputs();
+    this.setPhase('playing', null);
+    this.pushHudSnapshot();
+  }
+
+  public setSelectedCharacter(id: HunterId, skinId = 'default'): void {
+    const hunterChanged = this.hunterId !== id;
+    const skinChanged = this.characterSkinId !== skinId;
+    if (!hunterChanged && !skinChanged) return;
+    this.hunterId = id;
+    this.characterSkinId = 'default';
+    if (this.phase === 'title' || this.phase === 'shop') {
+      const prevMaxHp = Math.max(1, this.player.maxHp);
+      const prevMaxShield = Math.max(1, this.player.maxShield);
+      const hpRatio = this.phase === 'title' ? 1 : Math.min(1, this.player.hp / prevMaxHp);
+      const shieldRatio = this.phase === 'title' ? 1 : Math.min(1, this.player.shield / prevMaxShield);
+      const stats = this.getEffectivePlayerStats(false, false);
+      this.player.maxHp = stats.maxHp;
+      this.player.hp = Math.max(1, Math.round(stats.maxHp * hpRatio));
+      this.player.displayHp = this.player.hp;
+      this.player.maxShield = stats.maxShield;
+      this.player.shield = Math.round(stats.maxShield * shieldRatio);
+      this.render();
+    }
+    this.pushHudSnapshot();
+  }
+
+  public setSelectedHunter(id: HunterId): void {
+    this.setSelectedCharacter(id, 'default');
+  }
+
+  public startNewRun(fromUserGesture = true): void {
+    if (fromUserGesture) {
+      this.sound.unlock();
+      // User-initiated new run / restart always begins cleanly from Round 1 with 3 lives
+      this.startRoundOverride = 1;
+      this.startCoinsOverride = 0;
+      this.startUpgradeOverride = 1;
+      this.startWatchOverride = 0;
+    }
+    this.clearInputs();
+
+    this.worldSeed = 7391 + Math.floor(Math.random() * 5000);
+    this.chunks.clear();
+    this.cityRenderer.clearCache();
+    this.discoveredChunks.clear();
+    this.populatedChunks.clear();
+    this.chests.clear();
+    this.chronoWatches.clear();
+    this.materialPickups.clear();
+    this.explosiveBarrels.clear();
+    this.playerBarricades = [];
+    this.materials = 2;
+    this.nearbySafeHouse = null;
+    this.isRestingOnRoof = false;
+    this.restingBuilding = null;
+    this.houseSessions.clear();
+    this.houseVisitCount = 0;
+    this.activeHouseInterior = null;
+    this.autoFire = true;
+    this.vehicles = [];
+    this.spawnedVehicleChunks.clear();
+    this.activeVehicle = null;
+    this.nearbyVehicle = null;
+    this.corpses = [];
+    this.shellCasings = [];
+    this.ambientGrowlTimer = 1.4;
+    this.zombies = [];
+    this.projectiles = [];
+    this.acidPools = [];
+    this.coinPickups = [];
+    this.floatingTexts = [];
+    for (let i = 0; i < this.particles.length; i++) this.particles[i].active = false;
+
+    this.round = this.startRoundOverride;
+    this.persistHighestLevel(this.round);
+    this.timeWatchCharges = this.startWatchOverride;
+    this.zombieInspection = null;
+    this.weaponLevels = createInitialWeaponLevels();
+    if (!isWeaponUnlocked(this.weaponLevels, this.equippedWeaponId)) {
+      this.equippedWeaponId = 'pipe_pistol';
+    }
+    this.timeRemaining = this.roundDuration;
+    this.elapsedInRound = 0;
+    this.score = 0;
+    this.coins = this.startCoinsOverride;
+    this.kills = 0;
+    this.roundKills = 0;
+    this.combo = 0;
+    this.comboTimer = 0;
+    this.lives = MAX_LIVES;
+    this.bossDefeated = false;
+    this.bossVictoryTimer = 0;
+    this.upgrades =
+      this.startUpgradeOverride > 1
+        ? {
+            weapon: this.startUpgradeOverride,
+            health: this.startUpgradeOverride,
+            speed: this.startUpgradeOverride,
+            shield: this.startUpgradeOverride,
+          }
+        : createInitialUpgrades();
+    this.hitstopTimer = 0;
+    this.trauma = 0;
+    this.defeatDelayTimer = 0;
+    this.pendingGameOver = false;
+    this.activeToast = null;
+    this.toastTimer = 0;
+    this.missionToast = null;
+    this.missionToastTimer = 0;
+    this.tookDamageThisRound = false;
+    this.refreshDailyMissionIfRolledOver();
+    this.spawnTimer = 1.1;
+
+    this.player = this.createFreshPlayer();
+    this.camX = this.player.x;
+    this.camY = this.player.y;
+    this.populatedChunks.add(getChunkKey(0, 0));
+    this.ensureSurroundingChunks(this.player.x, this.player.y, 2, true, true);
+
+    // Spawn opening mix down visible avenues so fast, armored, and ranged zombies appear early
+    this.spawnOpeningZombies();
+    if (isBossRound(this.round)) {
+      this.spawnRoundBoss();
+    }
+
+    this.setPhase('playing', null);
+    this.pushHudSnapshot();
+  }
+
+  private spawnOpeningZombies(): void {
+    const spots: Array<{ x: number; y: number; arch: ZombieArchetype; variant: ZombieGender }> = [
+      { x: this.player.x + 390, y: this.player.y + 18, arch: 'walker', variant: 'male' },
+      { x: this.player.x - 410, y: this.player.y - 24, arch: 'runner', variant: 'female' },
+      { x: this.player.x + 14, y: this.player.y + 390, arch: 'spitter', variant: 'female' },
+      { x: this.player.x - 16, y: this.player.y - 430, arch: 'brute', variant: 'male' },
+    ];
+    for (const s of spots) {
+      const obs = this.getNearbyObstacles(s.x, s.y);
+      if (!pointCollidesWithObstacles(s.x, s.y, 22, obs)) {
+        this.spawnZombieAt(s.x, s.y, s.arch, 1, 1, s.variant);
+      }
+    }
+  }
+
+  private spawnRoundBoss(): void {
+    const candidates = [
+      { x: this.player.x, y: this.player.y - 290 },
+      { x: this.player.x + 310, y: this.player.y - 10 },
+      { x: this.player.x - 310, y: this.player.y + 10 },
+      { x: this.player.x, y: this.player.y + 290 },
+      { x: this.player.x + 240, y: this.player.y - 220 },
+    ];
+    let spawnX = this.player.x;
+    let spawnY = this.player.y - 290;
+    for (const c of candidates) {
+      this.ensureSurroundingChunks(c.x, c.y, 1);
+      const obs = this.getNearbyObstacles(c.x, c.y);
+      if (!pointCollidesWithObstacles(c.x, c.y, 34, obs)) {
+        spawnX = c.x;
+        spawnY = c.y;
+        break;
+      }
+    }
+
+    const diff = computeWaveDifficulty(this.round, 0);
+    const bossProfile = computeBossProfile(this.round, this.upgrades, this.hunterId);
+    const boss = this.spawnZombieAt(spawnX, spawnY, 'boss', diff.hpScale, diff.speedScale, 'male');
+    boss.isBoss = true;
+    boss.bossName = bossProfile.name;
+    boss.bossTier = bossProfile.tier;
+    boss.bossBaseCooldown = bossProfile.specialCooldown;
+    boss.maxHp = bossProfile.maxHp;
+    boss.hp = bossProfile.maxHp;
+    boss.armor = bossProfile.armor;
+    boss.damage = bossProfile.damage;
+    boss.speed = bossProfile.speed;
+    boss.coinDrop = bossProfile.coinDrop;
+    boss.scoreValue = bossProfile.scoreValue;
+    boss.bossAttackKind = 'charge';
+    boss.bossSpecialCooldown = bossProfile.specialCooldown;
+
+    this.burstParticles(
+      spawnX,
+      spawnY,
+      26,
+      ['#ff3d8b', '#ff8c42', '#ffd166', '#4a1232'],
+      70,
+      260,
+      3.5,
+      7,
+      0.3,
+      0.7
+    );
+    this.trauma = Math.min(0.75, this.trauma + 0.35);
+    this.addFloatingText(
+      spawnX,
+      spawnY - 48,
+      `ANA BOSS: ${bossProfile.name.toUpperCase()} (${bossProfile.titleTag})!`,
+      '#ff5296',
+      1.32
+    );
+  }
+
+  public continueNextRound(): void {
+    if (this.phase !== 'shop') return;
+    this.sound.unlock();
+    this.clearInputs();
+
+    this.round += 1;
+    this.persistHighestLevel(this.round);
+    this.timeRemaining = this.roundDuration;
+    this.elapsedInRound = 0;
+    this.roundKills = 0;
+    this.combo = 0;
+    this.comboTimer = 0;
+    this.bossDefeated = false;
+    this.bossVictoryTimer = 0;
+    this.projectiles = [];
+    this.acidPools = [];
+    this.zombies = [];
+    this.corpses = [];
+    this.shellCasings = [];
+    this.ambientGrowlTimer = 1.2;
+    this.playerBarricades = [];
+    this.nearbySafeHouse = null;
+    this.isRestingOnRoof = false;
+    this.restingBuilding = null;
+    this.activeHouseInterior = null;
+    this.houseSessions.clear();
+    this.activeVehicle = null;
+    this.nearbyVehicle = null;
+    this.populatedChunks.clear();
+    this.populatedChunks.add(getChunkKey(worldToChunkCoord(this.player.x), worldToChunkCoord(this.player.y)));
+    this.tookDamageThisRound = false;
+    this.refreshDailyMissionIfRolledOver();
+    this.spawnTimer = 0.7;
+
+    const stats = this.getEffectivePlayerStats(false, false);
+    this.player.maxHp = stats.maxHp;
+    this.player.maxShield = stats.maxShield;
+    // Restore shield completely and give a small breather heal between rounds
+    this.player.shield = stats.maxShield;
+    this.player.hp = Math.min(stats.maxHp, this.player.hp + Math.round(stats.maxHp * 0.25));
+    this.player.displayHp = this.player.hp;
+    this.player.invulnTimer = 1.0;
+
+    this.ensureSurroundingChunks(this.player.x, this.player.y, 2, true, true);
+    this.spawnOpeningZombies();
+    if (isBossRound(this.round)) {
+      this.spawnRoundBoss();
+    }
+
+    this.setPhase('playing', null);
+    this.pushHudSnapshot();
+  }
+
+  public purchaseUpgrade(key: UpgradeKey): boolean {
+    if (this.phase !== 'shop') return false;
+    const res = applyUpgradePurchase(this.coins, this.upgrades, key);
+    if (!res.ok) return false;
+
+    this.coins = res.coins;
+    this.upgrades = res.upgrades;
+    const stats = this.getEffectivePlayerStats(false, false);
+
+    const prevMaxHp = this.player.maxHp;
+    const prevMaxShield = this.player.maxShield;
+    this.player.maxHp = stats.maxHp;
+    this.player.maxShield = stats.maxShield;
+
+    if (key === 'health') {
+      // Buying Health increases max HP AND restores health generously
+      const gain = stats.maxHp - prevMaxHp;
+      this.player.hp = Math.min(stats.maxHp, this.player.hp + gain + Math.round(stats.maxHp * 0.45));
+      this.player.displayHp = this.player.hp;
+    } else if (key === 'shield') {
+      const gain = stats.maxShield - prevMaxShield;
+      this.player.shield = Math.min(stats.maxShield, this.player.shield + gain + 25);
+    }
+
+    this.sound.playUpgradeBuy();
+    this.pushHudSnapshot();
+    return true;
+  }
+
+  public togglePause(): void {
+    if (this.phase === 'playing') {
+      this.clearInputs();
+      this.setPhase('paused', null);
+    } else if (this.phase === 'paused') {
+      this.clearInputs();
+      this.setPhase('playing', null);
+    }
+    this.pushHudSnapshot();
+  }
+
+  public returnToTitle(): void {
+    this.clearInputs();
+    this.pendingGameOver = false;
+    this.lives = MAX_LIVES;
+    this.bossDefeated = false;
+    this.bossVictoryTimer = 0;
+    this.player = this.createFreshPlayer();
+    this.camX = this.player.x;
+    this.camY = this.player.y;
+    this.chunks.clear();
+    this.cityRenderer.clearCache();
+    this.populatedChunks.clear();
+    this.chests.clear();
+    this.materialPickups.clear();
+    this.explosiveBarrels.clear();
+    this.playerBarricades = [];
+    this.materials = 2;
+    this.nearbySafeHouse = null;
+    this.isRestingOnRoof = false;
+    this.restingBuilding = null;
+    this.houseSessions.clear();
+    this.houseVisitCount = 0;
+    this.activeHouseInterior = null;
+    this.vehicles = [];
+    this.spawnedVehicleChunks.clear();
+    this.activeVehicle = null;
+    this.nearbyVehicle = null;
+    this.corpses = [];
+    this.acidPools = [];
+    this.ensureSurroundingChunks(this.player.x, this.player.y, 2);
+    this.seedTitleAmbientZombies();
+    this.setPhase('title', null);
+    this.pushHudSnapshot();
+  }
+
+  public placeBarricade(): boolean {
+    if (this.phase !== 'playing' || this.isRestingOnRoof || this.activeVehicle || this.materials <= 0) {
+      return false;
+    }
+    this.sound.unlock();
+    const p = this.player;
+    const horizontal = Math.abs(Math.sin(p.aimAngle)) > Math.abs(Math.cos(p.aimAngle));
+    const w = horizontal ? 72 : 26;
+    const h = horizontal ? 26 : 72;
+
+    const distances = [58, 38];
+    let placedX: number | null = null;
+    let placedY: number | null = null;
+
+    for (const d of distances) {
+      const cx = p.x + Math.cos(p.aimAngle) * d;
+      const cy = p.y + Math.sin(p.aimAngle) * d;
+      const obs = this.getNearbyObstacles(cx, cy);
+      if (!pointCollidesWithObstacles(cx, cy, 18, obs)) {
+        placedX = cx - w * 0.5;
+        placedY = cy - h * 0.5;
+        break;
+      }
+    }
+
+    if (placedX === null || placedY === null) {
+      this.addFloatingText(p.x, p.y - 34, 'YER UYGUN DEĞİL', '#f2a154', 0.92);
+      return false;
+    }
+
+    this.materials -= 1;
+    if (this.playerBarricades.length >= 14) {
+      this.playerBarricades.shift();
+    }
+    this.playerBarricades.push({
+      id: this.nextEntityId++,
+      x: placedX,
+      y: placedY,
+      w,
+      h,
+      hp: 135,
+      maxHp: 135,
+      horizontal,
+      hitFlash: 0,
+    });
+
+    this.burstParticles(
+      placedX + w * 0.5,
+      placedY + h * 0.5,
+      10,
+      ['#c9a06a', '#8c643f', '#e8b43c', '#5c666e'],
+      45,
+      135,
+      2.5,
+      4.5,
+      0.18,
+      0.38
+    );
+    this.addFloatingText(placedX + w * 0.5, placedY - 12, 'BARİKAT KURULDU!', '#7be8f5', 0.98);
+    this.sound.playUpgradeBuy();
+    this.pushHudSnapshot();
+    return true;
+  }
+
+  public toggleRoofRest(): boolean {
+    if (this.phase !== 'playing') return false;
+    this.sound.unlock();
+
+    if (this.isRestingOnRoof) {
+      // Descend from roof & clear all surrounding zombies + acid pools for safe exit!
+      const building = this.restingBuilding;
+      this.player.x = this.roofExitX;
+      this.player.y = this.roofExitY;
+      this.player.invulnTimer = 1.6;
+      this.isRestingOnRoof = false;
+      this.restingBuilding = null;
+      this.clearInputs();
+
+      const clearRadius = 460;
+      const bCx = building ? building.x + building.w * 0.5 : this.player.x;
+      const bCy = building ? building.y + building.h * 0.5 : this.player.y;
+
+      let clearedCount = 0;
+      for (let i = 0; i < this.zombies.length; i++) {
+        const z = this.zombies[i];
+        if (z.aiState === 'ko') continue;
+        const distPlayer = Math.hypot(z.x - this.player.x, z.y - this.player.y);
+        const distBuilding = Math.hypot(z.x - bCx, z.y - bCy);
+        if (distPlayer <= clearRadius || distBuilding <= clearRadius) {
+          const pushAngle = Math.atan2(z.y - this.player.y, z.x - this.player.x);
+          if (z.isBoss) {
+            // Keep Boss fight fair: shove Boss back safely instead of insta-killing it on roof exit
+            z.knockVx = Math.cos(pushAngle) * 440;
+            z.knockVy = Math.sin(pushAngle) * 440;
+            z.aiState = 'recover';
+            z.aiTimer = 0.9;
+            z.hasAttackToken = false;
+            continue;
+          }
+          z.aiState = 'ko';
+          z.koTimer = 0.28;
+          z.hasAttackToken = false;
+          z.knockVx = Math.cos(pushAngle) * 260;
+          z.knockVy = Math.sin(pushAngle) * 260;
+          clearedCount++;
+          this.burstParticles(
+            z.x,
+            z.y - 6,
+            10,
+            ['#6bf2c8', '#a8ffe6', '#f2bc46'],
+            60,
+            190,
+            2.5,
+            5,
+            0.2,
+            0.42
+          );
+        }
+      }
+
+      for (let i = this.acidPools.length - 1; i >= 0; i--) {
+        const pool = this.acidPools[i];
+        if (Math.hypot(pool.x - this.player.x, pool.y - this.player.y) <= clearRadius) {
+          this.acidPools.splice(i, 1);
+        }
+      }
+
+      this.burstParticles(
+        this.player.x,
+        this.player.y,
+        18,
+        ['#6bf2c8', '#a8ffe6', '#ffffff'],
+        90,
+        240,
+        3,
+        5.5,
+        0.24,
+        0.5
+      );
+      this.trauma = Math.min(0.45, this.trauma + 0.16);
+      this.addFloatingText(
+        this.player.x,
+        this.player.y - 34,
+        clearedCount > 0 ? `ÇEVRE TEMİZLENDİ! (${clearedCount})` : 'GÜVENLİ İNİŞ!',
+        '#6bf2c8',
+        1.12
+      );
+      this.sound.playChestOpen();
+      this.pushHudSnapshot();
+      return true;
+    }
+
+    if (this.nearbySafeHouse) {
+      this.roofExitX = this.player.x;
+      this.roofExitY = this.player.y;
+      this.restingBuilding = this.nearbySafeHouse;
+      this.isRestingOnRoof = true;
+      this.clearInputs();
+      for (let i = 0; i < this.zombies.length; i++) {
+        const z = this.zombies[i];
+        if (z.aiState !== 'ko') {
+          z.aiState = 'chase';
+          z.aiTimer = 0;
+          z.hasAttackToken = false;
+        }
+      }
+      this.addFloatingText(
+        this.restingBuilding.x + this.restingBuilding.w * 0.5,
+        this.restingBuilding.y - 20,
+        'ÇATIDA MOLA!',
+        '#8affdc',
+        1.15
+      );
+      this.sound.playUpgradeBuy();
+      this.pushHudSnapshot();
+      return true;
+    }
+
+    return false;
+  }
+
+  public enterSafeHouseInterior(): boolean {
+    if (this.phase !== 'playing' || !this.isRestingOnRoof || !this.restingBuilding) {
+      return false;
+    }
+    this.sound.unlock();
+    const b = this.restingBuilding;
+    const buildingKey = `${Math.round(b.x)}_${Math.round(b.y)}`;
+    let session = this.houseSessions.get(buildingKey);
+    if (!session) {
+      session = createHouseInteriorSession(buildingKey, this.hunterId, this.houseVisitCount);
+      this.houseVisitCount += 1;
+      this.houseSessions.set(buildingKey, session);
+    }
+    this.activeHouseInterior = session;
+    this.clearInputs();
+    this.sound.playHouseDoor();
+    this.pushHudSnapshot();
+    return true;
+  }
+
+  public searchHouseSpot(spotId: string): boolean {
+    const session = this.activeHouseInterior;
+    if (this.phase !== 'playing' || !session) return false;
+    const spot = session.spots.find((s) => s.id === spotId);
+    if (!spot || spot.searched) return false;
+
+    this.sound.unlock();
+    const outcome = resolveHouseSpotLoot(spot, this.upgrades, this.round);
+    spot.searched = true;
+    spot.rewardSummary = outcome.summaryText;
+    session.lastEventText = `${spot.label}: ${outcome.summaryText}`;
+    session.lastEventKind = 'loot';
+
+    this.applyHouseLootOutcome(outcome, `${spot.label} — Sürpriz Hediye!`);
+    this.sound.playChestOpen();
+    this.pushHudSnapshot();
+    return true;
+  }
+
+  public kissHouseSurvivor(): boolean {
+    const session = this.activeHouseInterior;
+    if (this.phase !== 'playing' || !session || !session.survivor || session.survivor.kissed) {
+      return false;
+    }
+
+    this.sound.unlock();
+    const survivor = session.survivor;
+    const outcome = resolveSurvivorKissGift(survivor, this.upgrades, this.round);
+    survivor.kissed = true;
+    survivor.rewardSummary = outcome.summaryText;
+    session.lastEventText = `${survivor.name} sana güçlü sürpriz hediye verdi: ${outcome.summaryText}`;
+    session.lastEventKind = 'kiss';
+
+    this.applyHouseLootOutcome(outcome, `${survivor.name} · Güçlü Sürpriz Hediye!`);
+    this.sound.playKissReward();
+    triggerHaptic([22, 30, 28], this.vibrationEnabled);
+    this.pushHudSnapshot();
+    return true;
+  }
+
+  public exitSafeHouseBuilding(): boolean {
+    if (this.phase !== 'playing' || !this.activeHouseInterior) return false;
+    this.sound.unlock();
+    this.activeHouseInterior = null;
+    this.sound.playHouseDoor();
+    if (this.isRestingOnRoof) {
+      return this.toggleRoofRest();
+    }
+    this.pushHudSnapshot();
+    return true;
+  }
+
+  private applyHouseLootOutcome(outcome: HouseLootOutcome, toastTitle: string): void {
+    this.upgrades = outcome.upgrades;
+    this.coins += outcome.bonusCoins;
+    this.materials += outcome.materialsGain;
+
+    const stats = computePlayerStats(this.upgrades, false, false, this.hunterId);
+    this.player.maxHp = stats.maxHp;
+    this.player.maxShield = stats.maxShield;
+    if (outcome.hpHeal > 0) {
+      this.player.hp = Math.min(stats.maxHp, this.player.hp + outcome.hpHeal);
+      this.player.displayHp = this.player.hp;
+    }
+    if (outcome.shieldRestore > 0) {
+      this.player.shield = Math.min(stats.maxShield, this.player.shield + outcome.shieldRestore);
+    }
+    if (outcome.weaponBoostDuration > 0) {
+      this.player.weaponBoostTimer = Math.max(
+        this.player.weaponBoostTimer,
+        outcome.weaponBoostDuration
+      );
+    }
+    if (outcome.speedBoostDuration > 0) {
+      this.player.speedBoostTimer = Math.max(
+        this.player.speedBoostTimer,
+        outcome.speedBoostDuration
+      );
+    }
+    if (outcome.protectionDuration > 0) {
+      this.player.protectionTimer = Math.max(
+        this.player.protectionTimer,
+        outcome.protectionDuration
+      );
+    }
+
+    this.activeToast = {
+      id: this.nextToastId++,
+      type: outcome.toastType,
+      title: toastTitle,
+      detail: outcome.summaryText,
+    };
+    this.toastTimer = 4.2;
+  }
+
+  public toggleVehicle(): boolean {
+    if (this.phase !== 'playing' || this.pendingGameOver || this.isRestingOnRoof) return false;
+    if (this.activeVehicle) {
+      this.exitVehicle(false);
+      return true;
+    }
+    if (this.nearbyVehicle && !this.nearbyVehicle.depleted && this.nearbyVehicle.fuel > 0) {
+      this.enterVehicle(this.nearbyVehicle);
+      return true;
+    }
+    return false;
+  }
+
+  private enterVehicle(v: DrivableVehicle): void {
+    this.activeVehicle = v;
+    this.nearbyVehicle = null;
+    this.player.x = v.x;
+    this.player.y = v.y;
+    this.player.vx = 0;
+    this.player.vy = 0;
+    this.player.aimAngle = v.angle;
+    this.player.facing = angleToDirection8(v.angle);
+    this.sound.playVehicleEnter();
+    this.burstParticles(
+      v.x - Math.cos(v.angle) * 38,
+      v.y - Math.sin(v.angle) * 38,
+      10,
+      ['#8a8d91', '#5a5d61', '#f2c14e'],
+      35,
+      110,
+      3,
+      6,
+      0.22,
+      0.48
+    );
+    this.addFloatingText(v.x, v.y - 34, 'ARACA BİNİLDİ! ZOMBİLERİ EZ!', '#ffe07a', 1.12);
+    this.pushHudSnapshot();
+  }
+
+  private exitVehicle(fromFuelEmpty: boolean): void {
+    const v = this.activeVehicle;
+    if (!v) return;
+
+    v.vx = 0;
+    v.vy = 0;
+    v.speed = 0;
+    if (fromFuelEmpty) {
+      v.fuel = 0;
+      v.depleted = true;
+    }
+
+    // Choose a clean unobstructed spot next to the car door
+    const perpX = -Math.sin(v.angle);
+    const perpY = Math.cos(v.angle);
+    const fwdX = Math.cos(v.angle);
+    const fwdY = Math.sin(v.angle);
+    const candidates = [
+      { x: v.x + perpX * 44, y: v.y + perpY * 44 },
+      { x: v.x - perpX * 44, y: v.y - perpY * 44 },
+      { x: v.x - fwdX * 52, y: v.y - fwdY * 52 },
+      { x: v.x + fwdX * 52, y: v.y + fwdY * 52 },
+      { x: v.x, y: v.y },
+    ];
+    let exitX = v.x;
+    let exitY = v.y;
+    for (const c of candidates) {
+      const obs = this.getNearbyObstacles(c.x, c.y);
+      if (!pointCollidesWithObstacles(c.x, c.y, this.player.radius + 4, obs)) {
+        exitX = c.x;
+        exitY = c.y;
+        break;
+      }
+    }
+
+    this.activeVehicle = null;
+    this.player.x = exitX;
+    this.player.y = exitY;
+    this.player.vx = 0;
+    this.player.vy = 0;
+    this.player.invulnTimer = Math.max(this.player.invulnTimer, 0.85);
+
+    if (fromFuelEmpty) {
+      this.sound.playFuelEmpty();
+      this.burstParticles(
+        v.x + fwdX * 26,
+        v.y + fwdY * 26,
+        16,
+        ['#696c70', '#3d3f42', '#ff8547', '#b5b8bd'],
+        30,
+        125,
+        3.5,
+        7.5,
+        0.35,
+        0.8
+      );
+      this.addFloatingText(v.x, v.y - 38, 'BENZİN BİTTİ!', '#ff6b4a', 1.22);
+      this.activeToast = {
+        id: this.nextToastId++,
+        type: 'speed',
+        title: 'Aracın Benzini Bitti!',
+        detail: 'Araçtan inildi · Başka bir araca bin veya yaya devam et.',
+      };
+      this.toastTimer = 3.2;
+    } else {
+      this.addFloatingText(this.player.x, this.player.y - 30, 'ARAÇTAN İNİLDİ', '#e6dcc8', 1.0);
+    }
+
+    this.pushHudSnapshot();
+  }
+
+  public toggleMute(): boolean {
+    const muted = this.sound.toggleMute();
+    this.pushHudSnapshot();
+    return muted;
+  }
+
+  public toggleAutoFire(): boolean {
+    this.autoFire = !this.autoFire;
+    this.pushHudSnapshot();
+    return this.autoFire;
+  }
+
+  public setTouchMove(dx: number, dy: number): void {
+    this.isTouchDevice = true;
+    const len = Math.hypot(dx, dy);
+    if (len > 1) {
+      this.touchMoveX = dx / len;
+      this.touchMoveY = dy / len;
+    } else {
+      this.touchMoveX = dx;
+      this.touchMoveY = dy;
+    }
+  }
+
+  public setTouchFire(firing: boolean, aimDx?: number, aimDy?: number): void {
+    this.isTouchDevice = true;
+    this.sound.unlock();
+    this.touchFiring = firing;
+    if (aimDx !== undefined && aimDy !== undefined) {
+      const len = Math.hypot(aimDx, aimDy);
+      if (len > 0.18) {
+        this.touchAimX = aimDx / len;
+        this.touchAimY = aimDy / len;
+      } else {
+        this.touchAimX = 0;
+        this.touchAimY = 0;
+      }
+    } else if (!firing) {
+      this.touchAimX = 0;
+      this.touchAimY = 0;
+    }
+  }
+
+  private setPhase(next: GamePhase, summary: RunSummary | null): void {
+    this.phase = next;
+    const activePlay = next === 'playing';
+    this.sound.setAmbienceActive(activePlay);
+    if (!activePlay) {
+      this.sound.updateVehicleEngine(false, 0, 1);
+    }
+    if (typeof document !== 'undefined') {
+      document.body.dataset.state = next;
+    }
+    this.render();
+    this.callbacks.onPhaseChange(next, summary);
+  }
+
+  private clearInputs(): void {
+    this.keysPressed.clear();
+    this.mouseDown = false;
+    this.touchMoveX = 0;
+    this.touchMoveY = 0;
+    this.touchFiring = false;
+    this.touchAimX = 0;
+    this.touchAimY = 0;
+  }
+
+  // ---- Event Listeners ----
+  private onKeyDown = (e: KeyboardEvent) => {
+    const code = e.code;
+
+    if (this.phase === 'title') {
+      if (code === 'Enter' || code === 'Space') {
+        e.preventDefault();
+        this.startNewRun();
+      }
+      return;
+    }
+
+    if (code === 'Escape' || code === 'KeyP') {
+      if (this.phase === 'playing' || this.phase === 'paused') {
+        e.preventDefault();
+        this.togglePause();
+      }
+      return;
+    }
+
+    if (code === 'KeyM') {
+      this.toggleMute();
+      return;
+    }
+
+    if (this.phase === 'time_freeze') {
+      if (code === 'Escape') {
+        e.preventDefault();
+        this.resumeFromTimeFreeze();
+        return;
+      }
+      if (!this.zombieInspection && (code === 'KeyE' || code === 'Enter' || code === 'Space')) {
+        e.preventDefault();
+        this.selectFrozenZombieForInspect();
+        return;
+      }
+      return;
+    }
+
+    if (this.phase === 'playing') {
+      if (this.activeHouseInterior) {
+        return;
+      }
+      if (code === 'KeyT') {
+        e.preventDefault();
+        this.activateTimeFreeze();
+        return;
+      }
+      if (code.startsWith('Digit')) {
+        const digitNum = Number(code.slice(5));
+        const weaponIdx = digitNum === 0 ? 9 : digitNum - 1;
+        const spec = WEAPONS_CATALOG[weaponIdx];
+        if (spec && isWeaponUnlocked(this.weaponLevels, spec.id)) {
+          e.preventDefault();
+          this.equipWeapon(spec.id);
+          return;
+        }
+      }
+      if (code === 'KeyE') {
+        e.preventDefault();
+        if (this.isRestingOnRoof) {
+          this.enterSafeHouseInterior();
+          return;
+        }
+        if (!this.activeVehicle && this.nearbySafeHouse) {
+          this.toggleRoofRest();
+          this.enterSafeHouseInterior();
+          return;
+        }
+        this.placeBarricade();
+        return;
+      }
+      if (code === 'KeyB') {
+        e.preventDefault();
+        this.placeBarricade();
+        return;
+      }
+      if (code === 'KeyF') {
+        e.preventDefault();
+        if (this.activeVehicle || (!this.isRestingOnRoof && this.nearbyVehicle)) {
+          this.toggleVehicle();
+        } else {
+          this.toggleRoofRest();
+        }
+        return;
+      }
+      if (
+        code === 'ArrowUp' ||
+        code === 'ArrowDown' ||
+        code === 'ArrowLeft' ||
+        code === 'ArrowRight' ||
+        code === 'Space'
+      ) {
+        e.preventDefault();
+      }
+      this.sound.unlock();
+      this.keysPressed.add(code);
+    }
+  };
+
+  private onKeyUp = (e: KeyboardEvent) => {
+    this.keysPressed.delete(e.code);
+  };
+
+  private onMouseMove = (e: MouseEvent) => {
+    this.mouseClientX = e.clientX;
+    this.mouseClientY = e.clientY;
+    this.hasMouseMoved = true;
+    this.isTouchDevice = false;
+  };
+
+  private onMouseDown = (e: MouseEvent) => {
+    if (e.button !== 0) return;
+    if (e.target !== this.canvas) return;
+
+    if (this.phase === 'time_freeze' && !this.zombieInspection) {
+      const worldPt = this.screenToWorld(e.clientX, e.clientY);
+      let picked: ZombieEntity | null = null;
+      let bestDist = 78;
+      for (let i = 0; i < this.zombies.length; i++) {
+        const z = this.zombies[i];
+        if (z.aiState === 'ko') continue;
+        const d = Math.hypot(z.x - worldPt.x, z.y - 14 - worldPt.y);
+        if (d < bestDist + z.radius) {
+          bestDist = d;
+          picked = z;
+        }
+      }
+      if (picked) {
+        this.selectFrozenZombieForInspect(picked.id);
+      }
+      return;
+    }
+
+    if (this.phase !== 'playing') return;
+    this.sound.unlock();
+    this.mouseClientX = e.clientX;
+    this.mouseClientY = e.clientY;
+    this.hasMouseMoved = true;
+    this.mouseDown = true;
+  };
+
+  private onMouseUp = (e: MouseEvent) => {
+    if (e.button === 0) {
+      this.mouseDown = false;
+    }
+  };
+
+  private onWindowBlur = () => {
+    this.clearInputs();
+  };
+
+  private onVisibilityChange = () => {
+    if (document.hidden) {
+      this.clearInputs();
+    }
+  };
+
+  private bindEvents(): void {
+    window.addEventListener('keydown', this.onKeyDown);
+    window.addEventListener('keyup', this.onKeyUp);
+    window.addEventListener('mousemove', this.onMouseMove);
+    window.addEventListener('mousedown', this.onMouseDown);
+    window.addEventListener('mouseup', this.onMouseUp);
+    window.addEventListener('blur', this.onWindowBlur);
+    document.addEventListener('visibilitychange', this.onVisibilityChange);
+
+    if (typeof ResizeObserver !== 'undefined' && this.canvas.parentElement) {
+      this.resizeObserver = new ResizeObserver(() => this.handleResize());
+      this.resizeObserver.observe(this.canvas.parentElement);
+    }
+    window.addEventListener('resize', this.handleResize);
+  }
+
+  private unbindEvents(): void {
+    window.removeEventListener('keydown', this.onKeyDown);
+    window.removeEventListener('keyup', this.onKeyUp);
+    window.removeEventListener('mousemove', this.onMouseMove);
+    window.removeEventListener('mousedown', this.onMouseDown);
+    window.removeEventListener('mouseup', this.onMouseUp);
+    window.removeEventListener('blur', this.onWindowBlur);
+    document.removeEventListener('visibilitychange', this.onVisibilityChange);
+    window.removeEventListener('resize', this.handleResize);
+    if (this.resizeObserver) {
+      this.resizeObserver.disconnect();
+      this.resizeObserver = null;
+    }
+  }
+
+  private handleResize = (): void => {
+    const parent = this.canvas.parentElement;
+    const width = parent ? parent.clientWidth : window.innerWidth;
+    const height = parent ? parent.clientHeight : window.innerHeight;
+    this.viewWidth = Math.max(320, width);
+    this.viewHeight = Math.max(320, height);
+    this.dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+    this.canvas.width = Math.round(this.viewWidth * this.dpr);
+    this.canvas.height = Math.round(this.viewHeight * this.dpr);
+    this.canvas.style.width = `${this.viewWidth}px`;
+    this.canvas.style.height = `${this.viewHeight}px`;
+    this.render();
+  };
+
+  private screenToWorld(clientX: number, clientY: number): { x: number; y: number } {
+    const rect = this.canvas.getBoundingClientRect();
+    const sx = clientX - rect.left;
+    const sy = clientY - rect.top;
+    return {
+      x: this.camX + (sx - rect.width * 0.5),
+      y: this.camY + (sy - rect.height * 0.5) / WORLD_PERSPECTIVE_Y,
+    };
+  }
+
+  // ---- Infinite City Chunk Management ----
+  private ensureSurroundingChunks(
+    wx: number,
+    wy: number,
+    radius: number,
+    markVisited = false,
+    populateZombies = false
+  ): void {
+    const pcx = worldToChunkCoord(wx);
+    const pcy = worldToChunkCoord(wy);
+    const diff = populateZombies ? computeWaveDifficulty(this.round, this.elapsedInRound) : null;
+    let activeZombies = populateZombies
+      ? this.zombies.reduce((sum, z) => sum + (z.aiState === 'ko' ? 0 : 1), 0)
+      : 0;
+
+    for (let dy = -radius; dy <= radius; dy++) {
+      for (let dx = -radius; dx <= radius; dx++) {
+        const cx = pcx + dx;
+        const cy = pcy + dy;
+        const key = getChunkKey(cx, cy);
+        let chunk = this.chunks.get(key);
+        if (!chunk) {
+          chunk = generateCityChunk(cx, cy, this.worldSeed);
+          this.chunks.set(key, chunk);
+
+          const chestSpec = getChunkSurpriseChestSpec(cx, cy, chunk, this.worldSeed);
+          if (chestSpec && !this.chests.has(key)) {
+            this.chests.set(key, {
+              id: `chest_${key}`,
+              x: chestSpec.x,
+              y: chestSpec.y,
+              chunkKey: key,
+              rewardType: chestSpec.rewardType,
+              opened: false,
+              openAnim: 0,
+              hp: 1,
+              pulsePhase: (cx * 1.7 + cy * 2.3) % 6.28,
+            });
+          }
+
+          if (!this.materialPickups.has(key)) {
+            const matSpecs = getChunkMaterialSpecs(cx, cy, chunk, this.worldSeed);
+            this.materialPickups.set(
+              key,
+              matSpecs.map((spec, idx) => ({
+                id: this.nextEntityId++,
+                x: spec.x,
+                y: spec.y,
+                chunkKey: key,
+                amount: spec.amount,
+                collected: false,
+                pulsePhase: (cx * 1.3 + cy * 2.1 + idx) % 6.28,
+              }))
+            );
+          }
+
+          if (!this.explosiveBarrels.has(key)) {
+            const barrelSpecs = getChunkExplosiveBarrelSpecs(cx, cy, chunk, this.worldSeed);
+            this.explosiveBarrels.set(
+              key,
+              barrelSpecs.map((spec) => ({
+                id: this.nextEntityId++,
+                x: spec.x,
+                y: spec.y,
+                chunkKey: key,
+                exploded: false,
+                radius: 15,
+              }))
+            );
+          }
+
+          if (!this.spawnedVehicleChunks.has(key)) {
+            this.spawnedVehicleChunks.add(key);
+            const carSpecs = getChunkVehicleSpecs(cx, cy, chunk, this.worldSeed);
+            for (const spec of carSpecs) {
+              const model = getVehicleModelSpec(spec.variant);
+              this.vehicles.push({
+                id: this.nextEntityId++,
+                chunkKey: key,
+                x: spec.x,
+                y: spec.y,
+                length: model.length,
+                width: model.width,
+                angle: spec.angle,
+                vx: 0,
+                vy: 0,
+                speed: 0,
+                variant: spec.variant,
+                fuel: model.maxFuel,
+                maxFuel: model.maxFuel,
+                depleted: false,
+                hitFlash: 0,
+                ramCooldowns: {},
+                turretCooldown: 0,
+              });
+            }
+          }
+
+          if (!this.chronoWatches.has(key)) {
+            const watchSpec = getChunkChronoWatchSpec(cx, cy, chunk, this.worldSeed);
+            if (watchSpec) {
+              this.chronoWatches.set(key, {
+                id: `watch_${key}`,
+                x: watchSpec.x,
+                y: watchSpec.y,
+                chunkKey: key,
+                collected: false,
+                pulsePhase: (cx * 2.1 + cy * 1.9) % 6.28,
+              });
+            }
+          }
+        }
+
+        // Randomly populate newly approached city districts with varied roaming zombies
+        if (
+          populateZombies &&
+          diff &&
+          !(dx === 0 && dy === 0) &&
+          !this.populatedChunks.has(key)
+        ) {
+          this.populatedChunks.add(key);
+          if (activeZombies < diff.maxActiveZombies + 4) {
+            const packSize = 1 + (Math.random() < 0.65 ? 1 : 0);
+            const spots = findOpenSpotsInChunk(chunk, packSize, Math.random, 24);
+            const districtWeights = getDistrictArchetypeWeights(diff.weights, chunk.district);
+            for (const spot of spots) {
+              if (Math.hypot(spot.x - this.player.x, spot.y - this.player.y) < 300) continue;
+              const arch = pickZombieArchetype(districtWeights, Math.random());
+              this.spawnZombieAt(spot.x, spot.y, arch, diff.hpScale, diff.speedScale);
+              activeZombies++;
+            }
+          }
+        }
+      }
+    }
+
+    if (markVisited) {
+      const ck = getChunkKey(pcx, pcy);
+      if (!this.discoveredChunks.has(ck)) {
+        this.discoveredChunks.add(ck);
+        this.recordDailyMissionEvent({
+          type: 'district_discovered',
+          totalChunks: this.discoveredChunks.size,
+        });
+      }
+    }
+  }
+
+  private getNearbyObstacles(wx: number, wy: number): RectObstacle[] {
+    const cx = worldToChunkCoord(wx);
+    const cy = worldToChunkCoord(wy);
+    const out: RectObstacle[] = [];
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const chunk = this.chunks.get(getChunkKey(cx + dx, cy + dy));
+        if (chunk) {
+          for (let i = 0; i < chunk.obstacles.length; i++) {
+            out.push(chunk.obstacles[i]);
+          }
+        }
+      }
+    }
+    return out;
+  }
+
+  private getVehicleObstacleRects(ignoreVehicleId?: number): RectObstacle[] {
+    const out: RectObstacle[] = [];
+    for (let i = 0; i < this.vehicles.length; i++) {
+      const v = this.vehicles[i];
+      if (v.id === ignoreVehicleId) continue;
+      const cos = Math.abs(Math.cos(v.angle));
+      const sin = Math.abs(Math.sin(v.angle));
+      const bw = Math.max(36, v.length * cos + v.width * sin - 8);
+      const bh = Math.max(36, v.length * sin + v.width * cos - 8);
+      out.push({
+        x: v.x - bw * 0.5,
+        y: v.y - bh * 0.5,
+        w: bw,
+        h: bh,
+        kind: 'car',
+        variant: v.variant,
+        roofTone: 0,
+        floors: 1,
+      });
+    }
+    return out;
+  }
+
+  private getZombieObstacles(wx: number, wy: number): RectObstacle[] {
+    const out = this.getNearbyObstacles(wx, wy);
+    for (let i = 0; i < this.playerBarricades.length; i++) {
+      const b = this.playerBarricades[i];
+      out.push({
+        x: b.x,
+        y: b.y,
+        w: b.w,
+        h: b.h,
+        kind: 'barricade',
+        variant: 0,
+        roofTone: 0,
+        floors: 1,
+      });
+    }
+    // Unoccupied parked vehicles block zombies; active driven vehicle rams through zombies
+    const activeId = this.activeVehicle?.id;
+    const carRects = this.getVehicleObstacleRects(activeId);
+    for (let i = 0; i < carRects.length; i++) {
+      const c = carRects[i];
+      if (Math.abs(c.x - wx) < 320 && Math.abs(c.y - wy) < 320) {
+        out.push(c);
+      }
+    }
+    return out;
+  }
+
+  // ---- Pooled Particles ----
+  private spawnParticle(
+    x: number,
+    y: number,
+    vx: number,
+    vy: number,
+    size: number,
+    color: string,
+    maxLife: number,
+    drag = 0.92,
+    gravity = 0
+  ): void {
+    const p = this.particles[this.particleCursor];
+    this.particleCursor = (this.particleCursor + 1) % PARTICLE_POOL_SIZE;
+    p.active = true;
+    p.x = x;
+    p.y = y;
+    p.vx = vx;
+    p.vy = vy;
+    p.size = size;
+    p.color = color;
+    p.alpha = 1;
+    p.life = maxLife;
+    p.maxLife = maxLife;
+    p.drag = drag;
+    p.gravity = gravity;
+  }
+
+  private burstParticles(
+    x: number,
+    y: number,
+    count: number,
+    colors: string[],
+    speedMin: number,
+    speedMax: number,
+    sizeMin: number,
+    sizeMax: number,
+    lifeMin: number,
+    lifeMax: number
+  ): void {
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const sp = speedMin + Math.random() * (speedMax - speedMin);
+      const sz = sizeMin + Math.random() * (sizeMax - sizeMin);
+      const lf = lifeMin + Math.random() * (lifeMax - lifeMin);
+      const c = colors[i % colors.length];
+      this.spawnParticle(x, y, Math.cos(a) * sp, Math.sin(a) * sp, sz, c, lf, 0.9);
+    }
+  }
+
+  private addFloatingText(x: number, y: number, text: string, color: string, scale = 1): void {
+    if (this.floatingTexts.length > 32) this.floatingTexts.shift();
+    this.floatingTexts.push({
+      x,
+      y,
+      vy: -38,
+      text,
+      color,
+      life: 0.78,
+      maxLife: 0.78,
+      scale,
+    });
+  }
+
+  // ---- Main Simulation Tick ----
+  private update(dt: number): void {
+    // When Chrono Watch freezes time, EVERYTHING freezes in stasis (zombies, rain, ash, bullets, timer)
+    if (this.phase === 'time_freeze') {
+      return;
+    }
+
+    this.worldTime += dt;
+
+    // Ambient ash & light night drizzle drift even on title screen
+    for (let i = 0; i < this.ashMotes.length; i++) {
+      const m = this.ashMotes[i];
+      m.x += m.vx * dt;
+      m.y += m.vy * dt;
+      if (m.x < -10) m.x = this.viewWidth + 10;
+      if (m.y > this.viewHeight + 10) m.y = -10;
+    }
+    for (let i = 0; i < this.drizzleStreaks.length; i++) {
+      const r = this.drizzleStreaks[i];
+      r.x -= r.speed * 0.24 * dt;
+      r.y += r.speed * dt;
+      if (r.y > this.viewHeight + 24 || r.x < -24) {
+        r.x = Math.random() * (this.viewWidth + 160);
+        r.y = -20 - Math.random() * 60;
+      }
+    }
+
+    if (this.phase === 'title') {
+      // Live World Camera Tour / gentle figure-eight drift around the crossroads
+      this.camX = CHUNK_SIZE * 0.5 + Math.sin(this.worldTime * 0.25) * 95;
+      this.camY = CHUNK_SIZE * 0.5 + Math.cos(this.worldTime * 0.19) * 58;
+      this.ensureSurroundingChunks(this.camX, this.camY, 2);
+      // Ambient wander for background zombies on title screen
+      for (let i = 0; i < this.zombies.length; i++) {
+        const z = this.zombies[i];
+        z.angle += Math.sin(this.worldTime + z.id) * 0.6 * dt;
+        z.vx = Math.cos(z.angle) * 22;
+        z.vy = Math.sin(z.angle) * 22;
+        z.x += z.vx * dt;
+        z.y += z.vy * dt;
+        z.walkDist += 22 * dt;
+        z.facing = angleToDirection8(z.angle);
+      }
+      return;
+    }
+
+    if (this.phase !== 'playing') {
+      return;
+    }
+
+    // Visual-only timers always tick in real dt (even during hitstop)
+    this.trauma = Math.max(0, this.trauma - dt * 1.9);
+    this.muzzleFlashTimer = Math.max(0, this.muzzleFlashTimer - dt);
+    if (this.player.hurtFlash > 0) this.player.hurtFlash = Math.max(0, this.player.hurtFlash - dt);
+    if (this.player.displayHp > this.player.hp) {
+      this.player.displayHp = Math.max(
+        this.player.hp,
+        this.player.displayHp - (this.player.displayHp - this.player.hp) * Math.min(1, dt * 6) - 18 * dt
+      );
+    } else {
+      this.player.displayHp = this.player.hp;
+    }
+    if (this.toastTimer > 0) {
+      this.toastTimer -= dt;
+      if (this.toastTimer <= 0) this.activeToast = null;
+    }
+    if (this.missionToastTimer > 0) {
+      this.missionToastTimer -= dt;
+      if (this.missionToastTimer <= 0) this.missionToast = null;
+    }
+
+    // Handle defeat beat before showing Game Over modal
+    if (this.pendingGameOver) {
+      this.defeatDelayTimer -= dt;
+      this.updateParticlesAndTexts(dt);
+      if (this.defeatDelayTimer <= 0) {
+        this.pendingGameOver = false;
+        const prevBest = this.bestScore;
+        this.bestScore = saveBestScore(this.score);
+        const summary: RunSummary = {
+          score: this.score,
+          bestScore: this.bestScore,
+          round: this.round,
+          kills: this.kills,
+          coins: this.coins,
+          chunksDiscovered: this.discoveredChunks.size,
+          isNewBest: this.score > prevBest && this.score > 0,
+        };
+        this.setPhase('gameover', summary);
+        this.pushHudSnapshot();
+      }
+      return;
+    }
+
+    // Handle Boss Defeated victory beat before entering Shop
+    if (this.bossVictoryTimer > 0) {
+      this.bossVictoryTimer -= dt;
+      this.updateCoins(dt);
+      this.updateParticlesAndTexts(dt);
+      if (this.bossVictoryTimer <= 0) {
+        this.clearInputs();
+        this.recordDailyMissionEvent({
+          type: 'round_survived',
+          tookDamage: this.tookDamageThisRound,
+        });
+        this.bestScore = saveBestScore(this.score);
+        this.setPhase('shop', null);
+        this.pushHudSnapshot();
+      }
+      return;
+    }
+
+    // Sim-level hitstop freeze (brief impact punch while shake/flash still tick)
+    if (this.hitstopTimer > 0) {
+      this.hitstopTimer = Math.max(0, this.hitstopTimer - dt);
+      return;
+    }
+
+    // Rooftop Safe-House rest mode: pauses 2-min countdown & gently restores HP + Shield
+    if (this.isRestingOnRoof && this.restingBuilding) {
+      const b = this.restingBuilding;
+      this.player.hp = Math.min(this.player.maxHp, this.player.hp + 10 * dt);
+      this.player.displayHp = this.player.hp;
+      this.player.shield = Math.min(this.player.maxShield, this.player.shield + 18 * dt);
+
+      this.updateZombies(dt);
+      this.updateParticlesAndTexts(dt);
+
+      const targetCamX = b.x + b.w * 0.5;
+      const targetCamY = b.y + b.h * 0.5 - 35;
+      const followRate = 1 - Math.exp(-6.5 * dt);
+      this.camX += (targetCamX - this.camX) * followRate;
+      this.camY += (targetCamY - this.camY) * followRate;
+
+      this.hudSyncTimer += dt;
+      if (this.hudSyncTimer >= HUD_SYNC_INTERVAL) {
+        this.hudSyncTimer = 0;
+        this.pushHudSnapshot();
+      }
+      return;
+    }
+
+    // Countdown 2-minute round timer
+    this.elapsedInRound += dt;
+    this.timeRemaining = Math.max(0, this.timeRemaining - dt);
+    if (this.timeRemaining <= 0) {
+      if (this.activeVehicle) {
+        this.exitVehicle(false);
+      }
+      this.clearInputs();
+      if (isBossRound(this.round) && !this.bossDefeated) {
+        // Survived the full 2 minutes against the Main Boss -> clears the Boss round!
+        this.coins += 40;
+        this.score += 450;
+      }
+      this.recordDailyMissionEvent({
+        type: 'round_survived',
+        tookDamage: this.tookDamageThisRound,
+      });
+      this.sound.playRoundComplete();
+      this.bestScore = saveBestScore(this.score);
+      this.setPhase('shop', null);
+      this.pushHudSnapshot();
+      return;
+    }
+
+    // Combo decay
+    if (this.comboTimer > 0) {
+      this.comboTimer -= dt;
+      if (this.comboTimer <= 0) this.combo = 0;
+    }
+
+    this.updatePlayer(dt);
+    this.ensureSurroundingChunks(this.player.x, this.player.y, 2, true, true);
+    this.updateSafeHouseProximity();
+    this.updateVehicleProximity(dt);
+    this.updateMaterials(dt);
+    this.updateBarricades(dt);
+    this.updateSpawning(dt);
+    this.updateZombies(dt);
+    this.updateAmbientZombieAudio(dt);
+    this.updateCorpses(dt);
+    this.updateProjectiles(dt);
+    this.updateAcidPools(dt);
+    this.updateCoins(dt);
+    this.updateChests(dt);
+    this.updateChronoWatches();
+    this.updateParticlesAndTexts(dt);
+    this.updateShellCasings(dt);
+
+    // Continuous speed-modulated V6 engine rumble while driving
+    const activeCar = this.activeVehicle;
+    this.sound.updateVehicleEngine(
+      Boolean(activeCar && !activeCar.depleted && !this.isRestingOnRoof && !this.pendingGameOver),
+      activeCar ? Math.min(1, activeCar.speed / 340) : 0,
+      activeCar ? activeCar.fuel / Math.max(1, activeCar.maxFuel) : 1
+    );
+
+    // Smooth camera follow with subtle aim/velocity lead
+    const leadDist = this.activeVehicle ? 64 : 28;
+    const leadX = Math.cos(this.player.aimAngle) * leadDist;
+    const leadY = Math.sin(this.player.aimAngle) * leadDist;
+    const followRate = 1 - Math.exp(-8.5 * dt);
+    this.camX += (this.player.x + leadX - this.camX) * followRate;
+    this.camY += (this.player.y + leadY - this.camY) * followRate;
+
+    // Throttled HUD update (~12Hz)
+    this.hudSyncTimer += dt;
+    if (this.hudSyncTimer >= HUD_SYNC_INTERVAL) {
+      this.hudSyncTimer = 0;
+      this.pushHudSnapshot();
+    }
+  }
+
+  private updateAmbientZombieAudio(dt: number): void {
+    this.ambientGrowlTimer += dt;
+    if (this.zombies.length === 0) return;
+
+    const nearby: ZombieEntity[] = [];
+    for (let i = 0; i < this.zombies.length; i++) {
+      const z = this.zombies[i];
+      if (z.aiState === 'ko') continue;
+      const dist = Math.hypot(z.x - this.player.x, z.y - this.player.y);
+      if (dist < 760) {
+        nearby.push(z);
+      }
+    }
+
+    if (shouldTriggerAmbientGrowl(this.ambientGrowlTimer, nearby.length, Math.random())) {
+      this.ambientGrowlTimer = 0;
+      const z = nearby[Math.floor(Math.random() * nearby.length)];
+      const mix = computeSpatialAudioMix(z.x, z.y, this.player.x, this.player.y, 780);
+      if (mix.volume > 0.08) {
+        this.sound.playZombieAmbientGrowl(z.archetype, z.variant, mix.pan, mix.volume * 0.85);
+      }
+    }
+  }
+
+  private updateShellCasings(dt: number): void {
+    for (let i = this.shellCasings.length - 1; i >= 0; i--) {
+      const s = this.shellCasings[i];
+      s.life -= dt;
+      if (s.life <= 0) {
+        this.shellCasings.splice(i, 1);
+        continue;
+      }
+      s.x += s.vx * dt;
+      s.y += s.vy * dt;
+      s.vz -= 420 * dt;
+      s.z += s.vz * dt;
+      s.rot += s.vrot * dt;
+
+      if (s.z <= 0) {
+        s.z = 0;
+        if (Math.abs(s.vz) > 36) {
+          s.vz = -s.vz * 0.42;
+          s.vx *= 0.64;
+          s.vy *= 0.64;
+          s.vrot *= 0.58;
+        } else {
+          s.vz = 0;
+          s.vx *= Math.pow(0.08, dt);
+          s.vy *= Math.pow(0.08, dt);
+          s.vrot *= Math.pow(0.05, dt);
+        }
+      }
+    }
+  }
+
+  private updateVehicleProximity(dt: number): void {
+    for (let i = 0; i < this.vehicles.length; i++) {
+      const v = this.vehicles[i];
+      if (v.hitFlash > 0) v.hitFlash = Math.max(0, v.hitFlash - dt);
+      for (const idStr of Object.keys(v.ramCooldowns)) {
+        const id = Number(idStr);
+        v.ramCooldowns[id] -= dt;
+        if (v.ramCooldowns[id] <= 0) {
+          delete v.ramCooldowns[id];
+        }
+      }
+    }
+
+    if (this.activeVehicle || this.isRestingOnRoof) {
+      this.nearbyVehicle = null;
+      return;
+    }
+
+    const p = this.player;
+    let best: DrivableVehicle | null = null;
+    let bestDist = Infinity;
+    for (let i = 0; i < this.vehicles.length; i++) {
+      const v = this.vehicles[i];
+      if (v.depleted || v.fuel <= 0) continue;
+      const d = Math.hypot(p.x - v.x, p.y - v.y);
+      if (canEnterVehicle(v.fuel, d, this.isRestingOnRoof) && d < bestDist) {
+        bestDist = d;
+        best = v;
+      }
+    }
+    this.nearbyVehicle = best;
+  }
+
+  private spawnCorpseFromZombie(z: ZombieEntity, rammed = false): void {
+    if (this.corpses.length >= MAX_CORPSES) {
+      this.corpses.shift();
+    }
+    this.corpses.push({
+      id: this.nextEntityId++,
+      archetype: z.archetype,
+      variant: z.variant,
+      facing: z.facing,
+      x: z.x,
+      y: z.y,
+      fallSide: z.flankSign >= 0 ? 1 : -1,
+      age: 0,
+      solidDuration: z.isBoss ? CORPSE_SOLID_DURATION + 2.5 : CORPSE_SOLID_DURATION,
+      fadeDuration: CORPSE_FADE_DURATION,
+      isBoss: z.isBoss,
+      rammed,
+      extraSkinIdx: z.extraSkinIdx,
+    });
+  }
+
+  private updateCorpses(dt: number): void {
+    for (let i = this.corpses.length - 1; i >= 0; i--) {
+      const c = this.corpses[i];
+      c.age += dt;
+      if (isCorpseExpired(c.age, c.solidDuration, c.fadeDuration)) {
+        this.corpses.splice(i, 1);
+      }
+    }
+  }
+
+  private updateSafeHouseProximity(): void {
+    const p = this.player;
+    const obs = this.getNearbyObstacles(p.x, p.y);
+    let found: RectObstacle | null = null;
+    let bestDist = 72;
+
+    for (let i = 0; i < obs.length; i++) {
+      const o = obs[i];
+      if (o.kind !== 'building' || !o.isSafeHouse) continue;
+      const nearestX = Math.max(o.x, Math.min(p.x, o.x + o.w));
+      const nearestY = Math.max(o.y, Math.min(p.y, o.y + o.h));
+      const d = Math.hypot(p.x - nearestX, p.y - nearestY);
+      if (d < bestDist) {
+        bestDist = d;
+        found = o;
+      }
+    }
+
+    this.nearbySafeHouse = found;
+  }
+
+  private updateMaterials(_dt: number): void {
+    const p = this.player;
+    for (const list of this.materialPickups.values()) {
+      for (let i = 0; i < list.length; i++) {
+        const m = list[i];
+        if (m.collected) continue;
+        const d = Math.hypot(p.x - m.x, p.y - m.y);
+        if (d < p.radius + 26) {
+          m.collected = true;
+          this.materials += m.amount;
+          this.score += 35 * m.amount;
+          this.sound.playCoin();
+          this.addFloatingText(m.x, m.y - 22, `+${m.amount} BARİKAT MALZEMESİ`, '#8de8f5', 1.0);
+          this.burstParticles(m.x, m.y, 10, ['#8de8f5', '#c9a06a', '#ffffff'], 45, 130, 2.5, 4.5, 0.18, 0.36);
+          this.pushHudSnapshot();
+        }
+      }
+    }
+  }
+
+  private updateBarricades(dt: number): void {
+    for (let i = this.playerBarricades.length - 1; i >= 0; i--) {
+      const b = this.playerBarricades[i];
+      if (b.hitFlash > 0) b.hitFlash = Math.max(0, b.hitFlash - dt);
+      if (b.hp <= 0) {
+        this.burstParticles(
+          b.x + b.w * 0.5,
+          b.y + b.h * 0.5,
+          14,
+          ['#8c643f', '#5c4026', '#e8b43c', '#3d454d'],
+          55,
+          170,
+          3,
+          5.5,
+          0.22,
+          0.45
+        );
+        this.playerBarricades.splice(i, 1);
+      }
+    }
+  }
+
+  private detonateExplosiveBarrel(barrel: ExplosiveBarrel): void {
+    if (barrel.exploded) return;
+    barrel.exploded = true;
+
+    const blastRadius = 158;
+    const blastDamage = 135;
+
+    this.trauma = Math.min(0.95, this.trauma + 0.55);
+    this.hitstopTimer = 0.045;
+    const blastMix = computeSpatialAudioMix(barrel.x, barrel.y, this.player.x, this.player.y, 950);
+    this.sound.playExplosion(blastMix.pan, Math.max(0.42, blastMix.volume));
+    triggerHaptic(55, this.vibrationEnabled);
+    this.burstParticles(
+      barrel.x,
+      barrel.y - 8,
+      28,
+      ['#ff6b2b', '#ffd166', '#d93226', '#2b2d30'],
+      85,
+      290,
+      3.5,
+      7.5,
+      0.24,
+      0.62
+    );
+    this.addFloatingText(barrel.x, barrel.y - 34, 'PATLAMA!', '#ffae42', 1.25);
+
+    for (let i = 0; i < this.zombies.length; i++) {
+      const z = this.zombies[i];
+      if (z.aiState === 'ko') continue;
+      const dx = z.x - barrel.x;
+      const dy = z.y - barrel.y;
+      const d = Math.hypot(dx, dy);
+      if (d <= blastRadius) {
+        const nx = d > 1 ? dx / d : 1;
+        const ny = d > 1 ? dy / d : 0;
+        this.hitZombie(z, blastDamage, nx * 420, ny * 420);
+      }
+    }
+
+    // Chain-detonate adjacent barrels
+    for (const list of this.explosiveBarrels.values()) {
+      for (let i = 0; i < list.length; i++) {
+        const other = list[i];
+        if (!other.exploded && Math.hypot(other.x - barrel.x, other.y - barrel.y) < blastRadius * 0.85) {
+          this.detonateExplosiveBarrel(other);
+        }
+      }
+    }
+  }
+
+  private updatePlayer(dt: number): void {
+    const p = this.player;
+    if (p.invulnTimer > 0) p.invulnTimer = Math.max(0, p.invulnTimer - dt);
+    if (p.fireCooldown > 0) p.fireCooldown = Math.max(0, p.fireCooldown - dt);
+    if (p.recoil > 0) p.recoil = Math.max(0, p.recoil - dt * 8);
+    if (p.speedBoostTimer > 0) p.speedBoostTimer = Math.max(0, p.speedBoostTimer - dt);
+    if (p.weaponBoostTimer > 0) p.weaponBoostTimer = Math.max(0, p.weaponBoostTimer - dt);
+    if (p.protectionTimer > 0) p.protectionTimer = Math.max(0, p.protectionTimer - dt);
+
+    const stats = this.getEffectivePlayerStats(
+      p.weaponBoostTimer > 0,
+      p.speedBoostTimer > 0
+    );
+    p.maxHp = stats.maxHp;
+    p.maxShield = stats.maxShield;
+
+    // Shield regeneration after brief out-of-combat delay
+    if (p.shieldRegenDelay > 0) {
+      p.shieldRegenDelay = Math.max(0, p.shieldRegenDelay - dt);
+    } else if (p.shield < p.maxShield) {
+      p.shield = Math.min(p.maxShield, p.shield + stats.shieldRegenRate * dt);
+    }
+
+    // Movement vector from keyboard + touch joystick
+    let mx = this.touchMoveX;
+    let my = this.touchMoveY;
+    if (this.keysPressed.has('KeyW') || this.keysPressed.has('ArrowUp')) my -= 1;
+    if (this.keysPressed.has('KeyS') || this.keysPressed.has('ArrowDown')) my += 1;
+    if (this.keysPressed.has('KeyA') || this.keysPressed.has('ArrowLeft')) mx -= 1;
+    if (this.keysPressed.has('KeyD') || this.keysPressed.has('ArrowRight')) mx += 1;
+
+    // If driving a street car, run vehicle driving, fuel burn, and zombie ramming instead of on-foot movement
+    if (this.activeVehicle) {
+      this.updateActiveVehicle(dt, mx, my);
+      return;
+    }
+
+    const mLen = Math.hypot(mx, my);
+    if (mLen > 0.01) {
+      const scale = mLen > 1 ? 1 / mLen : 1;
+      p.vx = mx * scale * stats.moveSpeed;
+      p.vy = my * scale * stats.moveSpeed;
+    } else {
+      p.vx = 0;
+      p.vy = 0;
+    }
+
+    const nextX = p.x + p.vx * dt;
+    const nextY = p.y + p.vy * dt;
+    const obstacles = this.getNearbyObstacles(nextX, nextY);
+    const parkedCars = this.getVehicleObstacleRects();
+    for (let i = 0; i < parkedCars.length; i++) {
+      const c = parkedCars[i];
+      if (Math.abs(c.x - nextX) < 160 && Math.abs(c.y - nextY) < 160) {
+        obstacles.push(c);
+      }
+    }
+    const resolved = resolveCircleObstacles(nextX, nextY, p.radius, obstacles);
+    const movedDist = Math.hypot(resolved.x - p.x, resolved.y - p.y);
+    const prevWalkDist = p.walkDist;
+    p.x = resolved.x;
+    p.y = resolved.y;
+    p.walkDist += movedDist;
+
+    // Footstep-synced boot dust puffs & asphalt heel strikes on each alternating left/right plant
+    const halfStride = getStridePixels('hunter') * 0.5;
+    if (movedDist > 0.25 && Math.floor(prevWalkDist / halfStride) !== Math.floor(p.walkDist / halfStride)) {
+      const stepIndex = Math.floor(p.walkDist / halfStride);
+      const footSide = stepIndex % 2 === 0 ? -5.5 : 5.5;
+      this.sound.playFootstep(p.speedBoostTimer > 0);
+      this.spawnParticle(
+        p.x + footSide,
+        p.y + 6,
+        -p.vx * 0.14 + (Math.random() - 0.5) * 18,
+        -p.vy * 0.14 - 8,
+        2.7,
+        p.speedBoostTimer > 0 ? '#6ef2b8' : '#7b7467',
+        0.24,
+        0.84
+      );
+    }
+
+    // Aiming priority:
+    // 1) Twin-stick touch aim if dragging fire stick
+    // 2) Auto-aim at nearest zombie when mobile firing or autoFire enabled
+    // 3) Desktop mouse cursor aim
+    // 4) Fallback to movement direction
+    const nearestZombie = this.findNearestVisibleZombie(450);
+
+    if (Math.hypot(this.touchAimX, this.touchAimY) > 0.2) {
+      p.aimAngle = Math.atan2(this.touchAimY, this.touchAimX);
+    } else if ((this.isTouchDevice || this.autoFire) && nearestZombie) {
+      p.aimAngle = Math.atan2(nearestZombie.y - p.y, nearestZombie.x - p.x);
+    } else if (!this.isTouchDevice && this.hasMouseMoved) {
+      const worldMouse = this.screenToWorld(this.mouseClientX, this.mouseClientY);
+      p.aimAngle = Math.atan2(worldMouse.y - p.y, worldMouse.x - p.x);
+    } else if (mLen > 0.1) {
+      p.aimAngle = Math.atan2(p.vy, p.vx);
+    }
+
+    p.facing = angleToDirection8(p.aimAngle);
+
+    const wantsFire =
+      this.mouseDown ||
+      this.touchFiring ||
+      this.keysPressed.has('Space') ||
+      (this.autoFire && nearestZombie !== null);
+
+    if (wantsFire && p.fireCooldown <= 0) {
+      this.firePlayerWeapon(stats);
+    }
+  }
+
+  private updateActiveVehicle(dt: number, mx: number, my: number): void {
+    const v = this.activeVehicle;
+    if (!v) return;
+    const spec = getVehicleModelSpec(v.variant);
+
+    const prevAngle = v.angle;
+    const kin = stepVehicleKinematics({
+      angle: v.angle,
+      vx: v.vx,
+      vy: v.vy,
+      fuel: v.fuel,
+      inputX: mx * spec.speedMult,
+      inputY: my * spec.speedMult,
+      dt,
+    });
+    v.angle = kin.angle;
+    v.vx = kin.vx;
+    v.vy = kin.vy;
+    v.speed = kin.speed;
+    v.fuel = kin.fuel;
+
+    // Smooth visual front-wheel steering angle derived from heading delta
+    const deltaAngle = Math.atan2(Math.sin(v.angle - prevAngle), Math.cos(v.angle - prevAngle));
+    const targetSteer = dt > 0.0001 ? Math.max(-0.42, Math.min(0.42, (deltaAngle / dt) * 0.14)) : 0;
+    this.vehicleSteerVisual += (targetSteer - this.vehicleSteerVisual) * Math.min(1, dt * 12);
+
+    // Roof-mounted machine-gun turret on armored war vehicles (v8, v11, v14)
+    if (spec.hasTurret && !v.depleted) {
+      v.turretCooldown = Math.max(0, (v.turretCooldown ?? 0) - dt);
+      if (v.turretCooldown <= 0) {
+        const target = this.findNearestVisibleZombie(420);
+        if (target) {
+          v.turretCooldown = 0.24;
+          const a = Math.atan2(target.y - v.y, target.x - v.x);
+          const dmg = Math.round(34 + this.upgrades.weapon * 4.5);
+          this.projectiles.push({
+            id: this.nextEntityId++,
+            fromPlayer: true,
+            x: v.x + Math.cos(a) * 18,
+            y: v.y - 12 + Math.sin(a) * 18,
+            vx: Math.cos(a) * 920,
+            vy: Math.sin(a) * 920,
+            radius: 4.5,
+            damage: dmg,
+            life: 0.6,
+            maxLife: 0.6,
+            pierceLeft: 1,
+            hitIds: [],
+            color: '#66f0ff',
+          });
+          this.sound.playShot(Math.max(2, this.upgrades.weapon), 'female');
+        }
+      }
+    }
+
+    const nextX = v.x + v.vx * dt;
+    const nextY = v.y + v.vy * dt;
+    const obs = this.getNearbyObstacles(nextX, nextY);
+    for (let i = 0; i < this.playerBarricades.length; i++) {
+      const b = this.playerBarricades[i];
+      obs.push({
+        x: b.x,
+        y: b.y,
+        w: b.w,
+        h: b.h,
+        kind: 'barricade',
+        variant: 0,
+        roofTone: 0,
+        floors: 1,
+      });
+    }
+    const otherCars = this.getVehicleObstacleRects(v.id);
+    for (let i = 0; i < otherCars.length; i++) {
+      const c = otherCars[i];
+      if (Math.abs(c.x - nextX) < 180 && Math.abs(c.y - nextY) < 180) {
+        obs.push(c);
+      }
+    }
+
+    const resolved = resolveCircleObstacles(nextX, nextY, 22, obs);
+    if (resolved.collided) {
+      // Smooth wall sliding + sparks when scraping a curb at speed
+      const dx = resolved.x - nextX;
+      const dy = resolved.y - nextY;
+      if (Math.abs(dx) > 0.1) v.vx *= 0.2;
+      if (Math.abs(dy) > 0.1) v.vy *= 0.2;
+      if (v.speed > 170) {
+        this.trauma = Math.min(0.6, this.trauma + 0.08);
+        this.burstParticles(
+          resolved.x + Math.cos(v.angle) * 28,
+          resolved.y + Math.sin(v.angle) * 28,
+          6,
+          ['#ffd166', '#ff8c42', '#cfd5db'],
+          55,
+          155,
+          2,
+          4,
+          0.12,
+          0.26
+        );
+      }
+    }
+
+    v.x = resolved.x;
+    v.y = resolved.y;
+    v.speed = Math.hypot(v.vx, v.vy);
+
+    // Sync player coordinates with vehicle cabin
+    this.player.x = v.x;
+    this.player.y = v.y;
+    this.player.vx = v.vx;
+    this.player.vy = v.vy;
+    this.player.aimAngle = v.angle;
+    this.player.facing = angleToDirection8(v.angle);
+
+    // Exhaust smoke & tire dust while driving
+    if (kin.isDriving && Math.random() < dt * 22) {
+      const tailX = v.x - Math.cos(v.angle) * 38;
+      const tailY = v.y - Math.sin(v.angle) * 38;
+      this.spawnParticle(
+        tailX + (Math.random() - 0.5) * 10,
+        tailY + (Math.random() - 0.5) * 8,
+        -v.vx * 0.18 + (Math.random() - 0.5) * 28,
+        -v.vy * 0.18 - 10,
+        v.fuel < 25 ? 4.8 : 3.4,
+        v.fuel < 25 ? '#4a4643' : '#7a7d82',
+        0.34,
+        0.88
+      );
+    }
+
+    // Ram zombies on impact while moving above ramming speed!
+    if (v.speed >= VEHICLE_RAM_MIN_SPEED) {
+      const fwdX = Math.cos(v.angle);
+      const fwdY = Math.sin(v.angle);
+      for (let i = 0; i < this.zombies.length; i++) {
+        const z = this.zombies[i];
+        if (z.aiState === 'ko') continue;
+        if ((v.ramCooldowns[z.id] ?? 0) > 0) continue;
+
+        // Check both center and front bumper contact circles for responsive ramming
+        const frontX = v.x + fwdX * 22;
+        const frontY = v.y + fwdY * 22;
+        const hitR = z.radius + 26 + spec.ramRadiusBonus;
+        const dCenter = Math.hypot(z.x - v.x, z.y - v.y);
+        const dFront = Math.hypot(z.x - frontX, z.y - frontY);
+        if (dCenter <= hitR || dFront <= hitR) {
+          const ram = computeVehicleRamDamage(v.speed, Boolean(z.isBoss), z.maxHp);
+          if (!ram.canRam) continue;
+
+          v.ramCooldowns[z.id] = z.isBoss ? 0.72 : 0.28;
+          v.hitFlash = 0.08;
+          v.fuel = Math.max(0, v.fuel - ram.fuelCost);
+
+          // Launch zombie violently outward from the front bumper
+          const sideSign = ((z.x - v.x) * -fwdY + (z.y - v.y) * fwdX) >= 0 ? 1 : -1;
+          const pushX = (fwdX * 0.8 + -fwdY * sideSign * 0.55) * ram.knockbackSpeed;
+          const pushY = (fwdY * 0.8 + fwdX * sideSign * 0.55) * ram.knockbackSpeed;
+
+          this.hitZombie(z, ram.damage, pushX, pushY, true);
+          const ramMix = computeSpatialAudioMix(z.x, z.y, v.x, v.y, 700);
+          this.sound.playVehicleRam(ramMix.pan);
+          this.trauma = Math.min(0.85, this.trauma + (z.isBoss ? 0.34 : 0.16));
+          this.hitstopTimer = Math.max(this.hitstopTimer, z.isBoss ? 0.045 : 0.022);
+
+          if (z.isBoss) {
+            // Heavy rebound when ramming the giant Boss
+            v.vx *= -0.35;
+            v.vy *= -0.35;
+          } else {
+            // Slight momentum drag per zombie plowed
+            v.vx *= 0.94;
+            v.vy *= 0.94;
+          }
+        }
+      }
+
+      // Ramming explosive barrels detonates them safely (chassis shields the driver)
+      for (const list of this.explosiveBarrels.values()) {
+        for (let i = 0; i < list.length; i++) {
+          const barrel = list[i];
+          if (barrel.exploded) continue;
+          if (Math.hypot(barrel.x - v.x, barrel.y - v.y) < 38) {
+            this.detonateExplosiveBarrel(barrel);
+          }
+        }
+      }
+    }
+
+    // When fuel runs dry, stop car and safely eject hunter
+    if (kin.outOfFuel || v.fuel <= 0) {
+      this.exitVehicle(true);
+    }
+  }
+
+  private findNearestVisibleZombie(maxRange: number): ZombieEntity | null {
+    let best: ZombieEntity | null = null;
+    let bestDistSq = maxRange * maxRange;
+    for (let i = 0; i < this.zombies.length; i++) {
+      const z = this.zombies[i];
+      if (z.aiState === 'ko') continue;
+      const dx = z.x - this.player.x;
+      const dy = z.y - this.player.y;
+      const dSq = dx * dx + dy * dy;
+      if (dSq < bestDistSq) {
+        bestDistSq = dSq;
+        best = z;
+      }
+    }
+    return best;
+  }
+
+  private firePlayerWeapon(
+    stats: ReturnType<GameEngine['getEffectivePlayerStats']>
+  ): void {
+    const p = this.player;
+    p.fireCooldown = stats.fireInterval;
+    p.recoil = 1;
+
+    const holdSpec = getWeaponHandHoldSpec(this.equippedWeaponId);
+    const muzzleOffset = holdSpec.muzzleDist;
+    const mx = p.x + Math.cos(p.aimAngle) * muzzleOffset;
+    const my = p.y - 6 + Math.sin(p.aimAngle) * muzzleOffset;
+    this.muzzleX = mx;
+    this.muzzleY = my;
+    this.muzzleFlashTimer = 0.055;
+
+    const count = stats.pellets;
+    for (let i = 0; i < count; i++) {
+      const t = count === 1 ? 0 : i / (count - 1) - 0.5;
+      const jitter = (Math.random() - 0.5) * 0.04;
+      const angle = p.aimAngle + t * stats.spreadRad + jitter;
+      this.projectiles.push({
+        id: this.nextEntityId++,
+        fromPlayer: true,
+        x: mx,
+        y: my,
+        vx: Math.cos(angle) * stats.bulletSpeed,
+        vy: Math.sin(angle) * stats.bulletSpeed,
+        radius: stats.splashRadius > 0 ? 7 : this.upgrades.weapon >= 5 ? 5 : 4,
+        damage: stats.damage,
+        life: 0.78,
+        maxLife: 0.78,
+        pierceLeft: stats.pierce,
+        hitIds: [],
+        color: p.weaponBoostTimer > 0 ? '#ffcf56' : stats.bulletColor,
+        splashRadius: stats.splashRadius,
+      });
+    }
+
+    // Muzzle sparks + per-weapon distinct bouncing ejected shell casing
+    for (let i = 0; i < 6; i++) {
+      const a = p.aimAngle + (Math.random() - 0.5) * 0.65;
+      const sp = 140 + Math.random() * 200;
+      this.spawnParticle(mx, my, Math.cos(a) * sp, Math.sin(a) * sp, 2.8, '#ffbd4a', 0.12, 0.85);
+    }
+    const casingSpec = getWeaponCasingSpec(this.equippedWeaponId);
+    const sideAngle = p.aimAngle + Math.PI * 0.55 + (Math.random() - 0.5) * 0.35;
+    const ejectSpeed =
+      casingSpec.ejectSpeedMin +
+      Math.random() * (casingSpec.ejectSpeedMax - casingSpec.ejectSpeedMin);
+    if (this.shellCasings.length >= MAX_SHELL_CASINGS) {
+      this.shellCasings.shift();
+    }
+    const ejectX = p.x + Math.cos(p.aimAngle) * 10;
+    const ejectY = p.y - 3 + Math.sin(p.aimAngle) * 6;
+    this.shellCasings.push({
+      x: ejectX,
+      y: ejectY,
+      z: 16,
+      vx: Math.cos(sideAngle) * ejectSpeed,
+      vy: Math.sin(sideAngle) * ejectSpeed,
+      vz: 85 + Math.random() * 45,
+      rot: Math.random() * Math.PI * 2,
+      vrot: (Math.random() > 0.5 ? 1 : -1) * (casingSpec.spinSpeed * (0.75 + Math.random() * 0.5)),
+      life: 3.1,
+      maxLife: 3.1,
+      weaponId: this.equippedWeaponId,
+    });
+
+    // Extra ejection smoke puff for heavy/flare/40mm launcher shells
+    if (casingSpec.smokePuff) {
+      for (let i = 0; i < 4; i++) {
+        this.spawnParticle(
+          ejectX,
+          ejectY - 4,
+          Math.cos(sideAngle) * (25 + Math.random() * 28),
+          Math.sin(sideAngle) * (25 + Math.random() * 28) - 18,
+          4.5 + Math.random() * 2.5,
+          '#c9c4ba',
+          0.35,
+          0.86
+        );
+      }
+    }
+
+    this.trauma = Math.min(0.45, this.trauma + 0.08 + this.upgrades.weapon * 0.01);
+    this.sound.playShot(this.upgrades.weapon, this.hunterId);
+    triggerHaptic(10, this.vibrationEnabled);
+  }
+
+  // ---- Dynamic Off-Screen Zombie Spawning ----
+  private updateSpawning(dt: number): void {
+    const diff = computeWaveDifficulty(this.round, this.elapsedInRound);
+
+    // Count active (non-KO) zombies and cull zombies that wandered extremely far away
+    // so new zombies always respawn ahead of the player as they explore the infinite city
+    let activeCount = 0;
+    for (let i = this.zombies.length - 1; i >= 0; i--) {
+      const z = this.zombies[i];
+      const d = Math.hypot(z.x - this.player.x, z.y - this.player.y);
+      if (d > 1180 && !z.isBoss) {
+        this.zombies.splice(i, 1);
+        continue;
+      }
+      if (z.aiState !== 'ko') activeCount++;
+    }
+
+    const effectiveCap = isBossRound(this.round)
+      ? Math.max(6, Math.round(diff.maxActiveZombies * 0.65))
+      : diff.maxActiveZombies;
+
+    this.spawnTimer -= dt;
+    if (this.spawnTimer <= 0 && activeCount < effectiveCap) {
+      this.spawnTimer = diff.spawnInterval * (0.85 + Math.random() * 0.35);
+      const batch = activeCount < 4 ? 2 : 1;
+      for (let b = 0; b < batch; b++) {
+        this.spawnZombieOffscreen(diff);
+      }
+    }
+  }
+
+  private spawnZombieOffscreen(diff: ReturnType<typeof computeWaveDifficulty>): void {
+    const minDist = Math.max(this.viewWidth, this.viewHeight) * 0.52 + 80;
+    const maxDist = minDist + 220;
+
+    // Slight bias toward the player's movement direction so unexplored streets feel dangerous
+    const moveAngle =
+      Math.hypot(this.player.vx, this.player.vy) > 20
+        ? Math.atan2(this.player.vy, this.player.vx)
+        : Math.random() * Math.PI * 2;
+
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const angle =
+        attempt < 4
+          ? moveAngle + (Math.random() - 0.5) * Math.PI * 1.35
+          : Math.random() * Math.PI * 2;
+      const dist = minDist + Math.random() * (maxDist - minDist);
+      const sx = this.player.x + Math.cos(angle) * dist;
+      const sy = this.player.y + Math.sin(angle) * dist;
+
+      this.ensureSurroundingChunks(sx, sy, 1);
+      const obs = this.getNearbyObstacles(sx, sy);
+      if (!pointCollidesWithObstacles(sx, sy, 22, obs)) {
+        const chunk = this.chunks.get(getChunkKey(worldToChunkCoord(sx), worldToChunkCoord(sy)));
+        const weights = chunk
+          ? getDistrictArchetypeWeights(diff.weights, chunk.district)
+          : diff.weights;
+        const arch = pickZombieArchetype(weights, Math.random());
+        this.spawnZombieAt(sx, sy, arch, diff.hpScale, diff.speedScale);
+        return;
+      }
+    }
+  }
+
+  private spawnZombieAt(
+    x: number,
+    y: number,
+    archetype: ZombieArchetype,
+    _hpScale: number,
+    speedScale: number,
+    variant?: ZombieGender
+  ): ZombieEntity {
+    const spec = getZombieArchetypeSpec(archetype);
+    const maxHp = computeZombieMaxHp(this.round, archetype, this.upgrades, this.hunterId);
+    const chosenVariant: ZombieGender = variant ?? (Math.random() < 0.5 ? 'female' : 'male');
+
+    // Mix all 10 extra zombie visuals (female: 0,2,4,6,8; male: 1,3,5,7,9) with classic sheets
+    let extraSkinIdx = -1;
+    if (Math.random() < 0.78) {
+      if (archetype === 'brute') {
+        const pool = chosenVariant === 'male' ? [1, 7, 9] : [0, 4, 6];
+        extraSkinIdx = pool[Math.floor(Math.random() * pool.length)];
+      } else if (archetype === 'runner') {
+        const pool = chosenVariant === 'male' ? [7, 5, 3] : [8, 0, 6];
+        extraSkinIdx = pool[Math.floor(Math.random() * pool.length)];
+      } else if (archetype === 'boss') {
+        const pool = [1, 7, 9];
+        extraSkinIdx = pool[Math.floor(Math.random() * pool.length)];
+      } else {
+        const pool = chosenVariant === 'female' ? [0, 2, 4, 6, 8] : [1, 3, 5, 7, 9];
+        extraSkinIdx = pool[Math.floor(Math.random() * pool.length)];
+      }
+    }
+
+    const entity: ZombieEntity = {
+      id: this.nextEntityId++,
+      archetype,
+      variant: chosenVariant,
+      x,
+      y,
+      vx: 0,
+      vy: 0,
+      radius: spec.radius,
+      hp: maxHp,
+      maxHp,
+      armor: spec.armor,
+      knockbackResist: spec.knockbackResist,
+      speed: spec.baseSpeed * speedScale,
+      damage: Math.round(spec.baseDamage * (1 + (this.round - 1) * 0.12)),
+      scoreValue: spec.scoreValue,
+      coinDrop: spec.coinDrop,
+      facing: 'S',
+      angle: Math.atan2(this.player.y - y, this.player.x - x),
+      walkDist: 0,
+      hitFlash: 0,
+      knockVx: 0,
+      knockVy: 0,
+      aiState: 'chase',
+      aiTimer: 0,
+      chargeDirX: 0,
+      chargeDirY: 0,
+      flankSign: Math.random() < 0.5 ? 1 : -1,
+      koTimer: 0,
+      hasAttackToken: false,
+      isBoss: archetype === 'boss',
+      bossAttackKind: archetype === 'boss' ? 'charge' : undefined,
+      bossSpecialCooldown: archetype === 'boss' ? 2.6 : undefined,
+      extraSkinIdx,
+    };
+    this.zombies.push(entity);
+    return entity;
+  }
+
+  // ---- 4-Archetype Zombie AI + Telegraph + Attack Token Pool ----
+  private updateZombies(dt: number): void {
+    let activeTokens = 0;
+    for (let i = 0; i < this.zombies.length; i++) {
+      if (this.zombies[i].hasAttackToken) activeTokens++;
+    }
+
+    for (let i = this.zombies.length - 1; i >= 0; i--) {
+      const z = this.zombies[i];
+      if (z.hitFlash > 0) z.hitFlash = Math.max(0, z.hitFlash - dt);
+
+      // KO topple animation -> leaves a fading grounded corpse remnant on the pavement
+      if (z.aiState === 'ko') {
+        z.koTimer -= dt;
+        z.x += z.knockVx * dt;
+        z.y += z.knockVy * dt;
+        z.knockVx *= Math.pow(0.06, dt);
+        z.knockVy *= Math.pow(0.06, dt);
+        if (z.koTimer <= 0) {
+          this.spawnCorpseFromZombie(z);
+          this.zombies.splice(i, 1);
+        }
+        continue;
+      }
+
+      const dx = this.player.x - z.x;
+      const dy = this.player.y - z.y;
+      const dist = Math.hypot(dx, dy) || 0.001;
+      const nx = dx / dist;
+      const ny = dy / dist;
+
+      // Apply decaying knockback
+      z.knockVx *= Math.pow(0.02, dt);
+      z.knockVy *= Math.pow(0.02, dt);
+
+      if (this.isRestingOnRoof) {
+        // While hunter rests safely on a Safe-House roof, zombies mill around below without attacking
+        const targetX = this.restingBuilding
+          ? this.restingBuilding.x + this.restingBuilding.w * 0.5
+          : this.player.x;
+        const targetY = this.restingBuilding
+          ? this.restingBuilding.y + this.restingBuilding.h + 36
+          : this.player.y;
+        const rdx = targetX - z.x;
+        const rdy = targetY - z.y;
+        const rDist = Math.hypot(rdx, rdy) || 1;
+        const wander = rDist > 90 ? 0.55 : 0.15;
+        z.vx = (rdx / rDist) * z.speed * wander;
+        z.vy = (rdy / rDist) * z.speed * wander;
+        z.angle = Math.atan2(rdy, rdx);
+        z.facing = angleToDirection8(z.angle);
+        const nextX = z.x + z.vx * dt;
+        const nextY = z.y + z.vy * dt;
+        const obs = this.getZombieObstacles(nextX, nextY);
+        const res = resolveCircleObstacles(nextX, nextY, z.radius, obs);
+        z.walkDist += Math.hypot(res.x - z.x, res.y - z.y);
+        z.x = res.x;
+        z.y = res.y;
+        continue;
+      }
+
+      if (z.aiState === 'windup') {
+        z.aiTimer -= dt;
+        z.vx = 0;
+        z.vy = 0;
+        if (z.archetype !== 'brute' && !(z.isBoss && z.bossAttackKind === 'charge')) {
+          z.angle = Math.atan2(dy, dx);
+          z.facing = angleToDirection8(z.angle);
+        }
+        if (z.aiTimer <= 0) {
+          if (z.isBoss) {
+            if (z.bossAttackKind === 'acid_nova') {
+              // 6-way radial toxic burst
+              for (let k = 0; k < 6; k++) {
+                const a = z.angle + (k * Math.PI * 2) / 6;
+                this.projectiles.push({
+                  id: this.nextEntityId++,
+                  fromPlayer: false,
+                  x: z.x + Math.cos(a) * 26,
+                  y: z.y - 8 + Math.sin(a) * 26,
+                  vx: Math.cos(a) * 315,
+                  vy: Math.sin(a) * 315,
+                  radius: 8.5,
+                  damage: Math.round(z.damage * 0.72),
+                  life: 1.4,
+                  maxLife: 1.4,
+                  pierceLeft: 0,
+                  hitIds: [],
+                  color: '#ff5296',
+                });
+              }
+              this.burstParticles(z.x, z.y, 18, ['#ff3d8b', '#7be04a', '#ffd166'], 70, 220, 3, 6, 0.2, 0.5);
+              z.aiState = 'recover';
+              z.aiTimer = 0.78;
+              z.bossSpecialCooldown = (z.bossBaseCooldown ?? 2.6) * 1.05;
+            } else if (z.bossAttackKind === 'slam') {
+              // Ground-shaking seismic AoE shockwave
+              this.trauma = Math.min(0.85, this.trauma + 0.42);
+              this.burstParticles(
+                z.x,
+                z.y,
+                26,
+                ['#ff3d8b', '#ff8c42', '#ffd166', '#ffffff'],
+                110,
+                310,
+                3.5,
+                6.5,
+                0.24,
+                0.55
+              );
+              if (dist < 138 + this.player.radius) {
+                this.damagePlayer(Math.round(z.damage * 1.15), z.x, z.y, z);
+              }
+              z.aiState = 'recover';
+              z.aiTimer = 0.8;
+              z.bossSpecialCooldown = (z.bossBaseCooldown ?? 2.6) * 0.95;
+            } else {
+              z.aiState = 'attack';
+              z.aiTimer = 0.54;
+              z.bossSpecialCooldown = (z.bossBaseCooldown ?? 2.6) * 1.1;
+            }
+          } else if (z.archetype === 'brute') {
+            z.aiState = 'attack';
+            z.aiTimer = 0.48; // heavy charge burst
+          } else if (z.archetype === 'spitter') {
+            this.fireSpitterAcid(z, nx, ny);
+            z.aiState = 'recover';
+            z.aiTimer = 1.05;
+            if (z.hasAttackToken) {
+              z.hasAttackToken = false;
+              activeTokens--;
+            }
+          } else {
+            z.aiState = 'attack';
+            z.chargeDirX = nx;
+            z.chargeDirY = ny;
+            z.aiTimer = 0.16; // melee lunge active window
+          }
+        }
+      } else if (z.aiState === 'attack') {
+        z.aiTimer -= dt;
+        const burstSpeed = z.isBoss
+          ? z.speed * 3.85
+          : z.archetype === 'brute'
+            ? z.speed * 3.4
+            : z.speed * 2.1;
+        z.vx = z.chargeDirX * burstSpeed;
+        z.vy = z.chargeDirY * burstSpeed;
+
+        // Check melee hit against hunter
+        if (dist < z.radius + this.player.radius + 10) {
+          this.damagePlayer(z.damage, z.x, z.y, z);
+          z.aiState = 'recover';
+          z.aiTimer = z.isBoss ? 0.9 : 0.65;
+          if (z.hasAttackToken) {
+            z.hasAttackToken = false;
+            activeTokens--;
+          }
+        } else if (z.aiTimer <= 0) {
+          z.aiState = 'recover';
+          z.aiTimer = z.isBoss || z.archetype === 'brute' ? 0.85 : 0.45;
+          if (z.hasAttackToken) {
+            z.hasAttackToken = false;
+            activeTokens--;
+          }
+        }
+      } else if (z.aiState === 'recover') {
+        z.aiTimer -= dt;
+        z.vx = 0;
+        z.vy = 0;
+        if (z.aiTimer <= 0) {
+          z.aiState = 'chase';
+        }
+      } else {
+        // ---- CHASE / MOVEMENT POLICY BY ARCHETYPE ----
+        let moveX = nx;
+        let moveY = ny;
+
+        if (z.isBoss) {
+          // Main Boss: volcanic ember trail + 3 rotating telegraphed signature attacks
+          if (Math.random() < dt * 10) {
+            this.spawnParticle(
+              z.x + (Math.random() - 0.5) * 26,
+              z.y - 10,
+              (Math.random() - 0.5) * 35,
+              -30 - Math.random() * 40,
+              3.2,
+              Math.random() < 0.5 ? '#ff3d8b' : '#ff9944',
+              0.42,
+              0.92
+            );
+          }
+          z.bossSpecialCooldown = Math.max(0, (z.bossSpecialCooldown ?? 2.5) - dt);
+          if (z.bossSpecialCooldown <= 0 && dist < 440) {
+            z.aiState = 'windup';
+            if (dist < 150) {
+              z.bossAttackKind = 'slam';
+              z.aiTimer = 0.64;
+            } else if (dist > 235 && Math.random() < 0.52) {
+              z.bossAttackKind = 'acid_nova';
+              z.aiTimer = 0.6;
+            } else {
+              z.bossAttackKind = 'charge';
+              z.aiTimer = 0.66;
+              z.chargeDirX = nx;
+              z.chargeDirY = ny;
+              z.angle = Math.atan2(ny, nx);
+              z.facing = angleToDirection8(z.angle);
+            }
+            const bossMix = computeSpatialAudioMix(z.x, z.y, this.player.x, this.player.y, 900);
+            this.sound.playTelegraphWarning('boss', z.variant, bossMix.pan, Math.max(0.55, bossMix.volume));
+          }
+        } else if (z.archetype === 'runner') {
+          // Fast flanking sprinter: weaves aggressively & leaves crimson dust sparks
+          const flankBlend = dist > 110 ? 0.52 * z.flankSign : 0;
+          moveX = nx - ny * flankBlend;
+          moveY = ny + nx * flankBlend;
+          const len = Math.hypot(moveX, moveY) || 1;
+          moveX /= len;
+          moveY /= len;
+
+          if (Math.random() < dt * 11) {
+            this.spawnParticle(
+              z.x - moveX * 10,
+              z.y + 4,
+              -moveX * 28 + (Math.random() - 0.5) * 18,
+              -moveY * 28 + (Math.random() - 0.5) * 18,
+              2.6,
+              '#ff5272',
+              0.24,
+              0.88
+            );
+          }
+
+          if (dist < 68 && activeTokens < MAX_ATTACK_TOKENS) {
+            z.aiState = 'windup';
+            z.aiTimer = 0.25;
+            z.hasAttackToken = true;
+            activeTokens++;
+            const rMix = computeSpatialAudioMix(z.x, z.y, this.player.x, this.player.y);
+            this.sound.playTelegraphWarning('runner', z.variant, rMix.pan, Math.max(0.45, rMix.volume));
+          }
+        } else if (z.archetype === 'spitter') {
+          // Ranged kiter policy: keep 175-335px distance and lob toxic acid globs
+          if (dist < 175) {
+            moveX = -nx;
+            moveY = -ny;
+          } else if (dist <= 335) {
+            // Strafe around hunter
+            moveX = -ny * z.flankSign * 0.6;
+            moveY = nx * z.flankSign * 0.6;
+            if (activeTokens < MAX_ATTACK_TOKENS) {
+              z.aiState = 'windup';
+              z.aiTimer = 0.52;
+              z.hasAttackToken = true;
+              activeTokens++;
+              const sMix = computeSpatialAudioMix(z.x, z.y, this.player.x, this.player.y);
+              this.sound.playTelegraphWarning('spitter', z.variant, sMix.pan, Math.max(0.42, sMix.volume));
+            }
+          }
+        } else if (z.archetype === 'brute') {
+          // Heavy marcher -> telegraphed line-of-sight charge when within 230px
+          if (dist < 225 && dist > 55 && activeTokens < MAX_ATTACK_TOKENS) {
+            z.aiState = 'windup';
+            z.aiTimer = 0.58;
+            z.chargeDirX = nx;
+            z.chargeDirY = ny;
+            z.angle = Math.atan2(ny, nx);
+            z.facing = angleToDirection8(z.angle);
+            z.hasAttackToken = true;
+            activeTokens++;
+            const bMix = computeSpatialAudioMix(z.x, z.y, this.player.x, this.player.y);
+            this.sound.playTelegraphWarning('brute', z.variant, bMix.pan, Math.max(0.5, bMix.volume));
+          } else if (dist <= 55 && activeTokens < MAX_ATTACK_TOKENS) {
+            z.aiState = 'windup';
+            z.aiTimer = 0.36;
+            z.chargeDirX = nx;
+            z.chargeDirY = ny;
+            z.hasAttackToken = true;
+            activeTokens++;
+            const bMix = computeSpatialAudioMix(z.x, z.y, this.player.x, this.player.y);
+            this.sound.playTelegraphWarning('brute', z.variant, bMix.pan, Math.max(0.5, bMix.volume));
+          }
+        } else {
+          // Walker: relentless direct pursuit + telegraphed close swipe
+          if (dist < 56 && activeTokens < MAX_ATTACK_TOKENS) {
+            z.aiState = 'windup';
+            z.aiTimer = 0.34;
+            z.hasAttackToken = true;
+            activeTokens++;
+            const wMix = computeSpatialAudioMix(z.x, z.y, this.player.x, this.player.y);
+            this.sound.playTelegraphWarning('walker', z.variant, wMix.pan, Math.max(0.4, wMix.volume));
+          }
+        }
+
+        // Soft separation from neighboring zombies so hordes spread organically
+        let sepX = 0;
+        let sepY = 0;
+        for (let j = 0; j < this.zombies.length; j++) {
+          if (i === j) continue;
+          const other = this.zombies[j];
+          if (other.aiState === 'ko') continue;
+          const sdx = z.x - other.x;
+          const sdy = z.y - other.y;
+          const sDistSq = sdx * sdx + sdy * sdy;
+          const minSep = z.radius + other.radius + 6;
+          if (sDistSq > 0.1 && sDistSq < minSep * minSep) {
+            const sDist = Math.sqrt(sDistSq);
+            const push = (minSep - sDist) / minSep;
+            sepX += (sdx / sDist) * push;
+            sepY += (sdy / sDist) * push;
+          }
+        }
+
+        z.vx = (moveX + sepX * 0.9) * z.speed;
+        z.vy = (moveY + sepY * 0.9) * z.speed;
+        z.angle = Math.atan2(dy, dx);
+        z.facing = angleToDirection8(z.angle);
+      }
+
+      const nextX = z.x + (z.vx + z.knockVx) * dt;
+      const nextY = z.y + (z.vy + z.knockVy) * dt;
+      const obs = this.getZombieObstacles(nextX, nextY);
+      const res = resolveCircleObstacles(nextX, nextY, z.radius, obs);
+      const step = Math.hypot(res.x - z.x, res.y - z.y);
+      z.x = res.x;
+      z.y = res.y;
+      z.walkDist += step;
+
+      // Zombies blocked by hunter-placed barricades chew through them over time
+      for (let bIdx = 0; bIdx < this.playerBarricades.length; bIdx++) {
+        const bar = this.playerBarricades[bIdx];
+        const nearX = Math.max(bar.x, Math.min(z.x, bar.x + bar.w));
+        const nearY = Math.max(bar.y, Math.min(z.y, bar.y + bar.h));
+        if (Math.hypot(z.x - nearX, z.y - nearY) < z.radius + 9) {
+          bar.hp -= z.damage * dt * 1.35;
+          bar.hitFlash = 0.09;
+          if (Math.random() < dt * 5) {
+            this.spawnParticle(
+              nearX,
+              nearY - 6,
+              (Math.random() - 0.5) * 90,
+              (Math.random() - 0.5) * 90,
+              3,
+              '#a67b4b',
+              0.24,
+              0.88
+            );
+          }
+        }
+      }
+
+      // Brute & Boss charge slam shockwave on hitting obstacles
+      if ((z.archetype === 'brute' || z.isBoss) && z.aiState === 'attack' && res.collided) {
+        this.burstParticles(
+          z.x,
+          z.y,
+          z.isBoss ? 18 : 10,
+          z.isBoss ? ['#ff3d8b', '#ff8c42', '#ffd166'] : ['#f28c28', '#8c7e6d', '#d6b87c'],
+          60,
+          190,
+          3,
+          6,
+          0.18,
+          0.45
+        );
+        this.trauma = Math.min(0.65, this.trauma + (z.isBoss ? 0.26 : 0.12));
+        z.aiState = 'recover';
+        z.aiTimer = 0.9;
+        if (z.hasAttackToken) {
+          z.hasAttackToken = false;
+          activeTokens--;
+        }
+      }
+
+      // Contact shove/damage if crowding directly onto player
+      if (z.aiState === 'chase' && dist < z.radius + this.player.radius - 2) {
+        this.damagePlayer(Math.round(z.damage * 0.7), z.x, z.y, z);
+      }
+    }
+  }
+
+  private fireSpitterAcid(z: ZombieEntity, nx: number, ny: number): void {
+    const speed = 325;
+    // Slight predictive lead against moving hunter
+    const leadX = this.player.x + this.player.vx * 0.22 - z.x;
+    const leadY = this.player.y + this.player.vy * 0.22 - z.y;
+    const len = Math.hypot(leadX, leadY) || 1;
+    const dirX = len > 40 ? leadX / len : nx;
+    const dirY = len > 40 ? leadY / len : ny;
+
+    this.projectiles.push({
+      id: this.nextEntityId++,
+      fromPlayer: false,
+      x: z.x + dirX * 16,
+      y: z.y - 6 + dirY * 16,
+      vx: dirX * speed,
+      vy: dirY * speed,
+      radius: 7.5,
+      damage: z.damage,
+      life: 1.35,
+      maxLife: 1.35,
+      pierceLeft: 0,
+      hitIds: [],
+      color: '#7be04a',
+    });
+  }
+
+  private spawnAcidPool(x: number, y: number, damage: number): void {
+    if (this.acidPools.length > 14) {
+      this.acidPools.shift();
+    }
+    this.acidPools.push({
+      id: this.nextEntityId++,
+      x,
+      y,
+      radius: 34,
+      life: 3.6,
+      maxLife: 3.6,
+      tickTimer: 0.15,
+      damage: Math.max(4, Math.round(damage * 0.45)),
+    });
+    this.burstParticles(x, y, 8, ['#7be04a', '#48992a', '#d7ff99'], 40, 120, 2.5, 4.5, 0.16, 0.36);
+  }
+
+  private updateAcidPools(dt: number): void {
+    for (let i = this.acidPools.length - 1; i >= 0; i--) {
+      const pool = this.acidPools[i];
+      pool.life -= dt;
+      if (pool.life <= 0) {
+        this.acidPools.splice(i, 1);
+        continue;
+      }
+
+      if (Math.random() < dt * 4) {
+        const a = Math.random() * Math.PI * 2;
+        const r = Math.random() * pool.radius * 0.75;
+        this.spawnParticle(
+          pool.x + Math.cos(a) * r,
+          pool.y + Math.sin(a) * r,
+          0,
+          -18,
+          2.2,
+          '#9df765',
+          0.32,
+          0.95
+        );
+      }
+
+      pool.tickTimer -= dt;
+      if (pool.tickTimer <= 0) {
+        const d = Math.hypot(this.player.x - pool.x, this.player.y - pool.y);
+        if (d < pool.radius + this.player.radius * 0.4) {
+          this.damagePlayer(pool.damage, pool.x, pool.y);
+          pool.tickTimer = 0.75;
+        }
+      }
+    }
+  }
+
+  private damagePlayer(amount: number, srcX: number, srcY: number, attacker?: ZombieEntity): void {
+    const p = this.player;
+    if (p.invulnTimer > 0 || this.pendingGameOver || this.isRestingOnRoof || this.bossVictoryTimer > 0) return;
+    // Steel car cabin shields the hunter from zombie bites & acid while driving
+    if (this.activeVehicle) return;
+
+    const stats = this.getEffectivePlayerStats(
+      p.weaponBoostTimer > 0,
+      p.speedBoostTimer > 0
+    );
+    const vehicleArmor = 0;
+    const totalReduction = Math.min(
+      0.82,
+      stats.passiveDamageReduction + (p.protectionTimer > 0 ? 0.6 : 0) + vehicleArmor
+    );
+    const res = applyDamageToPlayer(p.hp, p.shield, amount, totalReduction);
+    if (res.hpDamage > 0 || res.absorbedByShield > 0) {
+      this.tookDamageThisRound = true;
+    }
+    p.hp = res.hp;
+    p.shield = res.shield;
+    p.shieldRegenDelay = 4.2;
+    p.invulnTimer = 0.58;
+    p.hurtFlash = 0.22;
+
+    // Post-Round-7 Bite Lifesteal: zombies heal for half of the hunter's lost HP
+    if (attacker && attacker.aiState !== 'ko' && res.hpDamage > 0 && this.round > MAX_SHOTS_SCALING_ROUND) {
+      const siphon = applyZombieBiteLifesteal(attacker.hp, attacker.maxHp, res.hpDamage, this.round);
+      if (siphon.healed > 0) {
+        attacker.hp = siphon.hp;
+        this.addFloatingText(attacker.x, attacker.y - 34, `+${siphon.healed} CAN`, '#ff6b7a', 1.04);
+        this.burstParticles(
+          attacker.x,
+          attacker.y - 10,
+          10,
+          ['#ff4d6d', '#6bf28d', '#ff99ac'],
+          45,
+          140,
+          2.5,
+          4.5,
+          0.22,
+          0.44
+        );
+      }
+    }
+
+    if (!this.activeVehicle) {
+      const pushAngle = Math.atan2(p.y - srcY, p.x - srcX);
+      const pushX = p.x + Math.cos(pushAngle) * 14;
+      const pushY = p.y + Math.sin(pushAngle) * 14;
+      const resolved = resolveCircleObstacles(pushX, pushY, p.radius, this.getNearbyObstacles(pushX, pushY));
+      p.x = resolved.x;
+      p.y = resolved.y;
+    }
+
+    const shieldOnly = res.hpDamage === 0 && res.absorbedByShield > 0;
+    this.sound.playPlayerHurt(shieldOnly);
+    triggerHaptic(shieldOnly ? 22 : 45, this.vibrationEnabled);
+    this.trauma = Math.min(1, this.trauma + (shieldOnly ? 0.28 : 0.55));
+    this.hitstopTimer = shieldOnly ? 0.025 : 0.045;
+
+    this.burstParticles(
+      p.x,
+      p.y - 8,
+      shieldOnly ? 10 : 14,
+      p.protectionTimer > 0
+        ? ['#6ef2ff', '#a5f8ff', '#ffffff']
+        : shieldOnly
+          ? ['#5eb0f5', '#a5d8ff', '#ffffff']
+          : ['#c93232', '#8f1c1c', '#f2a154'],
+      70,
+      200,
+      2.5,
+      5,
+      0.18,
+      0.4
+    );
+
+    if (res.hpDamage > 0) {
+      this.addFloatingText(p.x, p.y - 32, `-${Math.round(res.hpDamage)}`, '#f25757', 1.1);
+    } else if (res.absorbedByShield > 0) {
+      this.addFloatingText(p.x, p.y - 32, `KALKAN -${Math.round(res.absorbedByShield)}`, '#6bb8ff', 0.95);
+    }
+
+    if (res.dead) {
+      if (this.activeVehicle) {
+        this.exitVehicle(false);
+      }
+      const lifeRes = resolvePlayerDeathLife(this.lives);
+      this.lives = lifeRes.nextLives;
+      if (lifeRes.revived) {
+        // Second-Wind Revival: consume 1 life, restore full HP/Shield, 3s invulnerability, and shockwave nearby threats
+        p.hp = p.maxHp;
+        p.displayHp = p.maxHp;
+        p.shield = p.maxShield;
+        p.invulnTimer = 3.0;
+        p.hurtFlash = 0;
+
+        for (let i = this.acidPools.length - 1; i >= 0; i--) {
+          if (Math.hypot(this.acidPools[i].x - p.x, this.acidPools[i].y - p.y) < 300) {
+            this.acidPools.splice(i, 1);
+          }
+        }
+        for (let i = 0; i < this.zombies.length; i++) {
+          const z = this.zombies[i];
+          if (z.aiState === 'ko') continue;
+          const d = Math.hypot(z.x - p.x, z.y - p.y);
+          if (d < 280) {
+            const ang = Math.atan2(z.y - p.y, z.x - p.x);
+            z.knockVx = Math.cos(ang) * 460;
+            z.knockVy = Math.sin(ang) * 460;
+            if (!z.isBoss && d < 140) {
+              z.aiState = 'ko';
+              z.koTimer = 0.25;
+              z.hasAttackToken = false;
+            }
+          }
+        }
+
+        this.burstParticles(
+          p.x,
+          p.y - 6,
+          28,
+          ['#ffd166', '#6bf2c8', '#ffffff', '#ff9e44'],
+          95,
+          290,
+          3.5,
+          6.5,
+          0.26,
+          0.62
+        );
+        this.trauma = 0.62;
+        this.hitstopTimer = 0.06;
+        this.sound.playChestOpen();
+        this.addFloatingText(
+          p.x,
+          p.y - 44,
+          `CAN HAKKI KULLANILDI! (${this.lives} KALDI)`,
+          '#ffd166',
+          1.22
+        );
+        this.activeToast = {
+          id: this.nextToastId++,
+          type: 'health',
+          title: `Can Hakkı Kullanıldı! (${this.lives}/${MAX_LIVES})`,
+          detail: 'Can ve kalkan yenilendi · 3sn dokunulmazlık aktif!',
+        };
+        this.toastTimer = 3.5;
+      } else {
+        this.pendingGameOver = true;
+        this.defeatDelayTimer = 0.55;
+        this.clearInputs();
+        this.sound.playGameOver();
+      }
+    }
+
+    this.pushHudSnapshot();
+  }
+
+  // ---- Projectiles ----
+  private updateProjectiles(dt: number): void {
+    for (let i = this.projectiles.length - 1; i >= 0; i--) {
+      const b = this.projectiles[i];
+      b.life -= dt;
+      b.x += b.vx * dt;
+      b.y += b.vy * dt;
+
+      if (b.life <= 0) {
+        if (!b.fromPlayer) {
+          this.spawnAcidPool(b.x, b.y, b.damage);
+        }
+        this.projectiles.splice(i, 1);
+        continue;
+      }
+
+      // Wall impact check
+      const obs = this.getNearbyObstacles(b.x, b.y);
+      if (pointCollidesWithObstacles(b.x, b.y, b.radius, obs)) {
+        if (!b.fromPlayer) {
+          this.spawnAcidPool(b.x, b.y, b.damage);
+        } else {
+          if (b.splashRadius && b.splashRadius > 0) {
+            this.detonateSplashShell(b.x, b.y, b.splashRadius, b.damage);
+          } else {
+            this.burstParticles(b.x, b.y, 5, ['#d6b87c', '#7a756c', '#e8a248'], 40, 140, 2, 3.5, 0.1, 0.25);
+          }
+        }
+        this.projectiles.splice(i, 1);
+        continue;
+      }
+
+      if (b.fromPlayer) {
+        // Check explosive fuel barrel shot-to-detonate
+        let hitBarrel = false;
+        for (const list of this.explosiveBarrels.values()) {
+          for (let j = 0; j < list.length; j++) {
+            const barrel = list[j];
+            if (barrel.exploded) continue;
+            if (Math.hypot(b.x - barrel.x, b.y - barrel.y) < barrel.radius + b.radius + 8) {
+              this.detonateExplosiveBarrel(barrel);
+              this.projectiles.splice(i, 1);
+              b.life = 0;
+              hitBarrel = true;
+              break;
+            }
+          }
+          if (hitBarrel) break;
+        }
+        if (b.life <= 0) continue;
+
+        // Check surprise chest shot-to-open
+        for (const chest of this.chests.values()) {
+          if (chest.opened) continue;
+          if (Math.hypot(b.x - chest.x, b.y - chest.y) < 24) {
+            this.openSurpriseChest(chest);
+            this.projectiles.splice(i, 1);
+            b.life = 0;
+            break;
+          }
+        }
+        if (b.life <= 0) continue;
+
+        // Check zombie hits
+        let destroyed = false;
+        for (let zIdx = 0; zIdx < this.zombies.length; zIdx++) {
+          const z = this.zombies[zIdx];
+          if (z.aiState === 'ko' || b.hitIds.includes(z.id)) continue;
+
+          const hitDist = z.radius + b.radius + 5;
+          const dx = b.x - z.x;
+          const dy = b.y - (z.y - 6);
+          if (dx * dx + dy * dy <= hitDist * hitDist) {
+            b.hitIds.push(z.id);
+            if (b.splashRadius && b.splashRadius > 0) {
+              this.detonateSplashShell(b.x, b.y, b.splashRadius, b.damage);
+              destroyed = true;
+              break;
+            }
+            this.hitZombie(z, b.damage, b.vx, b.vy);
+            if (b.pierceLeft > 0) {
+              b.pierceLeft--;
+            } else {
+              destroyed = true;
+              break;
+            }
+          }
+        }
+        if (destroyed) {
+          this.projectiles.splice(i, 1);
+        }
+      } else {
+        // Enemy acid projectile vs Hunter
+        const d = Math.hypot(b.x - this.player.x, b.y - (this.player.y - 6));
+        if (d < this.player.radius + b.radius) {
+          this.damagePlayer(b.damage, b.x, b.y);
+          this.spawnAcidPool(b.x, b.y, b.damage);
+          this.projectiles.splice(i, 1);
+        }
+      }
+    }
+  }
+
+  private hitZombie(
+    z: ZombieEntity,
+    damage: number,
+    bvx: number,
+    bvy: number,
+    fromVehicleRam = false
+  ): void {
+    const effectiveArmor = fromVehicleRam && !z.isBoss ? 0 : z.armor;
+    const dmgRes = applyDamageToZombie(z.hp, damage, effectiveArmor);
+    z.hp = dmgRes.hp;
+    z.hitFlash = 0.08;
+
+    const bLen = Math.hypot(bvx, bvy) || 1;
+    const kb = (fromVehicleRam ? 320 : 195) * (fromVehicleRam && !z.isBoss ? 1 : z.knockbackResist);
+    z.knockVx += (bvx / bLen) * kb;
+    z.knockVy += (bvy / bLen) * kb;
+
+    this.burstParticles(
+      z.x,
+      z.y - 10,
+      fromVehicleRam ? 12 : 6,
+      z.archetype === 'spitter'
+        ? ['#7be04a', '#3c6e26', '#26331c']
+        : z.archetype === 'brute'
+          ? ['#f2b35e', '#9e2424', '#c95b3c']
+          : ['#9e2424', '#631414', '#c95b3c'],
+      60,
+      fromVehicleRam ? 240 : 190,
+      2.5,
+      fromVehicleRam ? 5.5 : 4.5,
+      0.16,
+      0.38
+    );
+
+    if (dmgRes.killed) {
+      // Zombie killed -> KO topple transition into grounded corpse remnant + coins + score!
+      z.aiState = 'ko';
+      z.koTimer = fromVehicleRam ? 0.28 : 0.34;
+      z.hasAttackToken = false;
+      z.knockVx = (bvx / bLen) * (fromVehicleRam ? 360 : 220);
+      z.knockVy = (bvy / bLen) * (fromVehicleRam ? 360 : 220);
+
+      this.kills += 1;
+      this.roundKills += 1;
+      this.combo += 1;
+      this.comboTimer = 3.2;
+
+      this.recordDailyMissionEvent({
+        type: 'zombie_killed',
+        archetype: z.archetype,
+        hunterId: this.hunterId,
+        fromVehicleRam,
+        combo: this.combo,
+      });
+
+      const gainedScore = calculateKillScore(z.scoreValue, this.combo);
+      this.score += gainedScore;
+      if (this.score > this.bestScore) {
+        this.bestScore = this.score;
+      }
+
+      // Drop collectible coins
+      const coinCount = z.isBoss ? 8 : z.archetype === 'brute' ? 3 : z.archetype === 'spitter' ? 2 : 1;
+      const valueEach = Math.max(2, Math.round(z.coinDrop / coinCount));
+      for (let c = 0; c < coinCount; c++) {
+        const a = Math.random() * Math.PI * 2;
+        const sp = 55 + Math.random() * (z.isBoss ? 120 : 65);
+        this.coinPickups.push({
+          id: this.nextEntityId++,
+          x: z.x,
+          y: z.y,
+          vx: Math.cos(a) * sp,
+          vy: Math.sin(a) * sp,
+          value: valueEach,
+          age: 0,
+          magnetized: Boolean(z.isBoss),
+        });
+      }
+
+      // Rare Chrono Watch drop from slain Boss (45%) or Armored Brute (6%)
+      if ((z.isBoss && Math.random() < 0.45) || (z.archetype === 'brute' && Math.random() < 0.06)) {
+        const dropKey = `drop_${z.id}`;
+        this.chronoWatches.set(dropKey, {
+          id: dropKey,
+          x: z.x + 12,
+          y: z.y + 8,
+          chunkKey: dropKey,
+          collected: false,
+          pulsePhase: Math.random() * 6.28,
+        });
+      }
+
+      this.burstParticles(
+        z.x,
+        z.y - 8,
+        z.isBoss ? 40 : 16,
+        z.isBoss
+          ? ['#ff3d8b', '#ffd166', '#ff8c42', '#ffffff']
+          : z.archetype === 'spitter'
+            ? ['#7be04a', '#48992a', '#2c4a1d', '#d7ff99']
+            : ['#a82424', '#591212', '#3a4236', '#d69747'],
+        75,
+        z.isBoss ? 340 : 250,
+        3,
+        z.isBoss ? 8 : 6,
+        0.22,
+        z.isBoss ? 0.8 : 0.48
+      );
+
+      const spec = getZombieArchetypeSpec(z.archetype);
+      const killLabel = z.isBoss
+        ? `ANA BOSS YOK EDİLDİ! +${gainedScore}`
+        : z.archetype === 'walker'
+          ? this.combo >= 3
+            ? `+${gainedScore} x${this.combo}`
+            : `+${gainedScore}`
+          : `${spec.label.toUpperCase()} +${gainedScore}`;
+
+      this.addFloatingText(
+        z.x,
+        z.y - 26,
+        killLabel,
+        z.isBoss
+          ? '#ffd166'
+          : z.archetype === 'walker'
+            ? this.combo >= 3
+              ? '#f7c95c'
+              : '#ede6d8'
+            : spec.accentColor,
+        z.isBoss ? 1.38 : z.archetype === 'brute' ? 1.15 : this.combo >= 3 ? 1.08 : 0.96
+      );
+
+      const zAudioMix = computeSpatialAudioMix(z.x, z.y, this.player.x, this.player.y, 820);
+      if (z.isBoss) {
+        this.bossDefeated = true;
+        this.bossVictoryTimer = 1.45;
+        this.hitstopTimer = 0.08;
+        this.trauma = 0.9;
+        this.sound.playZombieKill('boss', z.variant, zAudioMix.pan, 1);
+        this.sound.playRoundComplete();
+        this.activeToast = {
+          id: this.nextToastId++,
+          type: 'weapon',
+          title: 'Ana Boss Yok Edildi!',
+          detail: 'Kıyamet Tiranı devrildi! İkmal mağazasına geçiliyor...',
+        };
+        this.toastTimer = 3.2;
+        this.pushHudSnapshot();
+      } else {
+        this.hitstopTimer = z.archetype === 'brute' ? 0.055 : 0.03;
+        this.trauma = Math.min(0.85, this.trauma + (z.archetype === 'brute' ? 0.36 : 0.16));
+        this.sound.playZombieKill(z.archetype, z.variant, zAudioMix.pan, Math.max(0.36, zAudioMix.volume));
+      }
+    } else {
+      const hitMix = computeSpatialAudioMix(z.x, z.y, this.player.x, this.player.y, 820);
+      this.sound.playZombieHit(z.archetype, hitMix.pan, Math.max(0.35, hitMix.volume));
+    }
+  }
+
+  // ---- Coins & Surprise Chests ----
+  private updateCoins(dt: number): void {
+    const magnetRange = 135;
+    for (let i = this.coinPickups.length - 1; i >= 0; i--) {
+      const c = this.coinPickups[i];
+      c.age += dt;
+      c.x += c.vx * dt;
+      c.y += c.vy * dt;
+      c.vx *= Math.pow(0.04, dt);
+      c.vy *= Math.pow(0.04, dt);
+
+      const dx = this.player.x - c.x;
+      const dy = this.player.y - c.y;
+      const dist = Math.hypot(dx, dy);
+
+      if (dist < magnetRange) {
+        c.magnetized = true;
+      }
+
+      if (c.magnetized && dist > 1) {
+        const pullSpeed = 420;
+        c.x += (dx / dist) * pullSpeed * dt;
+        c.y += (dy / dist) * pullSpeed * dt;
+      }
+
+      if (dist < this.player.radius + 14) {
+        this.coins += c.value;
+        this.score += c.value * 2;
+        this.sound.playCoin();
+        this.addFloatingText(c.x, c.y - 16, `+${c.value} Altın`, '#f5cb5c', 0.9);
+        this.burstParticles(c.x, c.y, 4, ['#ffe285', '#e5a92e'], 40, 100, 2, 3, 0.15, 0.28);
+        this.coinPickups.splice(i, 1);
+      } else if (c.age > 35) {
+        this.coinPickups.splice(i, 1);
+      }
+    }
+  }
+
+  private updateChests(dt: number): void {
+    for (const chest of this.chests.values()) {
+      if (chest.opened) {
+        chest.openAnim = Math.min(1, chest.openAnim + dt * 2.5);
+        continue;
+      }
+      const dist = Math.hypot(this.player.x - chest.x, this.player.y - chest.y);
+      if (dist < this.player.radius + 26) {
+        this.openSurpriseChest(chest);
+      }
+    }
+  }
+
+  private openSurpriseChest(chest: SurpriseChest): void {
+    if (chest.opened) return;
+    chest.opened = true;
+    chest.openAnim = 0.05;
+
+    const outcome = applySurpriseChestReward(chest.rewardType, this.upgrades);
+    this.upgrades = outcome.upgrades;
+    const stats = computePlayerStats(this.upgrades, false, false, this.hunterId);
+    this.player.maxHp = stats.maxHp;
+    this.player.maxShield = stats.maxShield;
+
+    if (outcome.hpHeal > 0) {
+      this.player.hp = Math.min(stats.maxHp, this.player.hp + outcome.hpHeal);
+      this.player.displayHp = this.player.hp;
+    }
+    if (outcome.shieldRestore > 0) {
+      this.player.shield = Math.min(stats.maxShield, this.player.shield + outcome.shieldRestore);
+    }
+    if (outcome.weaponBoostDuration > 0) {
+      this.player.weaponBoostTimer = Math.max(this.player.weaponBoostTimer, outcome.weaponBoostDuration);
+    }
+    if (outcome.speedBoostDuration > 0) {
+      this.player.speedBoostTimer = Math.max(this.player.speedBoostTimer, outcome.speedBoostDuration);
+    }
+    if (outcome.protectionDuration > 0) {
+      this.player.protectionTimer = Math.max(this.player.protectionTimer, outcome.protectionDuration);
+      this.burstParticles(
+        this.player.x,
+        this.player.y - 10,
+        20,
+        ['#6ef2ff', '#a8f9ff', '#ffd166', '#ffffff'],
+        70,
+        210,
+        3,
+        5.5,
+        0.25,
+        0.55
+      );
+      this.addFloatingText(this.player.x, this.player.y - 46, 'SÜPER KORUMA (-%60 HASAR)!', '#6ef2ff', 1.18);
+    }
+
+    this.coins += outcome.bonusCoins;
+    this.score += 120;
+    this.recordDailyMissionEvent({ type: 'chest_opened' });
+
+    this.activeToast = {
+      id: this.nextToastId++,
+      type: chest.rewardType,
+      title: outcome.title,
+      detail: outcome.detail,
+    };
+    this.toastTimer = outcome.protectionDuration > 0 ? 4.4 : 3.6;
+
+    this.sound.playChestOpen();
+    this.trauma = Math.min(0.6, this.trauma + 0.18);
+    this.burstParticles(
+      chest.x,
+      chest.y,
+      24,
+      ['#ffd166', '#f2a93b', '#876542', '#ffffff'],
+      80,
+      260,
+      3,
+      6,
+      0.28,
+      0.6
+    );
+    this.addFloatingText(chest.x, chest.y - 30, outcome.title, '#ffd166', 1.15);
+    this.pushHudSnapshot();
+  }
+
+  private updateParticlesAndTexts(dt: number): void {
+    for (let i = 0; i < this.particles.length; i++) {
+      const p = this.particles[i];
+      if (!p.active) continue;
+      p.life -= dt;
+      if (p.life <= 0) {
+        p.active = false;
+        continue;
+      }
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.vy += p.gravity * dt;
+      p.vx *= Math.pow(p.drag, dt * 60);
+      p.vy *= Math.pow(p.drag, dt * 60);
+      p.alpha = p.life / p.maxLife;
+    }
+
+    for (let i = this.floatingTexts.length - 1; i >= 0; i--) {
+      const ft = this.floatingTexts[i];
+      ft.life -= dt;
+      ft.y += ft.vy * dt;
+      if (ft.life <= 0) this.floatingTexts.splice(i, 1);
+    }
+  }
+
+  // ---- HUD Snapshot Packaging ----
+  private detonateSplashShell(x: number, y: number, radius: number, damage: number): void {
+    this.burstParticles(
+      x,
+      y - 6,
+      26,
+      ['#ff5e3a', '#ffd166', '#ff9f43', '#423c37'],
+      80,
+      260,
+      3.5,
+      7.5,
+      0.22,
+      0.56
+    );
+    this.sound.playExplosion(0);
+    this.trauma = Math.min(0.85, this.trauma + 0.34);
+    triggerHaptic(32, this.vibrationEnabled);
+    for (let i = 0; i < this.zombies.length; i++) {
+      const z = this.zombies[i];
+      if (z.aiState === 'ko') continue;
+      const dist = Math.hypot(z.x - x, z.y - y);
+      if (dist <= radius + z.radius) {
+        const falloff = 1 - Math.max(0, dist / (radius + z.radius)) * 0.4;
+        const angle = Math.atan2(z.y - y, z.x - x);
+        this.hitZombie(z, Math.round(damage * falloff), Math.cos(angle) * 320, Math.sin(angle) * 320);
+      }
+    }
+  }
+
+  private updateChronoWatches(): void {
+    const px = this.player.x;
+    const py = this.player.y;
+    for (const w of this.chronoWatches.values()) {
+      if (w.collected) continue;
+      if (Math.hypot(w.x - px, w.y - py) < 38) {
+        w.collected = true;
+        this.timeWatchCharges += 1;
+        this.sound.playChestOpen();
+        triggerHaptic([28, 25, 45], this.vibrationEnabled);
+        this.addFloatingText(w.x, w.y - 32, '+1 ZAMAN SAATİ! [T]', '#72f4ff', 1.24);
+        this.burstParticles(
+          w.x,
+          w.y - 10,
+          20,
+          ['#5ef2ff', '#a8fbff', '#ffd166', '#2188c4'],
+          60,
+          190,
+          2.5,
+          5.5,
+          0.24,
+          0.55
+        );
+        this.activeToast = {
+          id: this.nextToastId++,
+          type: 'shield',
+          title: 'Zaman Saati Bulundu!',
+          detail: 'İstediğin an [T] ile zamanı dondur ve bir zombinin üstünü büyüteçle ara!',
+        };
+        this.toastTimer = 3.6;
+        this.pushHudSnapshot();
+      }
+    }
+  }
+
+  private pushHudSnapshot(): void {
+    const p = this.player;
+    const stats = this.getEffectivePlayerStats(
+      p.weaponBoostTimer > 0,
+      p.speedBoostTimer > 0
+    );
+
+    // Find nearest unopened surprise chest for compass guidance
+    let nearestChestAngle: number | null = null;
+    let nearestChestDist: number | null = null;
+    for (const chest of this.chests.values()) {
+      if (chest.opened) continue;
+      const d = Math.hypot(chest.x - p.x, chest.y - p.y);
+      if (nearestChestDist === null || d < nearestChestDist) {
+        nearestChestDist = d;
+        nearestChestAngle = Math.atan2(chest.y - p.y, chest.x - p.x);
+      }
+    }
+
+    // Minimap blips within 680px radius
+    const radarRange = 680;
+    const minimapBlips: MinimapBlip[] = [];
+    for (let i = 0; i < this.zombies.length; i++) {
+      const z = this.zombies[i];
+      if (z.aiState === 'ko') continue;
+      const dx = z.x - p.x;
+      const dy = z.y - p.y;
+      if (dx * dx + dy * dy <= radarRange * radarRange) {
+        minimapBlips.push({
+          dx: dx / radarRange,
+          dy: dy / radarRange,
+          kind: z.archetype,
+        });
+      }
+    }
+    for (const chest of this.chests.values()) {
+      if (chest.opened) continue;
+      const dx = chest.x - p.x;
+      const dy = chest.y - p.y;
+      if (dx * dx + dy * dy <= radarRange * radarRange) {
+        minimapBlips.push({
+          dx: dx / radarRange,
+          dy: dy / radarRange,
+          kind: 'chest',
+        });
+      }
+    }
+
+    for (const list of this.materialPickups.values()) {
+      for (let i = 0; i < list.length; i++) {
+        const m = list[i];
+        if (m.collected) continue;
+        const dx = m.x - p.x;
+        const dy = m.y - p.y;
+        if (dx * dx + dy * dy <= radarRange * radarRange) {
+          minimapBlips.push({
+            dx: dx / radarRange,
+            dy: dy / radarRange,
+            kind: 'material',
+          });
+        }
+      }
+    }
+
+    for (let i = 0; i < this.vehicles.length; i++) {
+      const v = this.vehicles[i];
+      if (v.depleted || v.fuel <= 0 || v === this.activeVehicle) continue;
+      const dx = v.x - p.x;
+      const dy = v.y - p.y;
+      if (dx * dx + dy * dy <= radarRange * radarRange) {
+        minimapBlips.push({
+          dx: dx / radarRange,
+          dy: dy / radarRange,
+          kind: 'vehicle',
+        });
+      }
+    }
+
+    for (const w of this.chronoWatches.values()) {
+      if (w.collected) continue;
+      const dx = w.x - p.x;
+      const dy = w.y - p.y;
+      if (dx * dx + dy * dy <= radarRange * radarRange) {
+        minimapBlips.push({
+          dx: dx / radarRange,
+          dy: dy / radarRange,
+          kind: 'chrono_watch',
+        });
+      }
+    }
+
+    const nearbyObs = this.getNearbyObstacles(p.x, p.y);
+    const minimapObstacles: Array<{ dx: number; dy: number; w: number; h: number; isSafeHouse?: boolean }> = [];
+    for (let i = 0; i < nearbyObs.length; i++) {
+      const o = nearbyObs[i];
+      if (o.kind !== 'building') continue;
+      const cx = o.x + o.w * 0.5 - p.x;
+      const cy = o.y + o.h * 0.5 - p.y;
+      if (Math.abs(cx) < radarRange && Math.abs(cy) < radarRange) {
+        minimapObstacles.push({
+          dx: (o.x - p.x) / radarRange,
+          dy: (o.y - p.y) / radarRange,
+          w: o.w / radarRange,
+          h: o.h / radarRange,
+          isSafeHouse: o.isSafeHouse,
+        });
+      }
+    }
+
+    const activeBoss = this.zombies.find((z) => z.isBoss && z.aiState !== 'ko') ?? null;
+    const activeVehSpec = this.activeVehicle ? getVehicleModelSpec(this.activeVehicle.variant) : null;
+    const livingZombiesCount = this.zombies.reduce((sum, z) => sum + (z.aiState === 'ko' ? 0 : 1), 0);
+
+    this.callbacks.onHudUpdate({
+      phase: this.phase,
+      round: this.round,
+      timeRemaining: this.timeRemaining,
+      roundDuration: this.roundDuration,
+      score: Math.round(this.score),
+      bestScore: Math.round(this.bestScore),
+      coins: Math.round(this.coins),
+      kills: this.kills,
+      roundKills: this.roundKills,
+      combo: this.combo,
+      lives: this.lives,
+      maxLives: MAX_LIVES,
+      hp: Math.round(p.hp),
+      displayHp: Math.round(p.displayHp),
+      maxHp: Math.round(p.maxHp),
+      shield: Math.round(p.shield),
+      maxShield: Math.round(p.maxShield),
+      upgrades: { ...this.upgrades },
+      hunterId: this.hunterId,
+      characterSkinId: this.characterSkinId,
+      weaponName: stats.weaponName,
+      speedBoostActive: p.speedBoostTimer > 0,
+      weaponBoostActive: p.weaponBoostTimer > 0,
+      protectionActive: p.protectionTimer > 0,
+      protectionRemaining: Math.ceil(p.protectionTimer),
+      hasSuperOrb: hasSuperOrb(this.upgrades),
+      isBossRound: isBossRound(this.round),
+      bossName: activeBoss ? (activeBoss.bossName ?? getZombieArchetypeSpec('boss').label) : null,
+      bossTier: activeBoss?.bossTier ?? 0,
+      bossArmorPct: activeBoss ? Math.round(activeBoss.armor * 100) : 0,
+      bossHp: activeBoss ? Math.round(activeBoss.hp) : 0,
+      bossMaxHp: activeBoss ? Math.round(activeBoss.maxHp) : 0,
+      bossDefeated: this.bossDefeated,
+      chunksDiscovered: this.discoveredChunks.size,
+      nearestChestAngle,
+      nearestChestDist: nearestChestDist !== null ? Math.round(nearestChestDist) : null,
+      chestToast: this.activeToast,
+      materials: this.materials,
+      activeBarricadeCount: this.playerBarricades.length,
+      nearSafeHouse: this.nearbySafeHouse !== null,
+      isRestingOnRoof: this.isRestingOnRoof,
+      houseInterior: this.activeHouseInterior
+        ? {
+            ...this.activeHouseInterior,
+            spots: this.activeHouseInterior.spots.map((s) => ({ ...s })),
+            survivor: this.activeHouseInterior.survivor
+              ? { ...this.activeHouseInterior.survivor }
+              : null,
+          }
+        : null,
+      inVehicle: this.activeVehicle !== null,
+      nearVehicle: this.nearbyVehicle !== null,
+      vehicleFuel: this.activeVehicle ? this.activeVehicle.fuel : 0,
+      vehicleMaxFuel: this.activeVehicle ? this.activeVehicle.maxFuel : VEHICLE_MAX_FUEL,
+      vehicleSpeedKmh: this.activeVehicle ? Math.round(this.activeVehicle.speed * 0.24) : 0,
+      vehicleName: activeVehSpec ? activeVehSpec.nameTr : null,
+      vehicleHasTurret: Boolean(activeVehSpec?.hasTurret),
+      equippedWeaponId: this.equippedWeaponId,
+      weaponLevels: { ...this.weaponLevels },
+      equippedOutfitId: this.equippedOutfitId,
+      highestLevelReached: this.highestLevelReached,
+      timeWatchCharges: this.timeWatchCharges,
+      timeFrozen: this.phase === 'time_freeze',
+      frozenZombieCount: livingZombiesCount,
+      zombieInspection: this.zombieInspection
+        ? {
+            ...this.zombieInspection,
+            spots: this.zombieInspection.spots.map((s) => ({ ...s })),
+          }
+        : null,
+      lifestealActive: this.round > MAX_SHOTS_SCALING_ROUND,
+      autoFire: this.autoFire,
+      muted: this.sound.isMuted(),
+      dailyMission: { ...this.dailyMission },
+      missionToast: this.missionToast,
+      tookDamageThisRound: this.tookDamageThisRound,
+      minimapBlips,
+      minimapObstacles,
+    });
+  }
+
+  private refreshDailyMissionIfRolledOver(): void {
+    const activeDate = this.dailyDateOverride ?? getLocalDateKey();
+    if (this.dailyMission.dateKey !== activeDate) {
+      this.dailyMission = loadDailyMissionState(
+        activeDate,
+        this.dailyMissionIdOverride,
+        this.dailyTargetOverride
+      );
+    }
+  }
+
+  private recordDailyMissionEvent(event: DailyMissionEvent): void {
+    this.refreshDailyMissionIfRolledOver();
+    const res = applyDailyMissionEvent(this.dailyMission, event);
+    if (!res.changed) return;
+
+    this.dailyMission = res.state;
+    saveDailyMissionState(this.dailyMission);
+
+    if (res.justCompleted && res.rewardCoins > 0) {
+      this.coins += res.rewardCoins;
+      this.missionToast = {
+        id: this.nextToastId++,
+        title: this.dailyMission.title,
+        rewardCoins: res.rewardCoins,
+      };
+      this.missionToastTimer = 4.8;
+      this.sound.playMissionComplete();
+      this.trauma = Math.min(0.55, this.trauma + 0.14);
+      this.burstParticles(
+        this.player.x,
+        this.player.y - 12,
+        26,
+        ['#ffd166', '#f7b731', '#6ef2c8', '#ffffff'],
+        75,
+        240,
+        3,
+        6,
+        0.26,
+        0.62
+      );
+      this.addFloatingText(
+        this.player.x,
+        this.player.y - 50,
+        `GÜNLÜK GÖREV +${res.rewardCoins} ALTIN!`,
+        '#ffd166',
+        1.25
+      );
+      this.pushHudSnapshot();
+    }
+  }
+
+  // ---- 2.5D Oblique 3/4 Canvas2D Rendering ----
+  private render(): void {
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.scale(this.dpr, this.dpr);
+
+    // Clear with deep charcoal night ground
+    ctx.fillStyle = '#141618';
+    ctx.fillRect(0, 0, this.viewWidth, this.viewHeight);
+
+    // Trauma-squared camera shake
+    const shakeMag = this.trauma * this.trauma * 13;
+    const shakeX = (Math.random() * 2 - 1) * shakeMag;
+    const shakeY = (Math.random() * 2 - 1) * shakeMag;
+
+    const S = WORLD_PERSPECTIVE_Y;
+    const halfW = this.viewWidth * 0.5;
+    const halfHWorld = (this.viewHeight * 0.5) / S;
+
+    const camLeft = this.camX - halfW;
+    const camRight = this.camX + halfW;
+    const camTopWorld = this.camY - halfHWorld;
+    const camBottomWorld = this.camY + halfHWorld;
+
+    // Expanded chunk bounds account for oblique Y foreshortening & tall upward building extrusion
+    const minCx = worldToChunkCoord(camLeft - 140);
+    const maxCx = worldToChunkCoord(camRight + 140);
+    const minCy = worldToChunkCoord(camTopWorld - 140);
+    const maxCy = worldToChunkCoord(camBottomWorld + 320);
+
+    // ---- PASS A: Tilted Ground Plane (scaled by WORLD_PERSPECTIVE_Y = 0.8) ----
+    ctx.save();
+    ctx.translate(halfW + shakeX, this.viewHeight * 0.5 + shakeY);
+    ctx.scale(1, S);
+    ctx.translate(-this.camX, -this.camY);
+
+    for (let cy = minCy; cy <= maxCy; cy++) {
+      for (let cx = minCx; cx <= maxCx; cx++) {
+        const chunk = this.chunks.get(getChunkKey(cx, cy));
+        if (chunk) {
+          this.cityRenderer.renderChunkGround(ctx, chunk);
+        }
+      }
+    }
+
+    for (let cy = minCy; cy <= maxCy; cy++) {
+      for (let cx = minCx; cx <= maxCx; cx++) {
+        const chunk = this.chunks.get(getChunkKey(cx, cy));
+        if (chunk) {
+          this.cityRenderer.renderChunkCastShadows(ctx, chunk);
+          this.cityRenderer.renderAnimatedGroundProps(ctx, chunk, this.worldTime);
+        }
+      }
+    }
+
+    this.renderAcidPools(ctx);
+    this.renderTelegraphs(ctx);
+    // Tactical weapon flashlight beam sweeping the wet asphalt ahead of the hunter
+    if (this.phase === 'playing' && !this.isRestingOnRoof && !this.activeVehicle) {
+      this.renderTacticalFlashlight(ctx);
+    }
+    ctx.restore();
+
+    // ---- PASS B: Upright 1:1 2.5D Y-Sorted Depth Pass ----
+    ctx.save();
+    ctx.translate(halfW + shakeX - this.camX, this.viewHeight * 0.5 + shakeY - this.camY * S);
+
+    // 0. Grounded fallen zombie corpse remnants & spent bouncing shell casings
+    this.renderCorpses(ctx, camLeft, camRight, camTopWorld, camBottomWorld);
+    this.renderShellCasings(ctx);
+
+    const drawList: Array<{ sortY: number; draw: () => void }> = [];
+    const p = this.player;
+
+    // 1. Buildings, static barricades, and vertical city props
+    for (let cy = minCy; cy <= maxCy; cy++) {
+      for (let cx = minCx; cx <= maxCx; cx++) {
+        const chunk = this.chunks.get(getChunkKey(cx, cy));
+        if (!chunk) continue;
+
+        for (let i = 0; i < chunk.obstacles.length; i++) {
+          const o = chunk.obstacles[i];
+          if (o.kind === 'building') {
+            const isRestingHere = this.isRestingOnRoof && this.restingBuilding === o;
+            const highlightSafeHouse = Boolean(o.isSafeHouse && this.nearbySafeHouse === o);
+            const extH = getBuildingExtrusionHeight(o);
+            const skewX = getBuildingSideSkew(extH);
+            const fadeBehindPlayer =
+              !this.isRestingOnRoof &&
+              p.y < o.y + o.h &&
+              p.x > o.x - skewX - 24 &&
+              p.x < o.x + o.w + 18 &&
+              p.y * S > o.y * S - extH - 24 &&
+              p.y * S < (o.y + o.h) * S;
+
+            drawList.push({
+              sortY: o.y + o.h,
+              draw: () => {
+                this.cityRenderer.renderBuilding3D(ctx, o, this.worldTime, {
+                  fadeBehindPlayer,
+                  highlightSafeHouse,
+                  isRestingHere,
+                });
+                // When resting on this Safe-House roof, draw Hunter standing on the elevated roof deck!
+                if (isRestingHere) {
+                  const roofX = o.x - skewX + o.w * 0.5;
+                  const roofY = (o.y + o.h * 0.5) * S - extH;
+                  this.renderPlayer(ctx, roofX, roofY);
+                }
+              },
+            });
+          } else if (o.kind === 'car') {
+            drawList.push({
+              sortY: o.y + o.h,
+              draw: () => this.cityRenderer.renderWreckedCar3D(ctx, o),
+            });
+          } else if (o.kind === 'barricade') {
+            drawList.push({
+              sortY: o.y + o.h,
+              draw: () => this.cityRenderer.renderStaticBarricade3D(ctx, o),
+            });
+          }
+        }
+
+        for (let i = 0; i < chunk.props.length; i++) {
+          const prop = chunk.props[i];
+          if (prop.kind === 'tree') {
+            drawList.push({
+              sortY: prop.y,
+              draw: () => this.cityRenderer.renderDeadTree3D(ctx, prop, this.worldTime),
+            });
+          } else if (prop.kind === 'crate_pile') {
+            drawList.push({
+              sortY: prop.y,
+              draw: () => this.cityRenderer.renderCratePile3D(ctx, prop),
+            });
+          } else if (prop.kind === 'barrel_fire') {
+            drawList.push({
+              sortY: prop.y,
+              draw: () => this.cityRenderer.renderFireBarrel3D(ctx, prop, this.worldTime),
+            });
+          } else if (prop.kind === 'lamp') {
+            drawList.push({
+              sortY: prop.y,
+              draw: () => this.cityRenderer.renderStreetLamp3D(ctx, prop, this.worldTime),
+            });
+          }
+        }
+      }
+    }
+
+    // 1b. Interactive 2.5D Drivable Street Vehicles
+    for (let i = 0; i < this.vehicles.length; i++) {
+      const v = this.vehicles[i];
+      if (
+        v.x < camLeft - 140 ||
+        v.x > camRight + 140 ||
+        v.y < camTopWorld - 140 ||
+        v.y > camBottomWorld + 140
+      ) {
+        continue;
+      }
+      const isPlayerDriving = this.activeVehicle === v;
+      const isNearbyPrompt = this.nearbyVehicle === v;
+      const turretTarget = isPlayerDriving ? this.findNearestVisibleZombie(420) : null;
+      const turretAngle = turretTarget
+        ? Math.atan2(turretTarget.y - v.y, turretTarget.x - v.x)
+        : v.angle;
+      drawList.push({
+        sortY: v.y + 14,
+        draw: () =>
+          this.cityRenderer.renderDrivableVehicle3D(ctx, v, this.worldTime, {
+            isPlayerDriving,
+            isNearbyPrompt,
+            spritePair: this.sprites.vehicles[v.variant],
+            turretAngle,
+            steerAngle: isPlayerDriving ? this.vehicleSteerVisual : 0,
+          }),
+      });
+    }
+
+    // 1c. Rare Chrono Watch ("Zaman Saati") pickups
+    for (const watch of this.chronoWatches.values()) {
+      if (watch.collected) continue;
+      if (
+        watch.x > camLeft - 90 &&
+        watch.x < camRight + 90 &&
+        watch.y > camTopWorld - 90 &&
+        watch.y < camBottomWorld + 90
+      ) {
+        drawList.push({
+          sortY: watch.y,
+          draw: () =>
+            this.cityRenderer.renderChronoWatchPickup(
+              ctx,
+              watch,
+              this.worldTime,
+              this.sprites.chronoWatch
+            ),
+        });
+      }
+    }
+
+    // 2. Player-deployed 3D barricades
+    for (let i = 0; i < this.playerBarricades.length; i++) {
+      const bar = this.playerBarricades[i];
+      drawList.push({
+        sortY: bar.y + bar.h,
+        draw: () => this.cityRenderer.renderPlayerBarricade3D(ctx, bar),
+      });
+    }
+
+    // 3. Surprise chests, material pickups, explosive barrels, coins
+    for (const chest of this.chests.values()) {
+      if (
+        chest.x > camLeft - 90 &&
+        chest.x < camRight + 90 &&
+        chest.y > camTopWorld - 90 &&
+        chest.y < camBottomWorld + 90
+      ) {
+        drawList.push({
+          sortY: chest.y,
+          draw: () => this.cityRenderer.renderSurpriseChest(ctx, chest, this.worldTime),
+        });
+      }
+    }
+
+    for (const list of this.materialPickups.values()) {
+      for (let i = 0; i < list.length; i++) {
+        const m = list[i];
+        if (m.collected) continue;
+        if (
+          m.x > camLeft - 90 &&
+          m.x < camRight + 90 &&
+          m.y > camTopWorld - 90 &&
+          m.y < camBottomWorld + 90
+        ) {
+          drawList.push({
+            sortY: m.y,
+            draw: () => this.cityRenderer.renderMaterialPickup(ctx, m, this.worldTime),
+          });
+        }
+      }
+    }
+
+    for (const list of this.explosiveBarrels.values()) {
+      for (let i = 0; i < list.length; i++) {
+        const barrel = list[i];
+        if (barrel.exploded) continue;
+        if (
+          barrel.x > camLeft - 90 &&
+          barrel.x < camRight + 90 &&
+          barrel.y > camTopWorld - 90 &&
+          barrel.y < camBottomWorld + 90
+        ) {
+          drawList.push({
+            sortY: barrel.y,
+            draw: () => this.cityRenderer.renderExplosiveBarrel(ctx, barrel, this.worldTime),
+          });
+        }
+      }
+    }
+
+    for (let i = 0; i < this.coinPickups.length; i++) {
+      const coin = this.coinPickups[i];
+      drawList.push({
+        sortY: coin.y,
+        draw: () => this.cityRenderer.renderCoin(ctx, coin, this.worldTime),
+      });
+    }
+
+    // 4. Hunter (when on street level & not inside a vehicle) & Zombies
+    if (!this.isRestingOnRoof && !this.activeVehicle) {
+      drawList.push({
+        sortY: p.y,
+        draw: () => this.renderPlayer(ctx),
+      });
+    }
+
+    for (let i = 0; i < this.zombies.length; i++) {
+      const z = this.zombies[i];
+      if (
+        z.x < camLeft - 110 ||
+        z.x > camRight + 110 ||
+        z.y < camTopWorld - 110 ||
+        z.y > camBottomWorld + 140
+      ) {
+        continue;
+      }
+      drawList.push({
+        sortY: z.y,
+        draw: () => this.renderZombie(ctx, z),
+      });
+    }
+
+    drawList.sort((a, b) => a.sortY - b.sortY);
+    for (let i = 0; i < drawList.length; i++) {
+      drawList[i].draw();
+    }
+
+    // 5. Projectiles & dynamic volumetric muzzle flash illumination
+    this.renderProjectiles(ctx);
+    if (this.muzzleFlashTimer > 0) {
+      const my = this.muzzleY * S;
+      const flashAlpha = Math.min(1, this.muzzleFlashTimer / 0.055);
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      const bloom = ctx.createRadialGradient(this.muzzleX, my, 2, this.muzzleX, my, 78);
+      bloom.addColorStop(0, `rgba(255, 245, 200, ${0.88 * flashAlpha})`);
+      bloom.addColorStop(0.24, `rgba(255, 186, 78, ${0.46 * flashAlpha})`);
+      bloom.addColorStop(0.65, `rgba(235, 118, 34, ${0.14 * flashAlpha})`);
+      bloom.addColorStop(1, 'rgba(235, 118, 34, 0)');
+      ctx.fillStyle = bloom;
+      ctx.beginPath();
+      ctx.arc(this.muzzleX, my, 78, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // 6. Particles & floating combat popups (projected to 2.5D oblique Y)
+    for (let i = 0; i < this.particles.length; i++) {
+      const pt = this.particles[i];
+      if (!pt.active) continue;
+      ctx.globalAlpha = Math.max(0, pt.alpha);
+      ctx.fillStyle = pt.color;
+      ctx.fillRect(pt.x - pt.size * 0.5, pt.y * S - pt.size * 0.5, pt.size, pt.size);
+    }
+    ctx.globalAlpha = 1;
+
+    for (let i = 0; i < this.floatingTexts.length; i++) {
+      const ft = this.floatingTexts[i];
+      const alpha = Math.min(1, ft.life / (ft.maxLife * 0.5));
+      const fy = ft.y * S;
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.font = `700 ${Math.round(15 * ft.scale)}px "Barlow Condensed", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#0d0f11';
+      ctx.fillText(ft.text, ft.x + 1, fy + 1);
+      ctx.fillStyle = ft.color;
+      ctx.fillText(ft.text, ft.x, fy);
+      ctx.restore();
+    }
+
+    ctx.restore(); // end Pass B world transform
+
+    // 8. Screen-space atmospheric night drizzle, floating ash & subtle cinematic night vignette
+    ctx.save();
+    ctx.strokeStyle = 'rgba(182, 206, 224, 1)';
+    ctx.lineWidth = 1;
+    for (let i = 0; i < this.drizzleStreaks.length; i++) {
+      const r = this.drizzleStreaks[i];
+      ctx.globalAlpha = r.alpha;
+      ctx.beginPath();
+      ctx.moveTo(r.x, r.y);
+      ctx.lineTo(r.x - r.len * 0.24, r.y + r.len);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    ctx.fillStyle = '#d4ccb8';
+    for (let i = 0; i < this.ashMotes.length; i++) {
+      const m = this.ashMotes[i];
+      ctx.globalAlpha = m.alpha;
+      ctx.fillRect(m.x, m.y, m.size, m.size);
+    }
+    ctx.globalAlpha = 1;
+
+    // Soft moody peripheral night vignette (enhances depth without darkening the central arena)
+    const vig = ctx.createRadialGradient(
+      this.viewWidth * 0.5,
+      this.viewHeight * 0.5,
+      Math.min(this.viewWidth, this.viewHeight) * 0.36,
+      this.viewWidth * 0.5,
+      this.viewHeight * 0.5,
+      Math.max(this.viewWidth, this.viewHeight) * 0.72
+    );
+    vig.addColorStop(0, 'rgba(6, 10, 14, 0)');
+    vig.addColorStop(1, 'rgba(5, 8, 12, 0.34)');
+    ctx.fillStyle = vig;
+    ctx.fillRect(0, 0, this.viewWidth, this.viewHeight);
+
+    // Critical low HP peripheral frame pulse (fast border bands instead of full-screen gradient)
+    if (this.phase === 'playing' && this.player.hp / this.player.maxHp < 0.32) {
+      const pulse = 0.24 + Math.sin(this.worldTime * 7) * 0.1;
+      ctx.strokeStyle = `rgba(190, 28, 28, ${pulse})`;
+      ctx.lineWidth = 26;
+      ctx.strokeRect(0, 0, this.viewWidth, this.viewHeight);
+    }
+
+    // Frozen-Time Chrono Stasis overlay & clickable zombie inspection targets
+    if (this.phase === 'time_freeze') {
+      ctx.save();
+      ctx.fillStyle = 'rgba(14, 58, 86, 0.28)';
+      ctx.fillRect(0, 0, this.viewWidth, this.viewHeight);
+      ctx.strokeStyle = 'rgba(94, 242, 255, 0.65)';
+      ctx.lineWidth = 6;
+      ctx.strokeRect(3, 3, this.viewWidth - 6, this.viewHeight - 6);
+
+      // Draw glowing cyan selection brackets over every frozen zombie in viewport
+      if (!this.zombieInspection) {
+        const halfW = this.viewWidth * 0.5;
+        const halfH = this.viewHeight * 0.5;
+        ctx.font = '700 12px "Barlow Condensed", sans-serif';
+        ctx.textAlign = 'center';
+        for (let i = 0; i < this.zombies.length; i++) {
+          const z = this.zombies[i];
+          if (z.aiState === 'ko') continue;
+          const sx = halfW + (z.x - this.camX);
+          const sy = halfH + (z.y - this.camY) * WORLD_PERSPECTIVE_Y - 20;
+          if (sx < -40 || sx > this.viewWidth + 40 || sy < -40 || sy > this.viewHeight + 40) continue;
+
+          const r = z.radius + 18;
+          ctx.strokeStyle = '#6cf6ff';
+          ctx.lineWidth = 2.4;
+          ctx.setLineDash([6, 4]);
+          ctx.beginPath();
+          ctx.arc(sx, sy, r, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.setLineDash([]);
+
+          ctx.fillStyle = 'rgba(7, 22, 32, 0.92)';
+          ctx.fillRect(sx - 56, sy - r - 22, 112, 18);
+          ctx.strokeStyle = '#6cf6ff';
+          ctx.lineWidth = 1.2;
+          ctx.strokeRect(sx - 56, sy - r - 22, 112, 18);
+          ctx.fillStyle = '#a8fbff';
+          ctx.fillText('ÜSTÜNÜ ARA (TIKLA)', sx, sy - r - 9);
+        }
+      }
+      ctx.restore();
+    }
+
+    // Crisp tactical crosshair on desktop while playing
+    if (this.phase === 'playing' && !this.isTouchDevice && this.hasMouseMoved) {
+      const rect = this.canvas.getBoundingClientRect();
+      const cx = this.mouseClientX - rect.left;
+      const cy = this.mouseClientY - rect.top;
+      this.renderCrosshair(ctx, cx, cy);
+    }
+
+    ctx.restore();
+  }
+
+  private renderTacticalFlashlight(ctx: CanvasRenderingContext2D): void {
+    const p = this.player;
+    const beamLen = 335;
+    const halfSpread = 0.36; // ~41° tactical rail flashlight cone
+    ctx.save();
+    ctx.translate(p.x, p.y);
+    ctx.rotate(p.aimAngle);
+    ctx.globalCompositeOperation = 'lighter';
+
+    const grad = ctx.createRadialGradient(14, 0, 8, 14, 0, beamLen);
+    grad.addColorStop(0, 'rgba(255, 244, 212, 0.19)');
+    grad.addColorStop(0.38, 'rgba(240, 228, 192, 0.095)');
+    grad.addColorStop(0.76, 'rgba(210, 218, 225, 0.032)');
+    grad.addColorStop(1, 'rgba(210, 218, 225, 0)');
+
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.moveTo(12, 0);
+    ctx.arc(12, 0, beamLen, -halfSpread, halfSpread);
+    ctx.closePath();
+    ctx.fill();
+
+    // Subtle tight central hot-spot beam
+    const coreGrad = ctx.createRadialGradient(14, 0, 4, 14, 0, beamLen * 0.72);
+    coreGrad.addColorStop(0, 'rgba(255, 250, 228, 0.12)');
+    coreGrad.addColorStop(0.55, 'rgba(255, 240, 200, 0.045)');
+    coreGrad.addColorStop(1, 'rgba(255, 240, 200, 0)');
+    ctx.fillStyle = coreGrad;
+    ctx.beginPath();
+    ctx.moveTo(12, 0);
+    ctx.arc(12, 0, beamLen * 0.72, -halfSpread * 0.45, halfSpread * 0.45);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  private renderShellCasings(ctx: CanvasRenderingContext2D): void {
+    const S = WORLD_PERSPECTIVE_Y;
+    for (let i = 0; i < this.shellCasings.length; i++) {
+      const s = this.shellCasings[i];
+      const spec = getWeaponCasingSpec(s.weaponId);
+      const alpha = Math.min(1, s.life / 0.55);
+      const sx = s.x;
+      const groundY = s.y * S + 6;
+      const bodyY = groundY - s.z;
+      const halfL = spec.length * 0.5;
+      const halfT = spec.thickness * 0.5;
+
+      ctx.save();
+      // Ground shadow scaled to casing size
+      ctx.globalAlpha = alpha * 0.45;
+      ctx.fillStyle = '#060709';
+      ctx.beginPath();
+      ctx.ellipse(sx, groundY, Math.max(2.4, halfL * 0.85), Math.max(1.2, halfT * 0.72), 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.globalAlpha = alpha;
+      ctx.translate(sx, bodyY);
+      ctx.rotate(s.rot);
+
+      if (spec.shape === 'shotgun_hull') {
+        // Colored plastic hull (crimson / dark-green / flare-orange) + metallic brass rim base
+        const hullLen = spec.length * 0.68;
+        ctx.fillStyle = spec.bodyColor;
+        ctx.fillRect(-halfL, -halfT, hullLen, spec.thickness);
+        ctx.fillStyle = spec.rimColor;
+        ctx.fillRect(-halfL + hullLen, -halfT, spec.length - hullLen, spec.thickness);
+        ctx.fillStyle = spec.highlightColor;
+        ctx.fillRect(-halfL + 0.6, -halfT + 0.4, hullLen * 0.65, Math.max(0.7, spec.thickness * 0.28));
+      } else if (spec.shape === 'grenade_hull') {
+        // Chunky 40mm grenade casing with brass base & red ordnance band
+        ctx.fillStyle = spec.bodyColor;
+        ctx.fillRect(-halfL, -halfT, spec.length * 0.72, spec.thickness);
+        ctx.fillStyle = spec.rimColor;
+        ctx.fillRect(halfL - spec.length * 0.3, -halfT - 0.3, spec.length * 0.3, spec.thickness + 0.6);
+        if (spec.bandColor) {
+          ctx.fillStyle = spec.bandColor;
+          ctx.fillRect(-halfL + 1.2, -halfT, 2.2, spec.thickness);
+        }
+        ctx.fillStyle = spec.highlightColor;
+        ctx.fillRect(-halfL + 0.8, -halfT + 0.5, spec.length * 0.55, 1.0);
+      } else if (spec.shape === 'bottleneck') {
+        // Tapered high-velocity rifle / sniper / AK cartridge
+        const bodyLen = spec.length * 0.65;
+        ctx.fillStyle = spec.bodyColor;
+        ctx.fillRect(-halfL, -halfT, bodyLen, spec.thickness);
+        // Tapered neck tip
+        ctx.fillRect(-halfL + bodyLen, -halfT * 0.68, spec.length - bodyLen, spec.thickness * 0.68);
+        // Base rim
+        ctx.fillStyle = spec.rimColor;
+        ctx.fillRect(-halfL - 0.4, -halfT - 0.25, 1.4, spec.thickness + 0.5);
+        if (spec.bandColor) {
+          ctx.fillStyle = spec.bandColor;
+          ctx.fillRect(-halfL + bodyLen * 0.45, -halfT, 1.6, spec.thickness);
+        }
+        ctx.fillStyle = spec.highlightColor;
+        ctx.fillRect(-halfL + 1.2, -halfT + 0.35, bodyLen * 0.6, 0.75);
+      } else if (spec.shape === 'magnum') {
+        // Thick rimmed copper-brass revolver magnum casing
+        ctx.fillStyle = spec.bodyColor;
+        ctx.fillRect(-halfL, -halfT, spec.length, spec.thickness);
+        ctx.fillStyle = spec.rimColor;
+        ctx.fillRect(-halfL - 0.5, -halfT - 0.4, 1.6, spec.thickness + 0.8);
+        ctx.fillStyle = spec.highlightColor;
+        ctx.fillRect(-halfL + 1.3, -halfT + 0.35, spec.length * 0.55, 0.8);
+      } else {
+        // Compact pistol brass or rapid-fire silver steel casing
+        ctx.fillStyle = spec.bodyColor;
+        ctx.fillRect(-halfL, -halfT, spec.length, spec.thickness);
+        ctx.fillStyle = spec.rimColor;
+        ctx.fillRect(-halfL, -halfT, 1.2, spec.thickness);
+        ctx.fillStyle = spec.highlightColor;
+        ctx.fillRect(-halfL + 1.2, -halfT + 0.3, spec.length * 0.55, 0.7);
+      }
+      ctx.restore();
+    }
+  }
+
+  private renderAcidPools(ctx: CanvasRenderingContext2D): void {
+    for (let i = 0; i < this.acidPools.length; i++) {
+      const pool = this.acidPools[i];
+      const fade = Math.min(1, pool.life / 0.8);
+      const pulse = 1 + Math.sin(this.worldTime * 6 + pool.id) * 0.05;
+      ctx.save();
+      ctx.globalAlpha = fade * 0.62;
+      ctx.fillStyle = '#3d8f24';
+      ctx.beginPath();
+      ctx.ellipse(pool.x, pool.y, pool.radius * pulse, pool.radius * 0.72 * pulse, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#9cf55b';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.fillStyle = '#a7ff6b';
+      ctx.globalAlpha = fade * 0.45;
+      ctx.beginPath();
+      ctx.ellipse(pool.x - 6, pool.y - 3, pool.radius * 0.42, pool.radius * 0.28, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  private renderTelegraphs(ctx: CanvasRenderingContext2D): void {
+    for (let i = 0; i < this.zombies.length; i++) {
+      const z = this.zombies[i];
+      if (z.aiState !== 'windup') continue;
+
+      if (z.isBoss) {
+        if (z.bossAttackKind === 'slam') {
+          const pulse = 0.5 + 0.5 * Math.sin(this.worldTime * 18);
+          ctx.fillStyle = `rgba(255, 61, 139, ${0.14 + pulse * 0.14})`;
+          ctx.beginPath();
+          ctx.arc(z.x, z.y, 136, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(255, 92, 160, 0.92)';
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.arc(z.x, z.y, 136, 0, Math.PI * 2);
+          ctx.stroke();
+        } else if (z.bossAttackKind === 'acid_nova') {
+          ctx.strokeStyle = 'rgba(130, 245, 92, 0.88)';
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.arc(z.x, z.y, z.radius + 18, 0, Math.PI * 2);
+          ctx.stroke();
+          for (let k = 0; k < 6; k++) {
+            const a = z.angle + (k * Math.PI * 2) / 6;
+            ctx.beginPath();
+            ctx.moveTo(z.x + Math.cos(a) * (z.radius + 8), z.y + Math.sin(a) * (z.radius + 8));
+            ctx.lineTo(z.x + Math.cos(a) * (z.radius + 64), z.y + Math.sin(a) * (z.radius + 64));
+            ctx.stroke();
+          }
+        } else {
+          ctx.save();
+          ctx.translate(z.x, z.y);
+          ctx.rotate(Math.atan2(z.chargeDirY, z.chargeDirX));
+          ctx.fillStyle = 'rgba(255, 61, 139, 0.25)';
+          ctx.fillRect(0, -30, 225, 60);
+          ctx.strokeStyle = 'rgba(255, 110, 170, 0.92)';
+          ctx.lineWidth = 2.6;
+          ctx.strokeRect(0, -30, 225, 60);
+          ctx.restore();
+        }
+      } else if (z.archetype === 'brute') {
+        // Red ground charge corridor telegraph
+        ctx.save();
+        ctx.translate(z.x, z.y);
+        ctx.rotate(Math.atan2(z.chargeDirY, z.chargeDirX));
+        ctx.fillStyle = 'rgba(218, 56, 46, 0.22)';
+        ctx.fillRect(0, -22, 165, 44);
+        ctx.strokeStyle = 'rgba(245, 92, 72, 0.78)';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(0, -22, 165, 44);
+        ctx.restore();
+      } else if (z.archetype === 'spitter') {
+        // Glowing acid charge ring
+        ctx.strokeStyle = 'rgba(123, 224, 74, 0.85)';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(z.x, z.y, z.radius + 7, 0, Math.PI * 2);
+        ctx.stroke();
+      } else {
+        // Melee swipe warning ring
+        ctx.strokeStyle = 'rgba(235, 76, 66, 0.78)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(z.x, z.y, z.radius + 9, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
+  }
+
+  private renderPlayer(ctx: CanvasRenderingContext2D, overrideX?: number, overrideY?: number): void {
+    const p = this.player;
+    const S = WORLD_PERSPECTIVE_Y;
+    const px = overrideX ?? p.x;
+    const py = overrideY ?? p.y * S;
+    const customDirMap =
+      this.characterSkinId !== 'default'
+        ? this.sprites.customHunters[this.characterSkinId]
+        : undefined;
+    const frames = customDirMap?.[p.facing] ?? this.sprites.hunters[this.hunterId][p.facing];
+    const moving = overrideX === undefined && Math.hypot(p.vx, p.vy) > 10;
+    const hunterStride = getStridePixels('hunter');
+    const frameIdx = getWalkFrameIndex(p.walkDist, moving, hunterStride);
+    const sprite = frames[frameIdx] || frames[0];
+
+    // Articulated leg stride, knee lift, torso bob/lean, and head delay are baked into frames 1..8.
+    // Keep only gentle idle breathing when standing still and crisp weapon recoil kick when firing.
+    const strideAngle = (p.walkDist / hunterStride) * Math.PI * 2;
+    const idleBreathY = moving ? 0 : Math.sin(this.worldTime * 3.1) * 0.9;
+    const recoilTilt = overrideX !== undefined ? 0 : -Math.cos(p.aimAngle) * p.recoil * 0.065;
+    const scaleX = moving ? 1 : 1 + Math.sin(this.worldTime * 3.1) * 0.012;
+    const scaleY = moving ? 1 : 1 - Math.sin(this.worldTime * 3.1) * 0.012;
+    const recoilX = overrideX !== undefined ? 0 : -Math.cos(p.aimAngle) * p.recoil * 4.2;
+    const recoilY = overrideX !== undefined ? 0 : -Math.sin(p.aimAngle) * p.recoil * 4.2 * S;
+
+    // Soft 2-layer grounded contact shadow subtly breathing with step stride lift
+    const shadowScale = moving ? 1 - Math.abs(Math.sin(strideAngle)) * 0.075 : 1;
+    ctx.fillStyle = 'rgba(5, 7, 10, 0.24)';
+    ctx.beginPath();
+    ctx.ellipse(px + 2, py + 9, 26 * shadowScale, 12.5 * shadowScale, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(5, 7, 10, 0.56)';
+    ctx.beginPath();
+    ctx.ellipse(px, py + 8, 19 * shadowScale, 8.8 * shadowScale, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Equipped Outfit Tier Trim Ring around hunter's boots (shows equipped armor tier clearly!)
+    const outfitSpec = OUTFIT_MAP[this.equippedOutfitId];
+    if (outfitSpec && outfitSpec.index > 0) {
+      ctx.save();
+      ctx.strokeStyle = outfitSpec.trimHex;
+      ctx.globalAlpha = 0.55;
+      ctx.lineWidth = outfitSpec.index >= 7 ? 2.6 : 1.8;
+      ctx.beginPath();
+      ctx.ellipse(px, py + 7, 21, 10, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Active shield energy ring around hunter's feet when shield > 0
+    if (p.shield > 0) {
+      const shieldAlpha = 0.22 + (p.shield / Math.max(1, p.maxShield)) * 0.24;
+      ctx.strokeStyle = `rgba(92, 174, 245, ${shieldAlpha})`;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.ellipse(px, py + 7, 25, 12, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // Active speed/weapon chest buff aura
+    if (p.speedBoostTimer > 0) {
+      ctx.strokeStyle = 'rgba(63, 196, 132, 0.65)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.ellipse(px, py + 7, 29, 14, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    if (p.weaponBoostTimer > 0) {
+      ctx.strokeStyle = 'rgba(245, 186, 62, 0.72)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.ellipse(px, py + 7, 32, 16, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // Extra Zombie Protection dome from max-level Surprise Chests (-60% damage)
+    if (p.protectionTimer > 0) {
+      const pulse = 0.52 + 0.28 * Math.sin(this.worldTime * 7);
+      ctx.save();
+      ctx.fillStyle = `rgba(88, 232, 255, ${0.12 + pulse * 0.08})`;
+      ctx.beginPath();
+      ctx.ellipse(px, py - 18, 34, 42, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = `rgba(110, 242, 255, ${pulse})`;
+      ctx.lineWidth = 2.4;
+      ctx.setLineDash([7, 4]);
+      ctx.beginPath();
+      ctx.ellipse(px, py - 18, 35, 43, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Resting heal pulse ring on Safe-House roof
+    if (overrideX !== undefined) {
+      const pulse = 0.45 + 0.35 * Math.sin(this.worldTime * 4.5);
+      ctx.strokeStyle = `rgba(110, 245, 204, ${pulse})`;
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.ellipse(px, py + 6, 30, 14, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // Draw articulated Hunter walk-cycle sprite (targetH=86 compensates for 16px vertical limb padding)
+    const targetH = 86;
+    const scale = targetH / sprite.height;
+    const drawW = sprite.width * scale;
+    const drawH = sprite.height * scale;
+
+    const drawHeldWeapon = () => {
+      if (overrideX !== undefined) return; // Resting safely on roof without gun drawn
+      const weaponSprite = this.sprites.weapons[this.equippedWeaponId];
+      if (!weaponSprite) return;
+      const hold = getWeaponHandHoldSpec(this.equippedWeaponId);
+      const aim = p.aimAngle;
+      const facingLeft = Math.cos(aim) < 0;
+      const drawW = hold.drawLength;
+      const drawH = (weaponSprite.height / Math.max(1, weaponSprite.width)) * drawW;
+      const handAnchorX = px + recoilX + Math.cos(aim) * hold.forwardOffset;
+      const handAnchorY = py - 24 + idleBreathY + recoilY + Math.sin(aim) * (hold.forwardOffset * 0.55) + hold.gripOffsetY;
+
+      ctx.save();
+      if (p.invulnTimer > 0 && Math.floor(this.worldTime * 18) % 2 === 0 && this.phase === 'playing') {
+        ctx.globalAlpha = 0.72;
+      }
+      ctx.translate(handAnchorX, handAnchorY);
+      ctx.rotate(aim);
+      if (facingLeft) {
+        ctx.scale(1, -1);
+      }
+      // Subtle metallic rim aura when weapon boost buff is active
+      if (p.weaponBoostTimer > 0) {
+        ctx.shadowColor = 'rgba(255, 206, 84, 0.85)';
+        ctx.shadowBlur = 7;
+      }
+      // Draw sprite anchored slightly behind grip so barrel extends cleanly forward along +X
+      ctx.drawImage(weaponSprite.canvas, -drawW * 0.26, -drawH * 0.5, drawW, drawH);
+      ctx.restore();
+    };
+
+    const aimingNorth = Math.sin(p.aimAngle) < -0.35;
+    if (aimingNorth) {
+      drawHeldWeapon();
+    }
+
+    ctx.save();
+    if (p.invulnTimer > 0 && Math.floor(this.worldTime * 18) % 2 === 0 && this.phase === 'playing') {
+      ctx.globalAlpha = 0.72;
+    }
+
+    ctx.translate(px + recoilX, py + recoilY + 8);
+    ctx.rotate(recoilTilt);
+    ctx.scale(scaleX, scaleY);
+    ctx.drawImage(sprite.canvas, -drawW * 0.5, idleBreathY - drawH * sprite.footY, drawW, drawH);
+
+    if (p.hurtFlash > 0) {
+      ctx.fillStyle = 'rgba(255, 110, 90, 0.36)';
+      ctx.beginPath();
+      ctx.ellipse(0, -26, 22, 30, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+
+    if (!aimingNorth) {
+      drawHeldWeapon();
+    }
+
+    // Orbiting Prismatic Super Orb (Süper Renkli Küre) at final evolution level!
+    if (hasSuperOrb(this.upgrades)) {
+      const orbAngle = this.worldTime * 3.1;
+      const orbX = px + Math.cos(orbAngle) * 34;
+      const orbY = py - 24 + Math.sin(orbAngle) * 14;
+      const hue = (this.worldTime * 130) % 360;
+      ctx.save();
+      ctx.fillStyle = `hsla(${hue}, 95%, 64%, 0.35)`;
+      ctx.beginPath();
+      ctx.arc(orbX, orbY, 13, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = `hsl(${hue}, 95%, 65%)`;
+      ctx.beginPath();
+      ctx.arc(orbX, orbY, 7, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(orbX - 2, orbY - 2, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Subtle directional aim laser hint when on street level
+    if (this.phase === 'playing' && overrideX === undefined) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(245, 206, 118, 0.22)';
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([4, 6]);
+      ctx.beginPath();
+      ctx.moveTo(px + Math.cos(p.aimAngle) * 26, py - 6 + Math.sin(p.aimAngle) * 26 * S);
+      ctx.lineTo(px + Math.cos(p.aimAngle) * 110, py - 6 + Math.sin(p.aimAngle) * 110 * S);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  private renderZombie(ctx: CanvasRenderingContext2D, z: ZombieEntity): void {
+    const S = WORLD_PERSPECTIVE_Y;
+    const zx = z.x;
+    const zy = z.y * S;
+    const extraFrames =
+      z.extraSkinIdx !== undefined && z.extraSkinIdx >= 0
+        ? this.sprites.extraZombies[z.extraSkinIdx]?.[z.archetype]?.[z.facing]
+        : undefined;
+    const frames = extraFrames ?? this.sprites.zombies[z.variant][z.archetype][z.facing];
+    const spec = getZombieArchetypeSpec(z.archetype);
+    const isKo = z.aiState === 'ko';
+    const koProgress = isKo ? 1 - Math.max(0, z.koTimer / 0.36) : 0;
+
+    const zStride = getStridePixels(z.archetype);
+    const zMoving =
+      !isKo &&
+      z.aiState !== 'windup' &&
+      z.aiState !== 'recover' &&
+      (this.phase === 'title' || Math.hypot(z.vx, z.vy) > 6);
+    const phaseDist = z.walkDist + z.id * 11;
+    const frameIdx = getWalkFrameIndex(phaseDist, zMoving, zStride);
+    const sprite = frames[frameIdx] || frames[0];
+
+    const scaleMult = spec.scale;
+    const targetH = 82 * scaleMult;
+    const scale = targetH / sprite.height;
+    const drawW = sprite.width * scale;
+    const drawH = sprite.height * scale;
+
+    const strideAngle = (phaseDist / zStride) * Math.PI * 2;
+    const shadowScale = zMoving ? 1 - Math.abs(Math.sin(strideAngle)) * 0.065 : 1;
+
+    // Soft 2-layer grounded contact shadow
+    ctx.save();
+    const baseShadowAlpha = isKo ? (1 - koProgress) * 0.45 : 0.52;
+    ctx.globalAlpha = baseShadowAlpha * 0.42;
+    ctx.fillStyle = '#050709';
+    ctx.beginPath();
+    ctx.ellipse(zx + 2, zy + 9, 23 * scaleMult * shadowScale, 10.5 * scaleMult * shadowScale, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = baseShadowAlpha;
+    ctx.fillStyle = '#050709';
+    ctx.beginPath();
+    ctx.ellipse(zx, zy + 8, 17 * scaleMult * shadowScale, 7.6 * scaleMult * shadowScale, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Distinct diegetic tactical foot ring for specialty archetypes (Runner / Brute / Spitter / Boss)
+    if (!isKo && z.archetype !== 'walker') {
+      if (z.isBoss) {
+        const bossPulse = 0.55 + 0.35 * Math.sin(this.worldTime * 5.5);
+        ctx.globalAlpha = bossPulse;
+        ctx.strokeStyle = '#ff3d8b';
+        ctx.lineWidth = 3.5;
+        ctx.beginPath();
+        ctx.ellipse(zx, zy + 7, 24 * scaleMult, 11 * scaleMult, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.globalAlpha = 0.4;
+        ctx.strokeStyle = '#ffd166';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.ellipse(zx, zy + 7, (28 + bossPulse * 4) * scaleMult, (13 + bossPulse * 2) * scaleMult, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      } else {
+        ctx.globalAlpha = z.archetype === 'brute' ? 0.78 : 0.62;
+        ctx.strokeStyle = spec.accentColor;
+        ctx.lineWidth = z.archetype === 'brute' ? 2.6 : 1.8;
+        ctx.beginPath();
+        ctx.ellipse(zx, zy + 7, 21 * scaleMult, 9.5 * scaleMult, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+
+    ctx.save();
+    ctx.translate(zx, zy + 8);
+    if (isKo) {
+      // Smooth KO topple onto pavement (stays opaque so handoff to grounded corpse remnant is seamless)
+      ctx.globalAlpha = 0.92;
+      ctx.rotate(koProgress * 1.45 * z.flankSign);
+      ctx.scale(1 + koProgress * 0.04, 1 - koProgress * 0.26);
+    } else if (z.aiState === 'windup') {
+      // Anticipation crouch squash + tremble before attack
+      const shake = Math.sin(this.worldTime * 42) * 0.04;
+      ctx.rotate(shake);
+      ctx.scale(1.13, 0.87);
+    } else if (z.aiState === 'attack') {
+      ctx.rotate(Math.cos(z.angle) * 0.14);
+      ctx.scale(1.08, 0.94);
+    }
+
+    ctx.drawImage(sprite.canvas, -drawW * 0.5, -drawH * sprite.footY, drawW, drawH);
+
+    // Glowing acid orb in Spitter's hands during ranged windup
+    if (!isKo && z.archetype === 'spitter' && z.aiState === 'windup') {
+      ctx.fillStyle = 'rgba(123, 224, 74, 0.45)';
+      ctx.beginPath();
+      ctx.arc(0, -drawH * 0.48, 11, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#b4ff78';
+      ctx.beginPath();
+      ctx.arc(0, -drawH * 0.48, 5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    if (z.hitFlash > 0) {
+      ctx.fillStyle = 'rgba(255, 245, 220, 0.45)';
+      ctx.beginPath();
+      ctx.ellipse(0, -drawH * 0.4, drawW * 0.34, drawH * 0.39, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+
+    // Compact diegetic health bar + specialty tag above Boss, Brute, Spitter, Runner, or damaged Walkers
+    const showBar = !isKo && (z.hp < z.maxHp || z.archetype === 'brute' || z.isBoss);
+    if (showBar) {
+      const bw = z.isBoss ? 78 : z.archetype === 'brute' ? 46 : 30;
+      const bh = z.isBoss ? 6 : z.archetype === 'brute' ? 5 : 4;
+      const bx = zx - bw * 0.5;
+      const by = zy - drawH * 0.86;
+      const pct = Math.max(0, z.hp / z.maxHp);
+
+      ctx.fillStyle = 'rgba(10, 12, 14, 0.9)';
+      ctx.fillRect(bx - 1, by - 1, bw + 2, bh + 2);
+      ctx.fillStyle = spec.accentColor;
+      ctx.fillRect(bx, by, bw * pct, bh);
+    }
+
+    if (!isKo && spec.badge && this.phase === 'playing') {
+      const badgeY = showBar ? zy - drawH * 0.86 - 4 : zy - drawH * 0.84;
+      ctx.save();
+      ctx.font = z.isBoss
+        ? '700 12px "Barlow Condensed", sans-serif'
+        : '700 10px "Barlow Condensed", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#0b0d0f';
+      ctx.fillText(spec.badge, zx + 1, badgeY + 1);
+      ctx.fillStyle = z.isBoss ? '#ffd166' : spec.accentColor;
+      ctx.fillText(spec.badge, zx, badgeY);
+      ctx.restore();
+    }
+  }
+
+  /**
+   * Renders fallen zombie corpses lying on the city pavement with dark crimson/acid splatter pools
+   * that linger visibly and then gradually fade out without cluttering living silhouettes.
+   */
+  private renderCorpses(
+    ctx: CanvasRenderingContext2D,
+    camLeft: number,
+    camRight: number,
+    camTopWorld: number,
+    camBottomWorld: number
+  ): void {
+    const S = WORLD_PERSPECTIVE_Y;
+    for (let i = 0; i < this.corpses.length; i++) {
+      const c = this.corpses[i];
+      if (
+        c.x < camLeft - 110 ||
+        c.x > camRight + 110 ||
+        c.y < camTopWorld - 110 ||
+        c.y > camBottomWorld + 110
+      ) {
+        continue;
+      }
+
+      const alpha = computeCorpseAlpha(c.age, c.solidDuration, c.fadeDuration);
+      if (alpha <= 0.01) continue;
+
+      const extraFrames =
+        c.extraSkinIdx !== undefined && c.extraSkinIdx >= 0
+          ? this.sprites.extraZombies[c.extraSkinIdx]?.[c.archetype]?.[c.facing]
+          : undefined;
+      const frames = extraFrames ?? this.sprites.zombies[c.variant][c.archetype][c.facing];
+      const sprite = frames[0];
+      if (!sprite) continue;
+
+      const spec = getZombieArchetypeSpec(c.archetype);
+      const scaleMult = spec.scale;
+      const targetH = 82 * scaleMult;
+      const scale = targetH / sprite.height;
+      const drawW = sprite.width * scale;
+      const drawH = sprite.height * scale;
+
+      const cx = c.x;
+      const cy = c.y * S + 8;
+
+      ctx.save();
+      // 1. Dried crimson / toxic-ichor splatter pool beneath the fallen zombie
+      const poolColor =
+        c.archetype === 'spitter'
+          ? 'rgba(54, 128, 34, 0.56)'
+          : c.isBoss
+            ? 'rgba(115, 22, 62, 0.62)'
+            : 'rgba(104, 18, 22, 0.58)';
+      const poolInner =
+        c.archetype === 'spitter'
+          ? 'rgba(92, 184, 52, 0.42)'
+          : c.isBoss
+            ? 'rgba(168, 34, 88, 0.44)'
+            : 'rgba(142, 24, 28, 0.42)';
+      const spread = (c.rammed ? 1.28 : 1.0) * scaleMult;
+
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = poolColor;
+      ctx.beginPath();
+      ctx.ellipse(cx + c.fallSide * 10, cy + 2, 26 * spread, 12 * spread, c.fallSide * 0.14, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = poolInner;
+      ctx.beginPath();
+      ctx.ellipse(cx + c.fallSide * 16, cy + 4, 16 * spread, 7.5 * spread, -c.fallSide * 0.1, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 2. Grounded fallen zombie body lying flat on the asphalt, fading gradually
+      ctx.translate(cx, cy);
+      ctx.rotate(1.45 * c.fallSide);
+      ctx.scale(1.06, 0.78);
+      ctx.globalAlpha = alpha * 0.9;
+      ctx.drawImage(sprite.canvas, -drawW * 0.5, -drawH * sprite.footY, drawW, drawH);
+
+      // Subtle grounded shadow tint so fallen corpse stays clearly subordinate to upright living zombies
+      ctx.globalAlpha = alpha * 0.14;
+      ctx.fillStyle = '#090b0d';
+      ctx.beginPath();
+      ctx.ellipse(0, -drawH * 0.42, drawW * 0.34, drawH * 0.38, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  private renderProjectiles(ctx: CanvasRenderingContext2D): void {
+    const S = WORLD_PERSPECTIVE_Y;
+    for (let i = 0; i < this.projectiles.length; i++) {
+      const b = this.projectiles[i];
+      const bx = b.x;
+      const by = b.y * S;
+      if (b.fromPlayer) {
+        const angle = Math.atan2(b.vy * S, b.vx);
+        // Crisp luminous ballistic tracer
+        ctx.save();
+        ctx.strokeStyle = b.color;
+        ctx.lineWidth = b.radius * 0.85;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(bx, by);
+        ctx.lineTo(bx - Math.cos(angle) * 20, by - Math.sin(angle) * 20);
+        ctx.stroke();
+
+        ctx.fillStyle = '#fff9de';
+        ctx.beginPath();
+        ctx.arc(bx, by, b.radius * 0.72, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      } else {
+        // Spitter acid glob
+        ctx.fillStyle = 'rgba(123, 224, 74, 0.32)';
+        ctx.beginPath();
+        ctx.arc(bx, by, b.radius + 5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#182412';
+        ctx.beginPath();
+        ctx.arc(bx, by, b.radius + 1.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#8ef054';
+        ctx.beginPath();
+        ctx.arc(bx, by, b.radius, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+
+  private renderCrosshair(ctx: CanvasRenderingContext2D, x: number, y: number): void {
+    const spread = 6 + this.player.recoil * 8;
+    ctx.save();
+    ctx.strokeStyle = 'rgba(12, 14, 16, 0.9)';
+    ctx.lineWidth = 3.5;
+    this.strokeReticleLines(ctx, x, y, spread);
+
+    ctx.strokeStyle = '#f2c14e';
+    ctx.lineWidth = 1.8;
+    this.strokeReticleLines(ctx, x, y, spread);
+
+    ctx.fillStyle = '#f2c14e';
+    ctx.beginPath();
+    ctx.arc(x, y, 2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  private strokeReticleLines(ctx: CanvasRenderingContext2D, x: number, y: number, gap: number): void {
+    const len = 7;
+    ctx.beginPath();
+    ctx.moveTo(x - gap - len, y);
+    ctx.lineTo(x - gap, y);
+    ctx.moveTo(x + gap, y);
+    ctx.lineTo(x + gap + len, y);
+    ctx.moveTo(x, y - gap - len);
+    ctx.lineTo(x, y - gap);
+    ctx.moveTo(x, y + gap);
+    ctx.lineTo(x, y + gap + len);
+    ctx.stroke();
+  }
+}
