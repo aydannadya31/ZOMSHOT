@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="tr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Zomshot — APK İndirme &amp; Web</title>
+    <style>
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+        background: #111315;
+        color: #ede6d8;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        min-height: 100vh;
+        gap: 16px;
+        padding: 24px;
+      }
+      .card {
+        background: #161a1e;
+        border: 1px solid #2d3239;
+        border-radius: 16px;
+        padding: 28px;
+        max-width: 420px;
+        width: 100%;
+        text-align: center;
+      }
+      h1 { margin: 0 0 8px; font-size: 24px; letter-spacing: -0.5px; }
+      p { margin: 0 0 18px; font-size: 14px; color: #b9b2a6; line-height: 1.5; }
+      .version { font-size: 12px; color: #8a8478; margin-bottom: 14px; }
+      .version b { color: #f2c864; }
+      .btn {
+        display: block;
+        width: 100%;
+        padding: 14px;
+        border-radius: 10px;
+        border: none;
+        font-size: 16px;
+        font-weight: 700;
+        cursor: pointer;
+        text-decoration: none;
+        margin: 8px 0;
+      }
+      .btn-apk { background: #c95628; color: #fff6ea; border: 1px solid #f09e54; }
+      .btn-web { background: #161a1e; color: #ede6d8; border: 1px solid #2d3239; }
+      .btn:hover { filter: brightness(1.12); }
+      .qr { margin: 16px 0; }
+      .qr img { width: 170px; height: 170px; display: block; margin: 0 auto; background: #fff; padding: 6px; border-radius: 8px; }
+      .hint { font-size: 12px; color: #8a8478; margin-top: 10px; }
+    </style>
+  </head>
+  <body>
+    <div class="card">
+      <h1>Zomshot</h1>
+      <p>Sonsuz şehir zombi hayatta kalma oyunu. Web'de oynayın veya Android APK'yı indirin.</p>
+      <div class="version">APK Versiyonu: <b id="version">-</b></div>
+      <a class="btn btn-apk" href="https://github.com/aydannadya31/ZOMSHOT/releases/latest/download/Zomshot-android.apk" target="_blank" rel="noopener noreferrer" id="dl-apk">APK İndir (Android)</a>
+      <div class="qr">
+        <p style="margin:0 0 8px; font-size:12px; color:#b9b2a6;">Telefonla okutun, doğrudan indirin</p>
+        <img id="qr" src="" alt="APK indirme QR kodu" />
+      </div>
+      <a class="btn btn-web" href="./index.html" target="_blank" rel="noopener noreferrer">Web'de Oyna (PWA)</a>
+      <p class="hint">APK linki her yeni yayınla güncellenir. QR kod her zaman en son sürüme yönlendirir.</p>
+    </div>
+    <script>
+      (function () {
+        var verEl = document.getElementById('version');
+        var qrEl = document.getElementById('qr');
+        var apkUrl = 'https://github.com/aydannadya31/ZOMSHOT/releases/latest/download/Zomshot-android.apk';
+        if (qrEl) {
+          qrEl.src = 'https://api.qrserver.com/v1/create-qr-code/?size=300x300&data=' + encodeURIComponent(apkUrl);
+        }
+        fetch('./version.json')
+          .then(function (r) { return r.json(); })
+          .then(function (d) {
+            if (verEl && d.version) verEl.textContent = d.version;
+          })
+          .catch(function () {});
+      })();
+    </script>
+  </body>
+</html>
