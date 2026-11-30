@@ -81,19 +81,15 @@ jobs:
             npx cap add android
           fi
           npx cap sync android
+      - name: Fix kotlin duplicate class exclusion
+        run: |
+          printf 'allprojects {\n    configurations.all {\n        exclude group: '\''org.jetbrains.kotlin'\'', module: '\''kotlin-stdlib-jdk7'\''\n        exclude group: '\''org.jetbrains.kotlin'\'', module: '\''kotlin-stdlib-jdk8'\''\n    }\n}\n' > android/init-excludes.gradle
       - name: Build Android APK
         working-directory: android
         run: |
           chmod +x gradlew
           yes | sdkmanager --licenses >/dev/null 2>&1 || true
-          cat >> app/build.gradle <<'EOF'
-
-configurations.all {
-    exclude group: 'org.jetbrains.kotlin', module: 'kotlin-stdlib-jdk7'
-    exclude group: 'org.jetbrains.kotlin', module: 'kotlin-stdlib-jdk8'
-}
-EOF
-          ./gradlew assembleDebug
+          ./gradlew assembleDebug --init-script init-excludes.gradle
       - name: Prepare Zomshot-android.apk
         run: |
           cp android/app/build/outputs/apk/debug/app-debug.apk Zomshot-android.apk
