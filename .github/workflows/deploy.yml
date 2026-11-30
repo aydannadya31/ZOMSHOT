@@ -85,6 +85,7 @@ jobs:
         working-directory: android
         run: |
           chmod +x gradlew
+          yes | sdkmanager --licenses >/dev/null 2>&1 || true
           ./gradlew assembleDebug
       - name: Prepare Zomshot-android.apk
         run: |
