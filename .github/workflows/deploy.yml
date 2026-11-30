@@ -28,7 +28,7 @@ jobs:
         run: npm install --legacy-peer-deps
       - name: Build Web PWA
         run: npm run build
-        - name: Write version file for download page
+      - name: Write version file for download page
         run: |
           VERSION=$(node -p "require('./package.json').version")
           printf '{"version":"%s.%s"}\n' "$VERSION" "$GITHUB_RUN_NUMBER" > dist/version.json
