@@ -2,11 +2,13 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
+import { buildUserCloudSavePayload, buildUserCloudUpdatePayload } from './cloudSave';
+import { DEFAULT_GAME_SETTINGS } from './settings';
 
 const RULES_PATH = path.resolve(process.cwd(), 'firestore.rules');
 const BLUEPRINT_PATH = path.resolve(process.cwd(), 'firebase-blueprint.json');
 
-test('Firestore blueprint defines private users (with market/maps/savedRun) and non-PII leaderboard schemas', () => {
+test('Firestore blueprint defines private users (with market/maps/savedRun/bloodFilterEnabled) and non-PII leaderboard schemas', () => {
   const raw = fs.readFileSync(BLUEPRINT_PATH, 'utf8');
   const bp = JSON.parse(raw);
 
@@ -18,8 +20,13 @@ test('Firestore blueprint defines private users (with market/maps/savedRun) and 
     '/leaderboard/{userId} path must be documented'
   );
 
-  // Market, unlocked maps, continuous missions, and savedRun must be defined in UserProfileSave
+  // Market, unlocked maps, continuous missions, bloodFilterEnabled, and savedRun must be defined in UserProfileSave
   const props = bp.entities.UserProfileSave.properties;
+  assert.ok(props.bloodFilterEnabled, 'bloodFilterEnabled must be documented');
+  assert.equal(props.bloodFilterEnabled.type, 'boolean');
+  assert.ok(props.hordeFrequency, 'hordeFrequency must be documented');
+  assert.equal(props.hordeFrequency.type, 'string');
+  assert.deepEqual(props.hordeFrequency.enum, ['low', 'medium', 'high']);
   assert.ok(props.tlBalance, 'tlBalance must be documented');
   assert.ok(props.ownedExtraLives, 'ownedExtraLives must be documented');
   assert.ok(props.unlockedMapIds, 'unlockedMapIds must be documented');
@@ -49,7 +56,7 @@ test('Firestore blueprint defines private users (with market/maps/savedRun) and 
   );
 });
 
-test('Firestore security rules enforce strict ownership, PII isolation, and bounded market/map/savedRun validation', () => {
+test('Firestore security rules enforce strict ownership, legacy-field safe updates, PII isolation, and bounded validation', () => {
   assert.ok(fs.existsSync(RULES_PATH), 'Final firestore.rules must exist');
   const rules = fs.readFileSync(RULES_PATH, 'utf8');
 
@@ -66,6 +73,14 @@ test('Firestore security rules enforce strict ownership, PII isolation, and boun
   assert.match(rules, /request\.resource\.data\.createdAt\s*==\s*request\.time/);
   assert.match(rules, /request\.resource\.data\.createdAt\s*==\s*resource\.data\.createdAt/);
   assert.match(rules, /request\.resource\.data\.uid\s*==\s*resource\.data\.uid/);
+  assert.match(rules, /bloodFilterEnabled/);
+  assert.match(rules, /isValidHordeFrequency/);
+  assert.match(rules, /hordeFrequency/);
+  // Must use addedKeys/changedKeys + explicit removedKeys guard so legacy fields can be stripped safely on update
+  assert.match(rules, /diff\(resource\.data\)\.addedKeys\(\)\.hasOnly/);
+  assert.match(rules, /diff\(resource\.data\)\.changedKeys\(\)\.hasOnly/);
+  assert.match(rules, /!\('uid' in request\.resource\.data\.diff\(resource\.data\)\.removedKeys\(\)\)/);
+  assert.match(rules, /!\('createdAt' in request\.resource\.data\.diff\(resource\.data\)\.removedKeys\(\)\)/);
 
   // Market, unlocked maps array guarding, native savedRun, and achievements validation
   assert.match(rules, /function\s+isValidUnlockedMaps/);
@@ -82,4 +97,87 @@ test('Firestore security rules enforce strict ownership, PII isolation, and boun
   assert.match(rules, /match\s+\/leaderboard\/\{userId\}/);
   assert.match(rules, /data\.keys\(\)\.hasOnly\(\[[\s\S]*?'equippedTitleId'[\s\S]*?'updatedAt'[\s\S]*?\]\)/);
   assert.match(rules, /data\.updatedAt\s*==\s*request\.time/);
+});
+
+test('buildUserCloudSavePayload produces only keys permitted by isValidUserProfile in firestore.rules', () => {
+  const rules = fs.readFileSync(RULES_PATH, 'utf8');
+  const match = rules.match(/function\s+isValidUserProfile\(data,\s*userId\)\s*\{\s*return\s+data\.keys\(\)\.hasOnly\(\[([\s\S]*?)\]\)/);
+  assert.ok(match, 'Could not locate isValidUserProfile hasOnly list in firestore.rules');
+  const allowedKeys = new Set(
+    Array.from(match[1].matchAll(/'([^']+)'/g), (m) => m[1])
+  );
+
+  const addedMatch = rules.match(/match\s+\/users\/\{userId\}[\s\S]*?addedKeys\(\)\.hasOnly\(\[([\s\S]*?)\]\)/);
+  assert.ok(addedMatch, 'Could not locate users update addedKeys hasOnly list in firestore.rules');
+  const addedKeys = new Set(Array.from(addedMatch[1].matchAll(/'([^']+)'/g), (m) => m[1]));
+
+  const changedMatch = rules.match(/match\s+\/users\/\{userId\}[\s\S]*?changedKeys\(\)\.hasOnly\(\[([\s\S]*?)\]\)/);
+  assert.ok(changedMatch, 'Could not locate users update changedKeys hasOnly list in firestore.rules');
+  const changedKeys = new Set(Array.from(changedMatch[1].matchAll(/'([^']+)'/g), (m) => m[1]));
+
+  const payload = buildUserCloudSavePayload(
+    {
+      uid: 'UpR0jYKsyeOzazUHtEHrv3VNINn2',
+      displayName: 'A G',
+      email: 'aydannadya31@gmail.com',
+      photoURL: 'https://lh3.googleusercontent.com/a/example=s96-c',
+    },
+    {
+      bestScore: 1200,
+      highestRound: 3,
+      totalKills: 85,
+      savedCoins: 140,
+      selectedHunter: 'male',
+      characterSkinId: 'default',
+      settings: { ...DEFAULT_GAME_SETTINGS, bloodFilterEnabled: false, hordeFrequency: 'high' },
+    },
+    { createdAt: 'TS_CREATE', updatedAt: 'TS_UPDATE' }
+  );
+
+  for (const key of Object.keys(payload)) {
+    assert.ok(
+      allowedKeys.has(key),
+      `Payload key "${key}" is NOT in isValidUserProfile allowlist in firestore.rules`
+    );
+    assert.ok(
+      addedKeys.has(key),
+      `Payload key "${key}" is NOT in users update addedKeys allowlist in firestore.rules`
+    );
+    if (key !== 'uid' && key !== 'createdAt') {
+      assert.ok(
+        changedKeys.has(key),
+        `Mutable payload key "${key}" is NOT in users update changedKeys allowlist in firestore.rules`
+      );
+    }
+  }
+  assert.equal(payload.bloodFilterEnabled, false);
+  assert.equal(payload.hordeFrequency, 'high');
+  assert.equal(payload.uid, 'UpR0jYKsyeOzazUHtEHrv3VNINn2');
+
+  const updatePayload = buildUserCloudUpdatePayload(
+    {
+      uid: 'UpR0jYKsyeOzazUHtEHrv3VNINn2',
+      displayName: 'A G',
+      email: 'aydannadya31@gmail.com',
+      photoURL: 'https://lh3.googleusercontent.com/a/example=s96-c',
+    },
+    {
+      bestScore: 1200,
+      highestRound: 3,
+      totalKills: 85,
+      savedCoins: 140,
+      selectedHunter: 'male',
+      characterSkinId: 'default',
+      settings: { ...DEFAULT_GAME_SETTINGS, bloodFilterEnabled: false, hordeFrequency: 'high' },
+    },
+    'TS_UPDATE'
+  );
+  assert.equal('uid' in updatePayload, false, 'updateDoc payload must not overwrite immutable uid');
+  assert.equal('createdAt' in updatePayload, false, 'updateDoc payload must not overwrite immutable createdAt');
+  for (const key of Object.keys(updatePayload)) {
+    assert.ok(
+      changedKeys.has(key),
+      `updateDoc payload key "${key}" is NOT in users update changedKeys allowlist in firestore.rules`
+    );
+  }
 });

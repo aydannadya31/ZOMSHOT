@@ -70,6 +70,15 @@
           "type": "boolean",
           "description": "Whether sound effects are enabled."
         },
+        "bloodFilterEnabled": {
+          "type": "boolean",
+          "description": "Whether the Zombie Horde blood-splatter danger filter, crimson mist, and heartbeat vignette are enabled."
+        },
+        "hordeFrequency": {
+          "type": "string",
+          "enum": ["low", "medium", "high"],
+          "description": "Preferred Zombie Horde event trigger frequency (low, medium, or high)."
+        },
         "tlBalance": {
           "type": "number",
           "description": "Turkish Lira (TL) balance earned from continuous in-game missions for the Game Market."
@@ -112,7 +121,7 @@
         },
         "savedRun": {
           "type": "object",
-          "description": "Optional native Firestore Map containing the player's manually saved live run snapshot for resuming later."
+          "description": "Optional native Firestore Map containing the player's manually saved live run snapshot (including weaponLevels and optional outfitLevels) for resuming later."
         },
         "achievementStats": {
           "type": "object",

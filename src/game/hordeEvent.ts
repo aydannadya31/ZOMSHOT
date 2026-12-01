@@ -1,4 +1,5 @@
 import type { WaveDifficulty } from './rules';
+import type { HordeFrequency } from './settings';
 
 export type HordePhase = 'cooldown' | 'warning' | 'active';
 
@@ -16,6 +17,35 @@ export const DEFAULT_HORDE_CONFIG: HordeConfig = {
   baseDurationSec: 16,
 };
 
+export const HORDE_FREQUENCY_CONFIGS: Record<HordeFrequency, HordeConfig> = {
+  low: {
+    firstIntervalSec: 54,
+    repeatIntervalSec: 62,
+    warningDurationSec: 3,
+    baseDurationSec: 16,
+  },
+  medium: { ...DEFAULT_HORDE_CONFIG },
+  high: {
+    firstIntervalSec: 18,
+    repeatIntervalSec: 22,
+    warningDurationSec: 3,
+    baseDurationSec: 16,
+  },
+};
+
+export function resolveHordeConfigForFrequency(
+  frequency: HordeFrequency,
+  override?: Partial<HordeConfig>
+): HordeConfig {
+  const preset = HORDE_FREQUENCY_CONFIGS[frequency] ?? DEFAULT_HORDE_CONFIG;
+  return {
+    firstIntervalSec: Math.max(0.5, override?.firstIntervalSec ?? preset.firstIntervalSec),
+    repeatIntervalSec: Math.max(1, override?.repeatIntervalSec ?? preset.repeatIntervalSec),
+    warningDurationSec: Math.max(0.5, override?.warningDurationSec ?? preset.warningDurationSec),
+    baseDurationSec: Math.max(1.5, override?.baseDurationSec ?? preset.baseDurationSec),
+  };
+}
+
 export interface HordeEventState {
   phase: HordePhase;
   waveNumber: number; // 1-based index of current/next horde wave in this round
@@ -32,7 +62,9 @@ export interface HordeHudState {
   totalDuration: number;
   survivedSeconds: number; // Elapsed survival seconds during active horde wave
   survivalProgress: number; // 0..1 completion ratio during active horde wave
-  rewardCoins: number;
+  rewardCoins: number; // Guaranteed base survival gold payout
+  estimatedRewardCoins: number; // Live dynamic estimated extra gold (base + kills + density + survival bonus)
+  hordeKills: number; // Zombies eliminated during the active horde wave
   bonusScore: number;
   dangerIntensity: number; // 0..1 live perimeter danger filter intensity driven by horde density
 }
@@ -286,6 +318,112 @@ export function computeHordeDangerIntensity(input: {
   return Number(total.toFixed(3));
 }
 
+export interface HordeDangerVisuals {
+  densityPct: number; // 0..100 integer density percentage
+  vignetteAlpha: number; // 0..0.85 deep dark crimson vignette strength
+  inwardReachRatio: number; // 0..0.34 how far thick blood trails creep from screen edges toward center
+  streamSpeed: number; // 0..1.9 inward flow animation velocity scaling with swarm density
+  activeStreamCount: number; // 0..18 number of active perimeter-to-center blood flow streams
+  trailThickness: number; // 0..1.85 thick horror blood trail width scale
+  isPeakDanger: boolean; // true when densityPct >= 80
+  mistAlpha: number; // 0..0.64 encroaching crimson fog/mist strictly above 80% density
+  heartbeatPulse: number; // 0..1 cardiac double-beat pulse envelope (intensifies above 80%)
+}
+
+/**
+ * Computes deterministic horror-themed danger filter visual parameters driven directly
+ * by live Zombie Horde density percentage (0%..100%) and worldTime.
+ * Keeps the central combat sightline clear while intensifying thick inward blood trails,
+ * dark crimson vignette, and >=80% crimson mist + heartbeat vignette.
+ */
+export function computeHordeDangerVisuals(
+  dangerIntensity: number,
+  worldTime: number
+): HordeDangerVisuals {
+  const clamped = Number.isFinite(dangerIntensity)
+    ? Math.max(0, Math.min(1, dangerIntensity))
+    : 0;
+  const densityPct = Math.round(clamped * 100);
+  if (clamped <= 0.015) {
+    return {
+      densityPct: 0,
+      vignetteAlpha: 0,
+      inwardReachRatio: 0,
+      streamSpeed: 0,
+      activeStreamCount: 0,
+      trailThickness: 0,
+      isPeakDanger: false,
+      mistAlpha: 0,
+      heartbeatPulse: 0,
+    };
+  }
+
+  const t = Number.isFinite(worldTime) ? Math.max(0, worldTime) : 0;
+  const isPeakDanger = densityPct >= 80;
+  // Peak swarm (>80%) ramps crimson mist & cardiac urgency smoothly from 0..1 across 80%..100%
+  const peakFactor = isPeakDanger ? Math.min(1, (clamped - 0.8) / 0.2) : 0;
+
+  // Realistic double-beat ("lub-dub") heartbeat envelope that accelerates with swarm density
+  const bpmHz = 1.05 + clamped * 0.72 + peakFactor * 0.45;
+  const cycle = (t * bpmHz) % 1;
+  const lub = Math.exp(-Math.pow((cycle - 0.14) / 0.065, 2));
+  const dub = 0.72 * Math.exp(-Math.pow((cycle - 0.31) / 0.075, 2));
+  const rawBeat = Math.min(1, lub + dub);
+  const beatWeight = 0.28 + clamped * 0.37 + peakFactor * 0.35;
+  const heartbeatPulse = Number(Math.min(1, rawBeat * beatWeight).toFixed(3));
+
+  const vignetteAlpha = Number(
+    Math.min(0.86, 0.24 + clamped * 0.46 + peakFactor * 0.16 + heartbeatPulse * 0.12).toFixed(3)
+  );
+  const inwardReachRatio = Number(
+    Math.min(0.34, 0.08 + Math.pow(clamped, 1.08) * 0.21 + peakFactor * 0.05).toFixed(3)
+  );
+  const streamSpeed = Number((0.28 + clamped * 1.15 + peakFactor * 0.45).toFixed(3));
+  const activeStreamCount = Math.min(18, Math.max(4, Math.round(4 + clamped * 14)));
+  const trailThickness = Number((0.95 + clamped * 0.65 + peakFactor * 0.25).toFixed(3));
+  const mistAlpha = isPeakDanger
+    ? Number(Math.min(0.64, 0.16 + peakFactor * 0.42 + heartbeatPulse * 0.08).toFixed(3))
+    : 0;
+
+  return {
+    densityPct,
+    vignetteAlpha,
+    inwardReachRatio,
+    streamSpeed,
+    activeStreamCount,
+    trailThickness,
+    isPeakDanger,
+    mistAlpha,
+    heartbeatPulse,
+  };
+}
+
+/**
+ * Computes the live dynamic estimated extra gold reward for surviving the current Zombie Horde.
+ * Starts at the guaranteed base payout and escalates dynamically as the player slays horde zombies,
+ * endures peak swarm density, and advances through the survival countdown.
+ */
+export function computeHordeEstimatedRewardCoins(input: {
+  phase: HordePhase;
+  baseRewardCoins: number;
+  killsDuringHorde: number;
+  dangerIntensity: number;
+  survivalProgress: number;
+}): number {
+  const base = Math.max(0, Math.round(Number.isFinite(input.baseRewardCoins) ? input.baseRewardCoins : 0));
+  if (input.phase !== 'active') return base;
+
+  const kills = Math.max(0, Math.floor(Number.isFinite(input.killsDuringHorde) ? input.killsDuringHorde : 0));
+  const density = Math.max(0, Math.min(1, Number.isFinite(input.dangerIntensity) ? input.dangerIntensity : 0));
+  const progress = Math.max(0, Math.min(1, Number.isFinite(input.survivalProgress) ? input.survivalProgress : 0));
+
+  const killBonus = Math.min(240, kills * 3);
+  const densityBonus = Math.round(base * density * 0.25);
+  const survivalBonus = Math.round(base * progress * 0.15);
+
+  return Math.max(base, Math.round(base + killBonus + densityBonus + survivalBonus));
+}
+
 /**
  * Formats a live horde duration / survival counter with 1 decimal place (e.g. "04.2").
  */
@@ -296,7 +434,8 @@ export function formatHordeLiveSeconds(seconds: number): string {
 
 export function toHordeHudState(
   state: HordeEventState,
-  dangerIntensity = 0
+  dangerIntensity = 0,
+  killsDuringHorde = 0
 ): HordeHudState {
   const totalDuration = Math.max(0.1, state.totalPhaseDuration);
   const timeRemaining = Math.max(0, Math.min(totalDuration, state.timer));
@@ -308,6 +447,15 @@ export function toHordeHudState(
     state.phase === 'active'
       ? Number(Math.max(0, Math.min(1, survivedSeconds / totalDuration)).toFixed(3))
       : 0;
+  const clampedDanger = Math.max(0, Math.min(1, Number(dangerIntensity.toFixed(3))));
+  const safeKills = state.phase === 'active' ? Math.max(0, Math.floor(killsDuringHorde)) : 0;
+  const estimatedRewardCoins = computeHordeEstimatedRewardCoins({
+    phase: state.phase,
+    baseRewardCoins: state.rewardCoins,
+    killsDuringHorde: safeKills,
+    dangerIntensity: clampedDanger,
+    survivalProgress,
+  });
 
   return {
     phase: state.phase,
@@ -317,7 +465,9 @@ export function toHordeHudState(
     survivedSeconds,
     survivalProgress,
     rewardCoins: state.rewardCoins,
+    estimatedRewardCoins,
+    hordeKills: safeKills,
     bonusScore: state.bonusScore,
-    dangerIntensity: Math.max(0, Math.min(1, Number(dangerIntensity.toFixed(3)))),
+    dangerIntensity: clampedDanger,
   };
 }

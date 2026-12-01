@@ -1,14 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  HORDE_FREQUENCY_CONFIGS,
   applyHordeDifficulty,
   computeHordeBonusScore,
   computeHordeDangerIntensity,
+  computeHordeDangerVisuals,
   computeHordeDuration,
+  computeHordeEstimatedRewardCoins,
   computeHordeInitialBurst,
   computeHordeRewardCoins,
   createInitialHordeState,
   formatHordeLiveSeconds,
+  resolveHordeConfigForFrequency,
   stepHordeEvent,
   toHordeHudState,
 } from './hordeEvent';
@@ -196,4 +200,102 @@ test('formatHordeLiveSeconds pads single digits and clamps invalid values cleanl
   assert.equal(formatHordeLiveSeconds(12.84), '12.8');
   assert.equal(formatHordeLiveSeconds(-3.5), '00.0');
   assert.equal(formatHordeLiveSeconds(Number.NaN), '00.0');
+});
+
+test('computeHordeDangerVisuals scales inward blood flow monotonically and activates crimson mist strictly at >=80% density', () => {
+  const zero = computeHordeDangerVisuals(0, 1.0);
+  assert.equal(zero.densityPct, 0);
+  assert.equal(zero.activeStreamCount, 0);
+  assert.equal(zero.isPeakDanger, false);
+  assert.equal(zero.mistAlpha, 0);
+
+  const low = computeHordeDangerVisuals(0.25, 1.0);
+  const mid = computeHordeDangerVisuals(0.6, 1.0);
+  const subPeak = computeHordeDangerVisuals(0.79, 1.0);
+  const peak80 = computeHordeDangerVisuals(0.8, 1.0);
+  const peak100 = computeHordeDangerVisuals(1.0, 1.0);
+
+  assert.equal(subPeak.isPeakDanger, false);
+  assert.equal(subPeak.mistAlpha, 0, 'Crimson mist must remain 0 below 80% swarm density');
+
+  assert.equal(peak80.densityPct, 80);
+  assert.equal(peak80.isPeakDanger, true, 'Peak danger must trigger at >=80% swarm density');
+  assert.ok(peak80.mistAlpha > 0, 'Crimson mist must activate at >=80% density');
+  assert.ok(peak100.mistAlpha > peak80.mistAlpha, 'Crimson mist should intensify toward 100% density');
+
+  assert.ok(mid.activeStreamCount > low.activeStreamCount);
+  assert.ok(peak100.activeStreamCount >= mid.activeStreamCount);
+  assert.ok(mid.inwardReachRatio > low.inwardReachRatio);
+  assert.ok(peak100.inwardReachRatio <= 0.34, 'Central sightline must stay unobstructed (reach <= 0.34)');
+  assert.ok(peak100.streamSpeed > mid.streamSpeed && mid.streamSpeed > low.streamSpeed);
+  assert.ok(peak100.trailThickness > low.trailThickness);
+  assert.ok(peak100.heartbeatPulse >= 0 && peak100.heartbeatPulse <= 1);
+});
+
+test('computeHordeEstimatedRewardCoins returns base reward on warning and dynamically scales live with kills, density, and survival progress during active horde', () => {
+  const base = 60;
+  assert.equal(
+    computeHordeEstimatedRewardCoins({
+      phase: 'warning',
+      baseRewardCoins: base,
+      killsDuringHorde: 5,
+      dangerIntensity: 0.4,
+      survivalProgress: 0.5,
+    }),
+    base
+  );
+
+  const startActive = computeHordeEstimatedRewardCoins({
+    phase: 'active',
+    baseRewardCoins: base,
+    killsDuringHorde: 0,
+    dangerIntensity: 0.3,
+    survivalProgress: 0,
+  });
+  const midActive = computeHordeEstimatedRewardCoins({
+    phase: 'active',
+    baseRewardCoins: base,
+    killsDuringHorde: 6,
+    dangerIntensity: 0.65,
+    survivalProgress: 0.5,
+  });
+  const peakActive = computeHordeEstimatedRewardCoins({
+    phase: 'active',
+    baseRewardCoins: base,
+    killsDuringHorde: 14,
+    dangerIntensity: 0.95,
+    survivalProgress: 1.0,
+  });
+
+  assert.ok(startActive >= base);
+  assert.ok(midActive > startActive, 'Killing horde zombies & rising density should raise live estimated gold');
+  assert.ok(peakActive > midActive, 'Peak survival and kills should further raise live estimated gold');
+
+  // Verify toHordeHudState propagates hordeKills and live estimatedRewardCoins cleanly
+  const cfg = { firstIntervalSec: 1, repeatIntervalSec: 10, warningDurationSec: 1, baseDurationSec: 10 };
+  let state = createInitialHordeState(1, 0, cfg);
+  state = stepHordeEvent(state, 1.1, { round: 1, mapOrder: 0, config: cfg }).state; // warning
+  state = stepHordeEvent(state, 1.1, { round: 1, mapOrder: 0, config: cfg }).state; // active
+  state = stepHordeEvent(state, 4.0, { round: 1, mapOrder: 0, config: cfg }).state;
+  const hud = toHordeHudState(state, 0.72, 8);
+  assert.equal(hud.hordeKills, 8);
+  assert.ok(hud.estimatedRewardCoins > hud.rewardCoins);
+});
+
+test('HORDE_FREQUENCY_CONFIGS and resolveHordeConfigForFrequency scale trigger cadence cleanly for low, medium, and high', () => {
+  const low = resolveHordeConfigForFrequency('low');
+  const medium = resolveHordeConfigForFrequency('medium');
+  const high = resolveHordeConfigForFrequency('high');
+
+  assert.equal(low.firstIntervalSec, HORDE_FREQUENCY_CONFIGS.low.firstIntervalSec);
+  assert.ok(low.firstIntervalSec > medium.firstIntervalSec, 'Low frequency should wait longer before first horde');
+  assert.ok(medium.firstIntervalSec > high.firstIntervalSec, 'High frequency should trigger sooner than medium');
+  assert.ok(low.repeatIntervalSec > medium.repeatIntervalSec, 'Low frequency repeat interval should be longer');
+  assert.ok(medium.repeatIntervalSec > high.repeatIntervalSec, 'High frequency repeat interval should be shorter');
+
+  // Explicit override (e.g. URL test param) still takes precedence over frequency preset
+  const overridden = resolveHordeConfigForFrequency('low', { firstIntervalSec: 4, baseDurationSec: 9 });
+  assert.equal(overridden.firstIntervalSec, 4);
+  assert.equal(overridden.baseDurationSec, 9);
+  assert.equal(overridden.repeatIntervalSec, low.repeatIntervalSec);
 });

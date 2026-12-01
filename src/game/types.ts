@@ -1,6 +1,7 @@
 import type { AchievementId, MedalTier } from './achievements';
 import type {
   OutfitId,
+  OutfitLevelsMap,
   WeaponId,
   WeaponLevelsMap,
   ZombieInspectionSession,
@@ -167,6 +168,7 @@ export interface HouseSurvivorState extends HouseSurvivorProfile {
 
 export interface HouseInteriorSession {
   buildingKey: string;
+  mapId?: GameMapId;
   roomId: string;
   roomTitle: string;
   roomSubtitle: string;
@@ -284,6 +286,19 @@ export interface FloatingText {
   scale: number;
 }
 
+export type ObstacleArchitecture =
+  | 'apartment'
+  | 'foundry_hall'
+  | 'smelter_vat'
+  | 'container'
+  | 'harbor_warehouse'
+  | 'arctic_dome'
+  | 'ice_bunker'
+  | 'desert_ruin'
+  | 'sand_bunker'
+  | 'obsidian_bastion'
+  | 'lava_tower';
+
 export interface RectObstacle {
   x: number;
   y: number;
@@ -294,6 +309,8 @@ export interface RectObstacle {
   roofTone: number;
   floors: number;
   isSafeHouse?: boolean;
+  architecture?: ObstacleArchitecture;
+  accentColor?: string;
 }
 
 export interface PlayerBarricade {
@@ -338,6 +355,7 @@ export interface CityChunk {
   cx: number;
   cy: number;
   key: string;
+  mapId?: GameMapId;
   district: 'avenue' | 'residential' | 'industrial' | 'courtyard';
   obstacles: RectObstacle[];
   props: CityProp[];
@@ -439,6 +457,7 @@ export interface HudSnapshot {
   equippedWeaponId: WeaponId;
   weaponLevels: WeaponLevelsMap;
   equippedOutfitId: OutfitId;
+  outfitLevels: OutfitLevelsMap;
   highestLevelReached: number;
   timeWatchCharges: number;
   timeFrozen: boolean;
@@ -459,6 +478,7 @@ export interface HudSnapshot {
   hordeEvent: HordeHudState;
   hordeAlertToast: HordeAlertToast | null;
   hordeToast: HordeRewardToast | null;
+  bloodFilterEnabled: boolean;
   tookDamageThisRound: boolean;
   minimapBlips: MinimapBlip[];
   minimapObstacles: Array<{ dx: number; dy: number; w: number; h: number; isSafeHouse?: boolean }>;

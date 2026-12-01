@@ -1,4 +1,4 @@
-import type { GameLanguage } from './settings';
+import type { GameLanguage, HordeFrequency } from './settings';
 import type { HunterId, UpgradeKey } from './types';
 
 export interface Translations {
@@ -41,11 +41,23 @@ export interface Translations {
   musicDesc: string;
   sfxLabel: string;
   sfxDesc: string;
+  bloodFilterLabel: string;
+  bloodFilterDesc: string;
+  hordeFrequencyLabel: string;
+  hordeFrequencyDesc: string;
+  hordeFrequencyOptions: Record<HordeFrequency, string>;
+  hordeFrequencyHints: Record<HordeFrequency, string>;
   languageLabel: string;
   languageDesc: string;
   toggleOn: string;
   toggleOff: string;
   closeSettings: string;
+  resetGameLabel: string;
+  resetGameDesc: string;
+  resetGameBtn: string;
+  resetGameConfirmPrompt: string;
+  resetGameConfirmBtn: string;
+  resetGameCancelBtn: string;
 
   // PWA & Android
   installApp: string;
@@ -197,11 +209,31 @@ const TR: Translations = {
   musicDesc: 'Post-apokaliptik ortam müziği',
   sfxLabel: 'Efekt Sesleri',
   sfxDesc: 'Silah, zombi hırlaması, araç ve patlama efektleri',
+  bloodFilterLabel: 'Kan ve Tehlike Filtresi',
+  bloodFilterDesc: 'Zombi Sürüsü sırasında kenarlardan akan kan izleri, kırmızı sis ve kalp atışı vinyeti',
+  hordeFrequencyLabel: 'Zombi Sürüsü Sıklığı',
+  hordeFrequencyDesc: 'Zombi Sürüsü etkinliklerinin tur içinde ne sıklıkla tetikleneceğini belirle',
+  hordeFrequencyOptions: {
+    low: 'Düşük',
+    medium: 'Orta',
+    high: 'Yüksek',
+  },
+  hordeFrequencyHints: {
+    low: 'Nadir · ~54sn',
+    medium: 'Dengeli · ~32sn',
+    high: 'Yoğun · ~18sn',
+  },
   languageLabel: 'Dil Seçimi',
   languageDesc: 'Oyun arayüzü için tercih ettiğin dili seç',
   toggleOn: 'Açık',
   toggleOff: 'Kapalı',
   closeSettings: 'Kaydet ve Kapat',
+  resetGameLabel: 'Oyunu Sıfırla',
+  resetGameDesc: 'Tüm ilerlemeyi, puanları, altınları, TL bakiyesini, açık haritaları ve kayıtlı oyunları sıfırlar',
+  resetGameBtn: 'Oyunu Sıfırla',
+  resetGameConfirmPrompt: 'Tüm oyun ilerlemen kalıcı olarak silinecek ve 1. turdan sıfırlanacak. Emin misin?',
+  resetGameConfirmBtn: 'Evet, Sıfırla',
+  resetGameCancelBtn: 'Vazgeç',
 
   installApp: 'Uygulamayı Yükle (Android / Web)',
   appInstalled: 'Uygulama Yüklü',
@@ -363,11 +395,31 @@ const EN: Translations = {
   musicDesc: 'Post-apocalyptic ambient soundtrack',
   sfxLabel: 'Sound Effects',
   sfxDesc: 'Firearms, zombie growls, vehicles, and explosions',
+  bloodFilterLabel: 'Blood & Danger Filter',
+  bloodFilterDesc: 'Inward-flowing blood trails, crimson mist, and heartbeat vignette during Zombie Hordes',
+  hordeFrequencyLabel: 'Zombie Horde Frequency',
+  hordeFrequencyDesc: 'Choose how often Zombie Horde events trigger during each round',
+  hordeFrequencyOptions: {
+    low: 'Low',
+    medium: 'Medium',
+    high: 'High',
+  },
+  hordeFrequencyHints: {
+    low: 'Rare · ~54s',
+    medium: 'Balanced · ~32s',
+    high: 'Intense · ~18s',
+  },
   languageLabel: 'Language',
   languageDesc: 'Choose your preferred game interface language',
   toggleOn: 'On',
   toggleOff: 'Off',
   closeSettings: 'Save & Close',
+  resetGameLabel: 'Reset Game',
+  resetGameDesc: 'Clears all progress, scores, coins, TL wallet, unlocked maps, and saved runs',
+  resetGameBtn: 'Reset Game',
+  resetGameConfirmPrompt: 'All game progress will be permanently erased and reset to Round 1. Are you sure?',
+  resetGameConfirmBtn: 'Yes, Reset',
+  resetGameCancelBtn: 'Cancel',
 
   installApp: 'Install App (Android / Web)',
   appInstalled: 'App Installed',
@@ -529,11 +581,31 @@ const DE: Translations = {
   musicDesc: 'Postapokalyptische Hintergrundmusik',
   sfxLabel: 'Soundeffekte',
   sfxDesc: 'Schüsse, Zombie-Knurren, Fahrzeuge und Explosionen',
+  bloodFilterLabel: 'Blut- & Gefahrenfilter',
+  bloodFilterDesc: 'Einwärts fließende Blutspuren, roter Nebel und Herzschlag-Vignette bei Zombie-Horden',
+  hordeFrequencyLabel: 'Zombie-Horden-Häufigkeit',
+  hordeFrequencyDesc: 'Bestimme, wie oft Zombie-Horden-Events pro Runde ausgelöst werden',
+  hordeFrequencyOptions: {
+    low: 'Niedrig',
+    medium: 'Mittel',
+    high: 'Hoch',
+  },
+  hordeFrequencyHints: {
+    low: 'Selten · ~54s',
+    medium: 'Normal · ~32s',
+    high: 'Intensiv · ~18s',
+  },
   languageLabel: 'Sprache',
   languageDesc: 'Wähle deine bevorzugte Spielsprache',
   toggleOn: 'An',
   toggleOff: 'Aus',
   closeSettings: 'Speichern & Schließen',
+  resetGameLabel: 'Spiel zurücksetzen',
+  resetGameDesc: 'Löscht alle Fortschritte, Punkte, Münzen, TL-Guthaben, freigeschalteten Karten und Spielstände',
+  resetGameBtn: 'Spiel zurücksetzen',
+  resetGameConfirmPrompt: 'Dein gesamter Spielfortschritt wird dauerhaft gelöscht und auf Runde 1 zurückgesetzt. Sicher?',
+  resetGameConfirmBtn: 'Ja, zurücksetzen',
+  resetGameCancelBtn: 'Abbrechen',
 
   installApp: 'App installieren (Android / Web)',
   appInstalled: 'App installiert',
@@ -695,11 +767,31 @@ const FR: Translations = {
   musicDesc: 'Ambiance musicale post-apocalyptique',
   sfxLabel: 'Effets Sonores',
   sfxDesc: 'Tirs, grognements de zombies, véhicules et explosions',
+  bloodFilterLabel: 'Filtre Sang & Danger',
+  bloodFilterDesc: 'Coulées de sang vers le centre, brume rouge et vignette cardiaque pendant la Horde',
+  hordeFrequencyLabel: 'Fréquence de la Horde',
+  hordeFrequencyDesc: 'Choisissez la fréquence de déclenchement des événements Horde Zombi',
+  hordeFrequencyOptions: {
+    low: 'Faible',
+    medium: 'Moyenne',
+    high: 'Élevée',
+  },
+  hordeFrequencyHints: {
+    low: 'Rare · ~54s',
+    medium: 'Normal · ~32s',
+    high: 'Intense · ~18s',
+  },
   languageLabel: 'Langue',
   languageDesc: 'Sélectionnez la langue de l’interface',
   toggleOn: 'Activé',
   toggleOff: 'Désactivé',
   closeSettings: 'Enregistrer et Fermer',
+  resetGameLabel: 'Réinitialiser le Jeu',
+  resetGameDesc: 'Efface toute progression, scores, pièces, solde TL, cartes débloquées et parties sauvegardées',
+  resetGameBtn: 'Réinitialiser',
+  resetGameConfirmPrompt: 'Toute votre progression sera définitivement effacée et remise à la Manche 1. Continuer ?',
+  resetGameConfirmBtn: 'Oui, réinitialiser',
+  resetGameCancelBtn: 'Annuler',
 
   installApp: 'Installer l’App (Android / Web)',
   appInstalled: 'App Installée',
@@ -861,11 +953,31 @@ const ES: Translations = {
   musicDesc: 'Banda sonora ambiental postapocalíptica',
   sfxLabel: 'Efectos de Sonido',
   sfxDesc: 'Disparos, gruñidos de zombis, vehículos y explosiones',
+  bloodFilterLabel: 'Filtro de Sangre y Peligro',
+  bloodFilterDesc: 'Rastros de sangre hacia el centro, niebla roja y viñeta de latido durante la Horda',
+  hordeFrequencyLabel: 'Frecuencia de la Horda',
+  hordeFrequencyDesc: 'Elige con qué frecuencia se activan los eventos de Horda Zombi en cada ronda',
+  hordeFrequencyOptions: {
+    low: 'Baja',
+    medium: 'Media',
+    high: 'Alta',
+  },
+  hordeFrequencyHints: {
+    low: 'Rara · ~54s',
+    medium: 'Normal · ~32s',
+    high: 'Intensa · ~18s',
+  },
   languageLabel: 'Idioma',
   languageDesc: 'Selecciona el idioma de la interfaz del juego',
   toggleOn: 'Activado',
   toggleOff: 'Desactivado',
   closeSettings: 'Guardar y Cerrar',
+  resetGameLabel: 'Reiniciar Juego',
+  resetGameDesc: 'Borra todo el progreso, puntuaciones, monedas, saldo TL, mapas desbloqueados y partidas guardadas',
+  resetGameBtn: 'Reiniciar Juego',
+  resetGameConfirmPrompt: 'Todo tu progreso se borrará permanentemente y volverás a la Ronda 1. ¿Estás seguro?',
+  resetGameConfirmBtn: 'Sí, reiniciar',
+  resetGameCancelBtn: 'Cancelar',
 
   installApp: 'Instalar App (Android / Web)',
   appInstalled: 'App Instalada',

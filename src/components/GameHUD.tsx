@@ -6,6 +6,7 @@ import {
   CHRONO_WATCH_IMAGE,
   OUTFIT_MAP,
   WEAPONS_CATALOG,
+  computeOutfitStats,
   isWeaponUnlocked,
   type WeaponId,
 } from '../game/arsenal';
@@ -15,6 +16,7 @@ import { formatTimer } from '../game/rules';
 import type { GameLanguage } from '../game/settings';
 import type { HudSnapshot } from '../game/types';
 import { MedalEmblem } from './AchievementsModal';
+import { HordeDangerOverlay } from './HordeDangerOverlay';
 import {
   ChestIcon,
   CoinIcon,
@@ -62,6 +64,8 @@ export function GameHUD({
   const isTr = language === 'tr';
   const ownedWeapons = WEAPONS_CATALOG.filter((w) => isWeaponUnlocked(hud.weaponLevels, w.id));
   const activeOutfit = OUTFIT_MAP[hud.equippedOutfitId];
+  const activeOutfitLevel = hud.outfitLevels?.[hud.equippedOutfitId] ?? 1;
+  const activeOutfitStats = computeOutfitStats(hud.equippedOutfitId, activeOutfitLevel);
   const accountBonus = computeAccountLevelBonus(hud.accountLevel);
   const equippedTitle = getEquippedTitleLabel(hud.equippedTitleId, language);
   const titleTierColor =
@@ -77,96 +81,21 @@ export function GameHUD({
   const shieldPct = Math.max(0, Math.min(100, (hud.shield / Math.max(1, hud.maxShield)) * 100));
   const lowTime = hud.timeRemaining <= 15 && hud.timeRemaining > 0;
   const lowHp = hpPct <= 30;
-  const dangerIntensity = hud.isRestingOnRoof ? 0 : hud.hordeEvent.dangerIntensity;
-  const dangerPct = Math.round(dangerIntensity * 100);
+  const rawDangerIntensity = hud.isRestingOnRoof ? 0 : hud.hordeEvent.dangerIntensity;
+  const dangerIntensity = hud.bloodFilterEnabled ? rawDangerIntensity : 0;
+  const dangerPct = Math.round(rawDangerIntensity * 100);
 
   return (
     <div
       className="fixed inset-0 pointer-events-none z-20 flex flex-col justify-between p-2.5 sm:p-4"
       data-testid="game-hud"
     >
-      {/* Dynamic Zombie Horde Perimeter Blood-Splatter 'Danger' Filter */}
-      {dangerIntensity > 0.02 && (
-        <div
-          data-testid="hud-horde-danger-filter"
-          data-intensity={dangerIntensity.toFixed(2)}
-          data-phase={hud.hordeEvent.phase}
-          aria-hidden="true"
-          className="fixed inset-0 pointer-events-none z-0 overflow-hidden transition-opacity duration-200"
-          style={{
-            opacity: Math.min(1, 0.22 + dangerIntensity * 0.78),
-            boxShadow: `inset 0 0 ${Math.round(52 + dangerIntensity * 115)}px rgba(152, 12, 18, ${(0.28 + dangerIntensity * 0.56).toFixed(3)}), inset 0 0 ${Math.round(16 + dangerIntensity * 34)}px rgba(220, 26, 26, ${(0.18 + dangerIntensity * 0.44).toFixed(3)})`,
-          }}
-        >
-          <svg
-            viewBox="0 0 1000 600"
-            preserveAspectRatio="none"
-            className="w-full h-full"
-          >
-            {/* Top-left arterial splatter cluster */}
-            <g opacity={Math.min(1, Math.max(0, (dangerIntensity - 0.12) * 1.35))}>
-              <path
-                d="M-8,-8 L112,-8 C92,16 74,10 64,28 C58,42 72,56 48,66 C34,72 28,95 16,104 C12,72 -2,68 -8,92 Z"
-                fill="rgba(128, 10, 16, 0.78)"
-              />
-              <circle cx="88" cy="42" r="9" fill="rgba(165, 16, 22, 0.72)" />
-              <circle cx="116" cy="24" r="5" fill="rgba(180, 18, 24, 0.68)" />
-              <circle cx="48" cy="96" r="6" fill="rgba(148, 12, 18, 0.65)" />
-              <path
-                d="M46,64 C49,92 48,118 45,134 C42,118 42,92 46,64 Z"
-                fill="rgba(142, 10, 16, 0.66)"
-              />
-            </g>
-
-            {/* Top-right splatter cluster */}
-            <g opacity={Math.min(1, Math.max(0, (dangerIntensity - 0.16) * 1.4))}>
-              <path
-                d="M1008,-8 L882,-8 C908,16 922,22 930,44 C938,64 958,68 968,94 C978,116 994,106 1008,128 Z"
-                fill="rgba(132, 10, 16, 0.76)"
-              />
-              <circle cx="904" cy="46" r="8" fill="rgba(176, 18, 24, 0.7)" />
-              <circle cx="876" cy="28" r="4.5" fill="rgba(162, 14, 20, 0.64)" />
-              <circle cx="946" cy="108" r="5.5" fill="rgba(155, 14, 20, 0.64)" />
-              <path
-                d="M956,74 C959,104 958,136 955,154 C952,136 952,104 956,74 Z"
-                fill="rgba(138, 10, 16, 0.64)"
-              />
-            </g>
-
-            {/* Bottom-left heavy splatter (intensifies at medium-high density) */}
-            <g opacity={Math.min(1, Math.max(0, (dangerIntensity - 0.34) * 1.55))}>
-              <path
-                d="M-8,608 L138,608 C118,582 94,580 78,560 C64,542 46,536 38,512 C32,492 10,496 -8,472 Z"
-                fill="rgba(122, 8, 14, 0.8)"
-              />
-              <circle cx="106" cy="552" r="10" fill="rgba(170, 16, 22, 0.72)" />
-              <circle cx="136" cy="574" r="5.5" fill="rgba(182, 20, 26, 0.68)" />
-              <circle cx="62" cy="502" r="6" fill="rgba(154, 14, 20, 0.66)" />
-            </g>
-
-            {/* Bottom-right heavy splatter */}
-            <g opacity={Math.min(1, Math.max(0, (dangerIntensity - 0.38) * 1.6))}>
-              <path
-                d="M1008,608 L858,608 C884,582 908,582 924,562 C938,544 958,534 966,508 C974,486 992,492 1008,468 Z"
-                fill="rgba(124, 8, 14, 0.8)"
-              />
-              <circle cx="892" cy="554" r="9" fill="rgba(174, 18, 24, 0.72)" />
-              <circle cx="860" cy="578" r="5" fill="rgba(180, 18, 24, 0.66)" />
-              <circle cx="944" cy="496" r="6.5" fill="rgba(152, 12, 18, 0.66)" />
-            </g>
-
-            {/* Side-edge fresh blood streaks & spray droplets (peak swarm density) */}
-            <g opacity={Math.min(1, Math.max(0, (dangerIntensity - 0.56) * 2.1))}>
-              <ellipse cx="14" cy="276" rx="22" ry="52" fill="rgba(148, 12, 18, 0.72)" />
-              <circle cx="44" cy="252" r="7" fill="rgba(186, 20, 26, 0.72)" />
-              <circle cx="54" cy="296" r="4.5" fill="rgba(172, 16, 22, 0.68)" />
-              <ellipse cx="986" cy="312" rx="22" ry="56" fill="rgba(148, 12, 18, 0.72)" />
-              <circle cx="954" cy="288" r="7.5" fill="rgba(186, 20, 26, 0.72)" />
-              <circle cx="942" cy="336" r="4.5" fill="rgba(172, 16, 22, 0.68)" />
-            </g>
-          </svg>
-        </div>
-      )}
+      {/* GPU-Optimized requestAnimationFrame Canvas Overlay for Horde Blood-Splatter & Peak Mist */}
+      <HordeDangerOverlay
+        enabled={hud.bloodFilterEnabled}
+        intensity={dangerIntensity}
+        phase={hud.hordeEvent.phase}
+      />
 
       {/* Top Perimeter Clusters */}
       <div className="relative z-10 flex items-start justify-between gap-2">
@@ -268,10 +197,10 @@ export function GameHUD({
             <div className="mt-0.5 flex items-center justify-between gap-2 text-[10px] text-[#8fd9c2]">
               <span className="truncate flex items-center gap-1">
                 <Shield className="w-3 h-3 shrink-0" />
-                {isTr ? activeOutfit.nameTr : activeOutfit.nameEn}
+                {isTr ? activeOutfit.nameTr : activeOutfit.nameEn} · Lv{activeOutfitLevel}
               </span>
               <span className="font-mono-num text-[#a8c9be] shrink-0">
-                +%{Math.round(activeOutfit.bonusArmor * 100)}
+                +%{Math.round(activeOutfitStats.bonusArmor * 100)}
               </span>
             </div>
             {accountBonus.bonusLevels > 0 && (
@@ -487,7 +416,7 @@ export function GameHUD({
                       : 'Brace yourself — swarm inbound'}
                 </span>
                 <span className="inline-flex items-center gap-1 font-mono-num font-bold text-[#ffd15c] shrink-0">
-                  <Coins className="w-3 h-3 shrink-0" />+{hud.hordeEvent.rewardCoins}{' '}
+                  <Coins className="w-3 h-3 shrink-0" />+{hud.hordeEvent.estimatedRewardCoins}{' '}
                   {isTr ? 'Altın' : 'Gold'}
                 </span>
               </div>
@@ -865,151 +794,196 @@ export function GameHUD({
             <div className="absolute left-1/2 top-1/2 w-2 h-2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#7be08f]" />
           </div>
 
-          {/* Compact Live Zombie Horde Survival Time & Extra Reward Counter */}
+          {/* Dynamic Live 'Zombi Sürüsü' Countdown & Estimated Extra Gold Counter Panel */}
           {(hud.hordeEvent.phase === 'warning' || hud.hordeEvent.phase === 'active') && (() => {
             const isActiveHorde = hud.hordeEvent.phase === 'active';
-            const ringRadius = 14;
+            const ringRadius = 15;
             const ringCircumference = 2 * Math.PI * ringRadius;
-            const ringProgress = isActiveHorde
-              ? hud.hordeEvent.survivalProgress
-              : Math.max(
-                  0,
-                  Math.min(
-                    1,
-                    1 - hud.hordeEvent.timeRemaining / Math.max(0.1, hud.hordeEvent.totalDuration)
-                  )
-                );
-            const ringOffset = ringCircumference * (1 - ringProgress);
-            const survivedText = formatHordeLiveSeconds(hud.hordeEvent.survivedSeconds);
+            const remainingRatio = Math.max(
+              0,
+              Math.min(
+                1,
+                hud.hordeEvent.timeRemaining / Math.max(0.1, hud.hordeEvent.totalDuration)
+              )
+            );
+            const ringOffset = ringCircumference * (1 - remainingRatio);
             const remainingText = formatHordeLiveSeconds(hud.hordeEvent.timeRemaining);
-            const totalTargetSec = Math.round(hud.hordeEvent.totalDuration);
+            const survivedText = formatHordeLiveSeconds(hud.hordeEvent.survivedSeconds);
+            const urgentCountdown = isActiveHorde && hud.hordeEvent.timeRemaining <= 5;
+            const liveExtraGold = hud.hordeEvent.estimatedRewardCoins;
+            const bonusDeltaGold = Math.max(0, liveExtraGold - hud.hordeEvent.rewardCoins);
 
             return (
-              <div
+              <section
+                key={`horde-panel-${hud.hordeEvent.waveNumber}-${hud.hordeEvent.phase}`}
                 data-testid="hud-horde-live-counter"
                 data-horde-phase={hud.hordeEvent.phase}
                 data-survived-sec={hud.hordeEvent.survivedSeconds.toFixed(1)}
                 data-remaining-sec={hud.hordeEvent.timeRemaining.toFixed(1)}
-                data-reward-coins={hud.hordeEvent.rewardCoins}
+                data-estimated-gold={liveExtraGold}
+                data-base-gold={hud.hordeEvent.rewardCoins}
+                data-horde-kills={hud.hordeEvent.hordeKills}
+                data-reward-coins={liveExtraGold}
                 data-bonus-score={hud.hordeEvent.bonusScore}
                 role="status"
+                aria-live="polite"
                 aria-label={
                   isTr
-                    ? `Zombi Sürüsü #${hud.hordeEvent.waveNumber} hayatta kalma süresi ${survivedText} saniye, ekstra ödül +${hud.hordeEvent.rewardCoins} Altın ve +${hud.hordeEvent.bonusScore} Puan`
-                    : `Zombie Horde #${hud.hordeEvent.waveNumber} survival time ${survivedText} seconds, extra reward +${hud.hordeEvent.rewardCoins} Gold and +${hud.hordeEvent.bonusScore} Points`
+                    ? `Zombi Sürüsü #${hud.hordeEvent.waveNumber}, kalan süre ${remainingText} saniye, tahmini ekstra altın ödülü +${liveExtraGold} Altın`
+                    : `Zombie Horde #${hud.hordeEvent.waveNumber}, remaining time ${remainingText} seconds, estimated extra gold reward +${liveExtraGold} Gold`
                 }
-                className={`fixed right-2.5 top-[112px] z-20 sm:static sm:right-auto sm:top-auto w-[144px] sm:w-[196px] rounded-md px-2 sm:px-2.5 py-1.5 sm:py-2 border shadow-[0_6px_18px_rgba(0,0,0,0.72)] ${
+                className={`animate-horde-panel-in fixed right-2.5 top-[112px] z-20 sm:static sm:right-auto sm:top-auto w-[166px] sm:w-[224px] rounded-md px-2.5 sm:px-3 py-2 border shadow-[0_8px_22px_rgba(0,0,0,0.78)] ${
                   isActiveHorde
-                    ? 'bg-[#1c1010]/94 border-[#e84b3c]'
+                    ? urgentCountdown
+                      ? 'bg-[#220e0d]/95 border-[#ff5f45]'
+                      : 'bg-[#1a1010]/94 border-[#e84b3c]'
                     : 'bg-[#1b150e]/94 border-[#e59b38]'
                 }`}
               >
-                <div className="flex items-center gap-2">
-                  {/* Live Circular Survival Progress Ring */}
-                  <div className="relative w-8 h-8 shrink-0 flex items-center justify-center">
+                {/* Header: Event Title + Explicit Text Phase */}
+                <div className="flex items-center justify-between gap-1.5 pb-1.5 border-b border-[#342320]">
+                  <span
+                    className={`font-display text-[11px] sm:text-xs font-bold tracking-wider uppercase inline-flex items-center gap-1 truncate ${
+                      isActiveHorde ? 'text-[#ff7e6b]' : 'text-[#ffc866]'
+                    }`}
+                  >
+                    <Flame className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">
+                      {isTr
+                        ? `Zombi Sürüsü #${hud.hordeEvent.waveNumber}`
+                        : `Zombie Horde #${hud.hordeEvent.waveNumber}`}
+                    </span>
+                  </span>
+                  <span
+                    className={`text-[9px] font-mono-num font-bold uppercase tracking-wider shrink-0 ${
+                      isActiveHorde ? 'text-[#ffd0c7]' : 'text-[#ffe1ad]'
+                    }`}
+                  >
+                    {isActiveHorde
+                      ? isTr
+                        ? 'Aktif'
+                        : 'Active'
+                      : isTr
+                        ? 'Yaklaşıyor'
+                        : 'Inbound'}
+                  </span>
+                </div>
+
+                {/* Primary Live Countdown: Remaining Time + Circular Draining Ring */}
+                <div className="mt-1.5 flex items-center gap-2.5">
+                  <div className="relative w-9 h-9 shrink-0 flex items-center justify-center">
                     <svg
-                      viewBox="0 0 36 36"
-                      className="w-8 h-8 -rotate-90"
+                      viewBox="0 0 38 38"
+                      className="w-9 h-9 -rotate-90"
                       aria-hidden="true"
                     >
                       <circle
-                        cx="18"
-                        cy="18"
+                        cx="19"
+                        cy="19"
                         r={ringRadius}
-                        fill="rgba(12, 10, 10, 0.85)"
+                        fill="rgba(12, 9, 9, 0.88)"
                         stroke={isActiveHorde ? 'rgba(255, 110, 92, 0.24)' : 'rgba(245, 178, 72, 0.24)'}
                         strokeWidth="3.2"
                       />
                       <circle
-                        cx="18"
-                        cy="18"
+                        cx="19"
+                        cy="19"
                         r={ringRadius}
                         fill="none"
-                        stroke={isActiveHorde ? '#ff6248' : '#f5b84c'}
+                        stroke={isActiveHorde ? (urgentCountdown ? '#ffaa44' : '#ff5a42') : '#f5b84c'}
                         strokeWidth="3.2"
                         strokeLinecap="round"
                         strokeDasharray={ringCircumference.toFixed(2)}
                         strokeDashoffset={ringOffset.toFixed(2)}
                       />
                     </svg>
-                    <span className="absolute font-mono-num text-[10px] font-bold text-[#fff0db] leading-none">
-                      #{hud.hordeEvent.waveNumber}
+                    <span className="absolute font-mono-num tabular-nums text-[10px] font-bold text-[#fff2df] leading-none">
+                      {Math.ceil(hud.hordeEvent.timeRemaining)}
                     </span>
                   </div>
 
-                  {/* Live Survival Time Readout */}
                   <div className="min-w-0 flex-1">
-                    <div
-                      className={`text-[9px] font-bold uppercase tracking-wider leading-none truncate ${
-                        isActiveHorde ? 'text-[#ff8a78]' : 'text-[#ffc86b]'
-                      }`}
-                    >
+                    <div className="text-[10px] font-semibold text-[#c9b7ad] leading-none">
                       {isActiveHorde
                         ? isTr
-                          ? 'Hayatta Kalma'
-                          : 'Survival Time'
+                          ? 'Kalan Süre'
+                          : 'Time Left'
                         : isTr
-                          ? 'Sürü Başlıyor'
-                          : 'Horde Incoming'}
+                          ? 'Başlamaya'
+                          : 'Starts In'}
                     </div>
                     <div
-                      data-testid="hud-horde-survival-time"
-                      className="mt-1 flex items-baseline gap-0.5 font-mono-num tabular-nums leading-none"
+                      data-testid="hud-horde-remaining-time"
+                      className={`mt-1 flex items-baseline gap-1 font-mono-num tabular-nums leading-none ${
+                        urgentCountdown
+                          ? 'text-[#ffd06b]'
+                          : isActiveHorde
+                            ? 'text-[#fff4e3]'
+                            : 'text-[#ffd470]'
+                      }`}
                     >
-                      {isActiveHorde ? (
-                        <>
-                          <span className="text-sm sm:text-base font-bold text-[#fff4e3]">
-                            {survivedText}
-                          </span>
-                          <span className="text-[10px] text-[#c4b1a6]">
-                            /{totalTargetSec}
-                            {isTr ? 'sn' : 's'}
-                          </span>
-                        </>
-                      ) : (
-                        <>
-                          <span className="text-sm sm:text-base font-bold text-[#ffd166]">
-                            {remainingText}
-                          </span>
-                          <span className="text-[10px] text-[#c4b1a6]">
-                            {isTr ? 'sn' : 's'}
-                          </span>
-                        </>
-                      )}
+                      <span className="text-base sm:text-lg font-bold">{remainingText}</span>
+                      <span className="text-[10px] font-semibold text-[#c4b1a6]">
+                        {isTr ? 'sn' : 's'}
+                      </span>
                     </div>
                     {isActiveHorde && (
                       <div
-                        data-testid="hud-horde-remaining-time"
-                        className="mt-0.5 text-[10px] font-mono-num tabular-nums text-[#ffb3a3] leading-none"
+                        data-testid="hud-horde-survival-time"
+                        className="mt-0.5 text-[10px] font-mono-num tabular-nums text-[#d8bfb5] leading-none truncate"
                       >
-                        {isTr ? `Kalan ${remainingText}sn` : `${remainingText}s left`}
+                        {isTr ? `Geçen ${survivedText}sn` : `Survived ${survivedText}s`}
+                        {dangerPct > 0 ? ` · %${dangerPct}` : ''}
                       </div>
                     )}
                   </div>
                 </div>
 
-                {/* Live Extra Reward Footer */}
+                {/* Compositor-Driven Draining Countdown Bar */}
+                <div className="mt-1.5 h-1.5 w-full bg-[#120b0b] border border-[#09090a] overflow-hidden">
+                  <div
+                    className={`h-full w-full origin-left transition-transform duration-100 ${
+                      isActiveHorde
+                        ? 'bg-gradient-to-r from-[#d93626] via-[#ff6a3d] to-[#ffc84d]'
+                        : 'bg-gradient-to-r from-[#cc7a1f] to-[#ffd166]'
+                    }`}
+                    style={{ transform: `scaleX(${remainingRatio.toFixed(3)})` }}
+                  />
+                </div>
+
+                {/* Live Estimated Extra Gold Reward Section */}
                 <div
                   data-testid="hud-horde-live-reward"
-                  className="mt-1.5 pt-1.5 border-t border-[#362622] flex items-center justify-between gap-1.5"
+                  className="mt-2 pt-1.5 border-t border-[#342320]"
                 >
-                  <span className="text-[9px] font-bold uppercase tracking-wider text-[#b5aa98] shrink-0">
-                    {isTr ? 'Ekstra Ödül' : 'Bonus'}
-                  </span>
-                  <span className="inline-flex items-center gap-1 font-mono-num tabular-nums leading-none whitespace-nowrap">
-                    <Coins className="w-3 h-3 text-[#ffd15c] shrink-0" />
-                    <span className="text-[11px] sm:text-xs font-bold text-[#ffd15c]">
-                      +{hud.hordeEvent.rewardCoins}
+                  <div className="flex items-baseline justify-between gap-1.5">
+                    <span className="text-[10px] font-semibold text-[#c7bba8] leading-tight">
+                      {isTr ? 'Tahmini Ekstra Altın' : 'Est. Extra Gold'}
                     </span>
-                    <span aria-hidden="true" className="text-[#6e6257] text-[10px]">
-                      ·
+                    <span
+                      data-testid="hud-horde-estimated-gold"
+                      className="inline-flex items-center gap-1 font-mono-num tabular-nums text-xs sm:text-sm font-bold text-[#ffd15c] leading-none whitespace-nowrap"
+                    >
+                      <Coins className="w-3.5 h-3.5 text-[#ffd15c] shrink-0" />
+                      +{liveExtraGold}
                     </span>
-                    <span className="text-[10px] sm:text-[11px] font-bold text-[#8fe8be]">
+                  </div>
+                  <div className="mt-0.5 flex items-center justify-between gap-1.5 text-[10px] font-mono-num tabular-nums text-[#a89b8d] leading-none">
+                    <span className="truncate">
+                      {isActiveHorde && bonusDeltaGold > 0
+                        ? isTr
+                          ? `+${bonusDeltaGold} canlı bonus · ${hud.hordeEvent.hordeKills} leş`
+                          : `+${bonusDeltaGold} live bonus · ${hud.hordeEvent.hordeKills} kills`
+                        : isTr
+                          ? 'Hayatta kalınca kazanılır'
+                          : 'Paid on survival'}
+                    </span>
+                    <span className="text-[#8fe8be] font-semibold shrink-0">
                       +{hud.hordeEvent.bonusScore}P
                     </span>
-                  </span>
+                  </div>
                 </div>
-              </div>
+              </section>
             );
           })()}
         </div>

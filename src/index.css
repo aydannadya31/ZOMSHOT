@@ -264,6 +264,144 @@
   animation: hordeToastDrain var(--horde-toast-dur, 3.6s) linear forwards;
 }
 
+/* Enhanced Horror Zombie Horde Inward Blood-Flow, Peak Mist & Double-Beat Heartbeat Vignette */
+@keyframes hordeBloodCreepTop {
+  0% {
+    transform: translate3d(0, -14%, 0) scaleY(0.86);
+    opacity: 0.72;
+  }
+  55% {
+    transform: translate3d(0, 6%, 0) scaleY(1.06);
+    opacity: 0.96;
+  }
+  100% {
+    transform: translate3d(0, -14%, 0) scaleY(0.86);
+    opacity: 0.72;
+  }
+}
+
+@keyframes hordeBloodCreepBottom {
+  0% {
+    transform: translate3d(0, 14%, 0) scaleY(0.86);
+    opacity: 0.72;
+  }
+  55% {
+    transform: translate3d(0, -6%, 0) scaleY(1.06);
+    opacity: 0.96;
+  }
+  100% {
+    transform: translate3d(0, 14%, 0) scaleY(0.86);
+    opacity: 0.72;
+  }
+}
+
+@keyframes hordeBloodCreepLeft {
+  0% {
+    transform: translate3d(-14%, 0, 0) scaleX(0.86);
+    opacity: 0.72;
+  }
+  55% {
+    transform: translate3d(6%, 0, 0) scaleX(1.06);
+    opacity: 0.96;
+  }
+  100% {
+    transform: translate3d(-14%, 0, 0) scaleX(0.86);
+    opacity: 0.72;
+  }
+}
+
+@keyframes hordeBloodCreepRight {
+  0% {
+    transform: translate3d(14%, 0, 0) scaleX(0.86);
+    opacity: 0.72;
+  }
+  55% {
+    transform: translate3d(-6%, 0, 0) scaleX(1.06);
+    opacity: 0.96;
+  }
+  100% {
+    transform: translate3d(14%, 0, 0) scaleX(0.86);
+    opacity: 0.72;
+  }
+}
+
+@keyframes hordeHeartbeatVignette {
+  0%, 100% {
+    opacity: 0.52;
+    transform: scale(1);
+  }
+  14% {
+    opacity: 0.98;
+    transform: scale(1.015);
+  }
+  26% {
+    opacity: 0.62;
+    transform: scale(1);
+  }
+  40% {
+    opacity: 0.92;
+    transform: scale(1.012);
+  }
+  58% {
+    opacity: 0.54;
+    transform: scale(1);
+  }
+}
+
+@keyframes hordeCrimsonMistDrift {
+  0%, 100% {
+    opacity: 0.72;
+    transform: scale(1.01);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.045);
+  }
+}
+
+.animate-horde-blood-top {
+  transform-origin: center top;
+  animation: hordeBloodCreepTop var(--blood-flow-dur, 2.4s) ease-in-out infinite;
+}
+
+.animate-horde-blood-bottom {
+  transform-origin: center bottom;
+  animation: hordeBloodCreepBottom var(--blood-flow-dur, 2.4s) ease-in-out infinite;
+}
+
+.animate-horde-blood-left {
+  transform-origin: left center;
+  animation: hordeBloodCreepLeft var(--blood-flow-dur, 2.6s) ease-in-out infinite;
+}
+
+.animate-horde-blood-right {
+  transform-origin: right center;
+  animation: hordeBloodCreepRight var(--blood-flow-dur, 2.6s) ease-in-out infinite;
+}
+
+.animate-horde-heartbeat {
+  animation: hordeHeartbeatVignette var(--heartbeat-dur, 0.92s) ease-in-out infinite;
+}
+
+.animate-horde-mist {
+  animation: hordeCrimsonMistDrift 2.6s ease-in-out infinite;
+}
+
+@keyframes hordeCounterPanelIn {
+  0% {
+    opacity: 0;
+    transform: translate3d(14px, -6px, 0) scale(0.95);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.animate-horde-panel-in {
+  animation: hordeCounterPanelIn 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   * {
     animation-duration: 0.01ms !important;

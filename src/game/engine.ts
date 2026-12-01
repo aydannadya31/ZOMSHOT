@@ -4,6 +4,7 @@ import {
 } from './accountLevel';
 import {
   ACHIEVEMENTS_CATALOG,
+  createInitialAchievementsProfile,
   evaluateAchievementProgress,
   loadAchievementsProfile,
   sanitizeAchievementsProfile,
@@ -15,8 +16,11 @@ import {
 import {
   OUTFIT_MAP,
   WEAPONS_CATALOG,
+  applyOutfitUpgrade,
   applyWeaponPurchaseOrUpgrade,
+  computeOutfitStats,
   computeWeaponCombatStats,
+  createInitialOutfitLevels,
   createInitialWeaponLevels,
   createZombieInspectionSession,
   getVehicleModelSpec,
@@ -26,12 +30,13 @@ import {
   isWeaponUnlocked,
   resolveZombieInspectSpot,
   type OutfitId,
+  type OutfitLevelsMap,
   type WeaponId,
   type WeaponLevelsMap,
   type ZombieInspectionSession,
 } from './arsenal';
 import { SoundEngine } from './audio';
-import { triggerHaptic, type GameSettings } from './settings';
+import { triggerHaptic, type GameSettings, type HordeFrequency } from './settings';
 import {
   CHUNK_SIZE,
   findOpenSpotsInChunk,
@@ -42,6 +47,7 @@ import {
   getChunkMaterialSpecs,
   getChunkSurpriseChestSpec,
   getChunkVehicleSpecs,
+  hasClearLineOfSight,
   pointCollidesWithObstacles,
   resolveCircleObstacles,
   worldToChunkCoord,
@@ -64,6 +70,7 @@ import {
   applyUpgradePurchase,
   applyZombieBiteLifesteal,
   calculateKillScore,
+  clearBestScore,
   computeBossProfile,
   computePlayerStats,
   computeWaveDifficulty,
@@ -96,8 +103,10 @@ import {
   applyHordeDifficulty,
   computeHordeDangerIntensity,
   computeHordeDuration,
+  computeHordeEstimatedRewardCoins,
   computeHordeInitialBurst,
   createInitialHordeState,
+  resolveHordeConfigForFrequency,
   stepHordeEvent,
   toHordeHudState,
   type HordeAlertToast,
@@ -254,10 +263,15 @@ export class GameEngine {
   private hunterId: HunterId = 'male';
   private characterSkinId = 'default';
   private vibrationEnabled = true;
+  private bloodFilterEnabled = true;
   private upgrades: UpgradeLevels = createInitialUpgrades();
   private equippedWeaponId: WeaponId = 'pipe_pistol';
   private weaponLevels: WeaponLevelsMap = createInitialWeaponLevels();
   private equippedOutfitId: OutfitId = 'street_leather';
+  private outfitLevels: OutfitLevelsMap = createInitialOutfitLevels();
+  private cachedNightVignette: CanvasGradient | null = null;
+  private cachedVigW = 0;
+  private cachedVigH = 0;
   private highestLevelReached = 1;
   private accountLevel = 1;
   private bankedRunScore = 0;
@@ -287,9 +301,12 @@ export class GameEngine {
   private achievementsProfile: AchievementsProfileState = loadAchievementsProfile();
   private achievementToast: AchievementToast | null = null;
   private achievementToastTimer = 0;
+  private hordeFrequency: HordeFrequency = 'medium';
   private hordeConfigOverride?: Partial<HordeConfig>;
   private hordeState: HordeEventState = createInitialHordeState();
   private hordeDangerIntensity = 0;
+  private hordePeakDangerDuringWave = 0;
+  private hordeKillsDuringWave = 0;
   private hordeAlertToast: HordeAlertToast | null = null;
   private hordeAlertToastTimer = 0;
   private hordeToast: HordeRewardToast | null = null;
@@ -592,9 +609,39 @@ export class GameEngine {
   }
 
   public applySettings(settings: GameSettings): void {
+    const prevFreq = this.hordeFrequency;
     this.vibrationEnabled = settings.vibrationEnabled;
+    this.bloodFilterEnabled = settings.bloodFilterEnabled;
+    this.hordeFrequency = settings.hordeFrequency;
     this.sound.setMusicEnabled(settings.musicEnabled);
     this.sound.setSfxEnabled(settings.sfxEnabled);
+
+    if (
+      prevFreq !== settings.hordeFrequency &&
+      this.hordeState.phase === 'cooldown' &&
+      this.hordeConfigOverride?.firstIntervalSec === undefined
+    ) {
+      const nextCfg = this.getEffectiveHordeConfig();
+      const nextTotal =
+        this.hordeState.waveNumber <= 1 ? nextCfg.firstIntervalSec : nextCfg.repeatIntervalSec;
+      if (this.phase === 'title' && !this.hasPausedRun) {
+        this.hordeState = {
+          ...this.hordeState,
+          timer: nextTotal,
+          totalPhaseDuration: nextTotal,
+        };
+      } else {
+        const prevTotal = Math.max(0.1, this.hordeState.totalPhaseDuration);
+        const remainingRatio = Math.max(0, Math.min(1, this.hordeState.timer / prevTotal));
+        this.hordeState = {
+          ...this.hordeState,
+          timer: Math.max(1.5, Number((nextTotal * remainingRatio).toFixed(2))),
+          totalPhaseDuration: nextTotal,
+        };
+      }
+    }
+
+    this.pushHudSnapshot();
   }
 
   public syncBestScoreFromCloud(cloudBestScore: number): void {
@@ -731,21 +778,24 @@ export class GameEngine {
       weaponBoostActive,
       this.hunterId
     );
-    const outfit = OUTFIT_MAP[this.equippedOutfitId];
+    const outfitStats = computeOutfitStats(
+      this.equippedOutfitId,
+      this.outfitLevels[this.equippedOutfitId] ?? 1
+    );
     const accountBonus = computeAccountLevelBonus(this.accountLevel);
     const speedMult =
-      (1 + (outfit?.bonusSpeedPct ?? 0) / 100) * (1 + accountBonus.bonusSpeedPct / 100);
+      (1 + outfitStats.bonusSpeedPct / 100) * (1 + accountBonus.bonusSpeedPct / 100);
     const damageWithAccountBonus = Math.round(
       wStats.damage * (1 + accountBonus.bonusDamagePct / 100)
     );
     return {
       ...base,
-      maxHp: base.maxHp + (outfit?.bonusHp ?? 0) + accountBonus.bonusMaxHp,
-      maxShield: base.maxShield + (outfit?.bonusShield ?? 0) + accountBonus.bonusMaxShield,
+      maxHp: base.maxHp + outfitStats.bonusHp + accountBonus.bonusMaxHp,
+      maxShield: base.maxShield + outfitStats.bonusShield + accountBonus.bonusMaxShield,
       moveSpeed: Math.round(base.moveSpeed * speedMult),
       passiveDamageReduction: Math.min(
-        0.68,
-        base.passiveDamageReduction + (outfit?.bonusArmor ?? 0) + accountBonus.bonusArmor
+        0.74,
+        base.passiveDamageReduction + outfitStats.bonusArmor + accountBonus.bonusArmor
       ),
       damage: damageWithAccountBonus,
       fireInterval: wStats.fireInterval,
@@ -818,6 +868,51 @@ export class GameEngine {
     if (this.phase === 'playing') {
       const outfit = OUTFIT_MAP[outfitId];
       this.addFloatingText(this.player.x, this.player.y - 42, outfit.nameTr.toUpperCase(), outfit.trimHex, 1.08);
+    }
+    this.render();
+    this.pushHudSnapshot();
+    return true;
+  }
+
+  public upgradeOutfit(outfitId: OutfitId): boolean {
+    if (this.phase !== 'playing' && this.phase !== 'shop' && this.phase !== 'paused') return false;
+    const prevMaxHp = Math.max(1, this.player.maxHp);
+    const prevMaxShield = Math.max(1, this.player.maxShield);
+    const res = applyOutfitUpgrade(
+      this.coins,
+      outfitId,
+      this.outfitLevels,
+      this.highestLevelReached
+    );
+    if (!res.success) return false;
+
+    this.coins = res.coins;
+    this.outfitLevels = res.levels;
+    this.equippedOutfitId = outfitId;
+
+    const stats = this.getEffectivePlayerStats(
+      this.player.weaponBoostTimer > 0,
+      this.player.speedBoostTimer > 0
+    );
+    const hpGain = Math.max(0, stats.maxHp - prevMaxHp);
+    const shieldGain = Math.max(0, stats.maxShield - prevMaxShield);
+    this.player.maxHp = stats.maxHp;
+    this.player.hp = Math.min(stats.maxHp, this.player.hp + hpGain);
+    this.player.displayHp = Math.max(this.player.displayHp, this.player.hp);
+    this.player.maxShield = stats.maxShield;
+    this.player.shield = Math.min(stats.maxShield, this.player.shield + shieldGain);
+
+    this.sound.playUpgradeBuy();
+    triggerHaptic(20, this.vibrationEnabled);
+    if (this.phase === 'playing') {
+      const outfit = OUTFIT_MAP[outfitId];
+      this.addFloatingText(
+        this.player.x,
+        this.player.y - 44,
+        `${outfit.nameTr.toUpperCase()} LV.${res.newLevel}`,
+        outfit.trimHex,
+        1.08
+      );
     }
     this.render();
     this.pushHudSnapshot();
@@ -1012,6 +1107,7 @@ export class GameEngine {
     this.timeWatchCharges = this.startWatchOverride;
     this.zombieInspection = null;
     this.weaponLevels = createInitialWeaponLevels();
+    this.outfitLevels = createInitialOutfitLevels();
     if (!isWeaponUnlocked(this.weaponLevels, this.equippedWeaponId)) {
       this.equippedWeaponId = 'pipe_pistol';
     }
@@ -1095,10 +1191,20 @@ export class GameEngine {
     return applyMapDifficultyToWave(base, getGameMapSpec(this.activeRunMapId));
   }
 
+  private getEffectiveHordeConfig(): HordeConfig {
+    return resolveHordeConfigForFrequency(this.hordeFrequency, this.hordeConfigOverride);
+  }
+
   private resetHordeEvent(): void {
     const mapSpec = getGameMapSpec(this.activeRunMapId);
-    this.hordeState = createInitialHordeState(this.round, mapSpec.order, this.hordeConfigOverride);
+    this.hordeState = createInitialHordeState(
+      this.round,
+      mapSpec.order,
+      this.getEffectiveHordeConfig()
+    );
     this.hordeDangerIntensity = 0;
+    this.hordePeakDangerDuringWave = 0;
+    this.hordeKillsDuringWave = 0;
     this.hordeAlertToast = null;
     this.hordeAlertToastTimer = 0;
     this.hordeToast = null;
@@ -1107,14 +1213,17 @@ export class GameEngine {
 
   private updateHordeEvent(dt: number): void {
     const mapSpec = getGameMapSpec(this.activeRunMapId);
+    const effectiveHordeConfig = this.getEffectiveHordeConfig();
     const { state, events } = stepHordeEvent(this.hordeState, dt, {
       round: this.round,
       mapOrder: mapSpec.order,
-      config: this.hordeConfigOverride,
+      config: effectiveHordeConfig,
     });
     this.hordeState = state;
 
     if (events.warningStarted) {
+      this.hordeKillsDuringWave = 0;
+      this.hordePeakDangerDuringWave = 0;
       this.sound.playHordeAlert();
       this.trauma = Math.min(0.65, this.trauma + 0.24);
       this.hordeAlertToast = {
@@ -1122,7 +1231,7 @@ export class GameEngine {
         kind: 'warning',
         waveNumber: state.waveNumber,
         burstCount: computeHordeInitialBurst(this.round, mapSpec.order),
-        durationSec: Math.round(computeHordeDuration(this.round, this.hordeConfigOverride)),
+        durationSec: Math.round(computeHordeDuration(this.round, effectiveHordeConfig)),
         rewardCoins: state.rewardCoins,
       };
       this.hordeAlertToastTimer = Math.max(2.6, state.totalPhaseDuration + 0.2);
@@ -1137,6 +1246,8 @@ export class GameEngine {
     }
 
     if (events.hordeStarted) {
+      this.hordeKillsDuringWave = 0;
+      this.hordePeakDangerDuringWave = 0;
       this.trauma = Math.min(0.75, this.trauma + 0.36);
       const burst = Math.max(4, events.burstCount);
       this.hordeAlertToast = {
@@ -1151,7 +1262,7 @@ export class GameEngine {
       this.addFloatingText(
         this.player.x,
         this.player.y - 54,
-        `ZOMBİ SÜRÜSÜ BAŞLADI! (+${state.rewardCoins} ALTIN)`,
+        `ZOMBİ SÜRÜSÜ BAŞLADI! (+${state.rewardCoins}+ ALTIN)`,
         '#ff4242',
         1.32
       );
@@ -1167,8 +1278,17 @@ export class GameEngine {
     }
 
     if (events.hordeSurvived) {
-      const { waveNumber, rewardCoins, bonusScore } = events.hordeSurvived;
-      this.coins += rewardCoins;
+      const { waveNumber, rewardCoins: baseRewardCoins, bonusScore } = events.hordeSurvived;
+      const finalRewardCoins = computeHordeEstimatedRewardCoins({
+        phase: 'active',
+        baseRewardCoins,
+        killsDuringHorde: this.hordeKillsDuringWave,
+        dangerIntensity: Math.max(this.hordeDangerIntensity, this.hordePeakDangerDuringWave),
+        survivalProgress: 1,
+      });
+      this.hordeKillsDuringWave = 0;
+      this.hordePeakDangerDuringWave = 0;
+      this.coins += finalRewardCoins;
       this.score += bonusScore;
       this.flushEarnedScorePoints();
       this.sound.playHordeSurvived();
@@ -1177,14 +1297,14 @@ export class GameEngine {
       this.hordeToast = {
         id: this.nextToastId++,
         waveNumber,
-        rewardCoins,
+        rewardCoins: finalRewardCoins,
         bonusScore,
       };
       this.hordeToastTimer = 4.6;
       this.addFloatingText(
         this.player.x,
         this.player.y - 54,
-        `SÜRÜ ATLATILDI! +${rewardCoins} ALTIN`,
+        `SÜRÜ ATLATILDI! +${finalRewardCoins} ALTIN`,
         '#ffd15c',
         1.3
       );
@@ -1232,11 +1352,18 @@ export class GameEngine {
     });
     if (events.hordeStarted) {
       this.hordeDangerIntensity = Math.max(this.hordeDangerIntensity, targetDanger * 0.85);
+      this.hordePeakDangerDuringWave = Math.max(this.hordePeakDangerDuringWave, this.hordeDangerIntensity);
       this.pushHudSnapshot();
     } else {
       const rate = targetDanger > this.hordeDangerIntensity ? 5.2 : 3.2;
       this.hordeDangerIntensity +=
         (targetDanger - this.hordeDangerIntensity) * (1 - Math.exp(-rate * dt));
+      if (this.hordeState.phase === 'active') {
+        this.hordePeakDangerDuringWave = Math.max(
+          this.hordePeakDangerDuringWave,
+          this.hordeDangerIntensity
+        );
+      }
       if (this.hordeDangerIntensity < 0.008 && targetDanger === 0) {
         this.hordeDangerIntensity = 0;
       }
@@ -1500,6 +1627,7 @@ export class GameEngine {
       equippedWeaponId: this.equippedWeaponId,
       weaponLevels: { ...this.weaponLevels },
       equippedOutfitId: this.equippedOutfitId,
+      outfitLevels: { ...this.outfitLevels },
       highestLevelReached: this.highestLevelReached,
       upgrades: { ...this.upgrades },
       chunksDiscovered: Math.max(1, this.discoveredChunks.size),
@@ -1538,6 +1666,9 @@ export class GameEngine {
     this.weaponLevels = { ...snap.weaponLevels };
     this.equippedWeaponId = snap.equippedWeaponId;
     this.equippedOutfitId = snap.equippedOutfitId;
+    this.outfitLevels = snap.outfitLevels
+      ? { ...snap.outfitLevels }
+      : createInitialOutfitLevels();
     this.materials = snap.materials;
     this.timeWatchCharges = snap.timeWatchCharges;
     this.zombieInspection = null;
@@ -1656,6 +1787,66 @@ export class GameEngine {
     this.seedTitleAmbientZombies();
     this.setPhase('title', null);
     this.pushHudSnapshot();
+  }
+
+  /**
+   * Completely resets all persistent & runtime game progression back to a fresh Level 1 state
+   * (used by the Settings menu "Oyunu Sıfırla" / "Reset Game" action).
+   */
+  public resetAllProgress(): void {
+    clearBestScore();
+    try {
+      window.localStorage.removeItem('zomshot_highest_level_v1');
+      window.localStorage.removeItem('zomshot_daily_mission_v1');
+    } catch {
+      // ignore storage errors
+    }
+
+    this.bestScore = 0;
+    this.score = 0;
+    this.bankedRunScore = 0;
+    this.coins = 0;
+    this.kills = 0;
+    this.roundKills = 0;
+    this.combo = 0;
+    this.comboTimer = 0;
+    this.round = 1;
+    this.timeRemaining = this.roundDuration;
+    this.elapsedInRound = 0;
+    this.highestLevelReached = 1;
+    this.accountLevel = 1;
+    this.marketExtraLives = 0;
+    this.selectedMapId = 'standard';
+    this.activeRunMapId = 'standard';
+    this.hunterId = 'male';
+    this.characterSkinId = 'default';
+    this.equippedWeaponId = 'pipe_pistol';
+    this.weaponLevels = createInitialWeaponLevels();
+    this.equippedOutfitId = 'street_leather';
+    this.outfitLevels = createInitialOutfitLevels();
+    this.upgrades = createInitialUpgrades();
+    this.timeWatchCharges = 0;
+    this.zombieInspection = null;
+    this.activeToast = null;
+    this.toastTimer = 0;
+    this.missionToast = null;
+    this.missionToastTimer = 0;
+    this.achievementToast = null;
+    this.achievementToastTimer = 0;
+
+    const freshMission = buildContinuousMission(0, 0, 0, 0, undefined, {
+      playerLevel: 1,
+      mapId: 'standard',
+    });
+    this.continuousMission = freshMission;
+    saveContinuousMissionState(freshMission);
+
+    const freshAchievements = createInitialAchievementsProfile();
+    this.achievementsProfile = freshAchievements;
+    saveAchievementsProfile(freshAchievements);
+
+    this.resetHordeEvent();
+    this.returnToTitle();
   }
 
   public placeBarricade(): boolean {
@@ -1848,7 +2039,12 @@ export class GameEngine {
     const buildingKey = `${Math.round(b.x)}_${Math.round(b.y)}`;
     let session = this.houseSessions.get(buildingKey);
     if (!session) {
-      session = createHouseInteriorSession(buildingKey, this.hunterId, this.houseVisitCount);
+      session = createHouseInteriorSession(
+        buildingKey,
+        this.hunterId,
+        this.houseVisitCount,
+        this.activeRunMapId
+      );
       this.houseVisitCount += 1;
       this.houseSessions.set(buildingKey, session);
     }
@@ -2637,18 +2833,62 @@ export class GameEngine {
 
     this.worldTime += dt;
 
-    // Ambient ash & light night drizzle drift even on title screen
+    // Map-specific ambient weather & atmospheric particles
+    const mapId = this.activeRunMapId;
     for (let i = 0; i < this.ashMotes.length; i++) {
       const m = this.ashMotes[i];
-      m.x += m.vx * dt;
-      m.y += m.vy * dt;
-      if (m.x < -10) m.x = this.viewWidth + 10;
-      if (m.y > this.viewHeight + 10) m.y = -10;
+      if (mapId === 'industrial_foundry' || mapId === 'obsidian_citadel') {
+        // Rising glowing molten embers & forge sparks
+        m.x += (m.vx * 0.7 + Math.sin(this.worldTime * 2.4 + i) * 14) * dt;
+        m.y -= (Math.abs(m.vy) * 1.45 + 16) * dt;
+        if (m.y < -12) {
+          m.y = this.viewHeight + 10;
+          m.x = Math.random() * this.viewWidth;
+        }
+        if (m.x < -10) m.x = this.viewWidth + 10;
+        if (m.x > this.viewWidth + 10) m.x = -10;
+      } else if (mapId === 'crimson_desert') {
+        // Horizontal sweeping desert sand grains
+        m.x -= (Math.abs(m.vx) * 2.8 + 52) * dt;
+        m.y += m.vy * 0.35 * dt;
+        if (m.x < -12) {
+          m.x = this.viewWidth + 12;
+          m.y = Math.random() * this.viewHeight;
+        }
+        if (m.y > this.viewHeight + 10) m.y = -10;
+      } else if (mapId === 'toxic_harbor') {
+        // Floating chemical spores drifting lazily in harbor air
+        m.x += Math.sin(this.worldTime * 1.3 + i * 0.9) * 16 * dt;
+        m.y += (m.vy * 0.55 - 4) * dt;
+        if (m.y < -12) m.y = this.viewHeight + 10;
+        if (m.y > this.viewHeight + 12) m.y = -10;
+      } else {
+        m.x += m.vx * dt;
+        m.y += m.vy * dt;
+        if (m.x < -10) m.x = this.viewWidth + 10;
+        if (m.y > this.viewHeight + 10) m.y = -10;
+      }
     }
     for (let i = 0; i < this.drizzleStreaks.length; i++) {
       const r = this.drizzleStreaks[i];
-      r.x -= r.speed * 0.24 * dt;
-      r.y += r.speed * dt;
+      if (mapId === 'crimson_desert') {
+        r.x -= r.speed * 1.15 * dt;
+        r.y += r.speed * 0.16 * dt;
+      } else if (mapId === 'frozen_outpost') {
+        r.x -= r.speed * 0.58 * dt;
+        r.y += r.speed * 0.62 * dt;
+      } else if (mapId === 'industrial_foundry' || mapId === 'obsidian_citadel') {
+        r.x -= r.speed * 0.18 * dt;
+        r.y -= r.speed * 0.45 * dt;
+        if (r.y < -24) {
+          r.x = Math.random() * (this.viewWidth + 160);
+          r.y = this.viewHeight + 16 + Math.random() * 48;
+        }
+        continue;
+      } else {
+        r.x -= r.speed * 0.24 * dt;
+        r.y += r.speed * dt;
+      }
       if (r.y > this.viewHeight + 24 || r.x < -24) {
         r.x = Math.random() * (this.viewWidth + 160);
         r.y = -20 - Math.random() * 60;
@@ -3433,18 +3673,27 @@ export class GameEngine {
   }
 
   private findNearestVisibleZombie(maxRange: number): ZombieEntity | null {
+    const originX = this.player.x;
+    const originY = this.player.y;
+    const nearbyObstacles = this.getNearbyObstacles(originX, originY);
     let best: ZombieEntity | null = null;
     let bestDistSq = maxRange * maxRange;
     for (let i = 0; i < this.zombies.length; i++) {
       const z = this.zombies[i];
       if (z.aiState === 'ko') continue;
-      const dx = z.x - this.player.x;
-      const dy = z.y - this.player.y;
+      const dx = z.x - originX;
+      const dy = z.y - originY;
       const dSq = dx * dx + dy * dy;
-      if (dSq < bestDistSq) {
-        bestDistSq = dSq;
-        best = z;
+      if (dSq >= bestDistSq) continue;
+      // Never auto-aim or auto-fire at zombies hidden behind buildings/solid walls since bullets cannot pass through them.
+      if (
+        !hasClearLineOfSight(originX, originY, z.x, z.y, nearbyObstacles, 3) ||
+        !hasClearLineOfSight(originX, originY - 6, z.x, z.y, nearbyObstacles, 3)
+      ) {
+        continue;
       }
+      bestDistSq = dSq;
+      best = z;
     }
     return best;
   }
@@ -4466,6 +4715,9 @@ export class GameEngine {
 
       this.kills += 1;
       this.roundKills += 1;
+      if (this.hordeState.phase === 'active') {
+        this.hordeKillsDuringWave += 1;
+      }
       this.combo += 1;
       this.comboTimer = 3.2;
 
@@ -4972,6 +5224,7 @@ export class GameEngine {
       equippedWeaponId: this.equippedWeaponId,
       weaponLevels: { ...this.weaponLevels },
       equippedOutfitId: this.equippedOutfitId,
+      outfitLevels: { ...this.outfitLevels },
       highestLevelReached: this.highestLevelReached,
       timeWatchCharges: this.timeWatchCharges,
       timeFrozen: this.phase === 'time_freeze',
@@ -4994,9 +5247,16 @@ export class GameEngine {
       achievementToast: this.achievementToast,
       equippedTitleId: this.achievementsProfile.equippedTitleId,
       accountLevel: this.accountLevel,
-      hordeEvent: toHordeHudState(this.hordeState, this.hordeDangerIntensity),
+      hordeEvent: toHordeHudState(
+        this.hordeState,
+        this.hordeState.phase === 'active'
+          ? Math.max(this.hordeDangerIntensity, this.hordePeakDangerDuringWave)
+          : this.hordeDangerIntensity,
+        this.hordeKillsDuringWave
+      ),
       hordeAlertToast: this.hordeAlertToast,
       hordeToast: this.hordeToast,
+      bloodFilterEnabled: this.bloodFilterEnabled,
       tookDamageThisRound: this.tookDamageThisRound,
       minimapBlips,
       minimapObstacles,
@@ -5474,17 +5734,37 @@ export class GameEngine {
     ctx.save();
     ctx.strokeStyle =
       this.activeRunMapId === 'frozen_outpost'
-        ? 'rgba(218, 240, 255, 1)'
+        ? 'rgba(226, 245, 255, 1)'
         : this.activeRunMapId === 'crimson_desert'
-          ? 'rgba(245, 185, 128, 0.85)'
-          : 'rgba(182, 206, 224, 1)';
-    ctx.lineWidth = this.activeRunMapId === 'frozen_outpost' ? 1.5 : 1;
+          ? 'rgba(248, 186, 122, 0.85)'
+          : this.activeRunMapId === 'industrial_foundry'
+            ? 'rgba(255, 162, 72, 0.85)'
+            : this.activeRunMapId === 'obsidian_citadel'
+              ? 'rgba(255, 92, 58, 0.9)'
+              : this.activeRunMapId === 'toxic_harbor'
+                ? 'rgba(132, 245, 148, 0.72)'
+                : 'rgba(182, 206, 224, 1)';
+    ctx.lineWidth = this.activeRunMapId === 'frozen_outpost' ? 2.1 : this.activeRunMapId === 'crimson_desert' ? 1.4 : 1;
     for (let i = 0; i < this.drizzleStreaks.length; i++) {
       const r = this.drizzleStreaks[i];
       ctx.globalAlpha = r.alpha;
       ctx.beginPath();
-      ctx.moveTo(r.x, r.y);
-      ctx.lineTo(r.x - r.len * 0.24, r.y + r.len);
+      if (this.activeRunMapId === 'crimson_desert') {
+        ctx.moveTo(r.x, r.y);
+        ctx.lineTo(r.x - r.len * 1.45, r.y + r.len * 0.22);
+      } else if (this.activeRunMapId === 'frozen_outpost') {
+        ctx.moveTo(r.x, r.y);
+        ctx.lineTo(r.x - r.len * 0.45, r.y + r.len * 0.55);
+      } else if (
+        this.activeRunMapId === 'industrial_foundry' ||
+        this.activeRunMapId === 'obsidian_citadel'
+      ) {
+        ctx.moveTo(r.x, r.y);
+        ctx.lineTo(r.x + 2, r.y + r.len * 0.35);
+      } else {
+        ctx.moveTo(r.x, r.y);
+        ctx.lineTo(r.x - r.len * 0.24, r.y + r.len);
+      }
       ctx.stroke();
     }
     ctx.restore();
@@ -5493,22 +5773,37 @@ export class GameEngine {
     for (let i = 0; i < this.ashMotes.length; i++) {
       const m = this.ashMotes[i];
       ctx.globalAlpha = m.alpha;
-      ctx.fillRect(m.x, m.y, m.size, m.size);
+      if (this.activeRunMapId === 'frozen_outpost' || this.activeRunMapId === 'toxic_harbor') {
+        ctx.beginPath();
+        ctx.arc(m.x, m.y, m.size * 0.65, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        ctx.fillRect(m.x, m.y, m.size, m.size);
+      }
     }
     ctx.globalAlpha = 1;
 
-    // Soft moody peripheral night vignette (enhances depth without darkening the central arena)
-    const vig = ctx.createRadialGradient(
-      this.viewWidth * 0.5,
-      this.viewHeight * 0.5,
-      Math.min(this.viewWidth, this.viewHeight) * 0.36,
-      this.viewWidth * 0.5,
-      this.viewHeight * 0.5,
-      Math.max(this.viewWidth, this.viewHeight) * 0.72
-    );
-    vig.addColorStop(0, 'rgba(6, 10, 14, 0)');
-    vig.addColorStop(1, 'rgba(5, 8, 12, 0.34)');
-    ctx.fillStyle = vig;
+    // Cached peripheral night vignette (rebuilt ONLY on viewport resize, zero per-frame gradient allocations)
+    if (
+      !this.cachedNightVignette ||
+      this.cachedVigW !== this.viewWidth ||
+      this.cachedVigH !== this.viewHeight
+    ) {
+      this.cachedVigW = this.viewWidth;
+      this.cachedVigH = this.viewHeight;
+      const vig = ctx.createRadialGradient(
+        this.viewWidth * 0.5,
+        this.viewHeight * 0.5,
+        Math.min(this.viewWidth, this.viewHeight) * 0.36,
+        this.viewWidth * 0.5,
+        this.viewHeight * 0.5,
+        Math.max(this.viewWidth, this.viewHeight) * 0.72
+      );
+      vig.addColorStop(0, 'rgba(6, 10, 14, 0)');
+      vig.addColorStop(1, 'rgba(5, 8, 12, 0.34)');
+      this.cachedNightVignette = vig;
+    }
+    ctx.fillStyle = this.cachedNightVignette;
     ctx.fillRect(0, 0, this.viewWidth, this.viewHeight);
 
     // Critical low HP peripheral frame pulse (fast border bands instead of full-screen gradient)
@@ -5519,10 +5814,7 @@ export class GameEngine {
       ctx.strokeRect(0, 0, this.viewWidth, this.viewHeight);
     }
 
-    // Dynamic Zombie Horde blood-splatter perimeter 'danger' filter (scales with horde density)
-    if (this.phase === 'playing' && !this.isRestingOnRoof && this.hordeDangerIntensity > 0.015) {
-      this.renderHordeDangerFilter(ctx, this.hordeDangerIntensity);
-    }
+    // Horde danger blood-splatter & peak crimson mist are rendered by dedicated RAF-optimized HordeDangerOverlay canvas.
 
     // Frozen-Time Chrono Stasis overlay & clickable zombie inspection targets
     if (this.phase === 'time_freeze') {
@@ -5573,105 +5865,6 @@ export class GameEngine {
       const cx = this.mouseClientX - rect.left;
       const cy = this.mouseClientY - rect.top;
       this.renderCrosshair(ctx, cx, cy);
-    }
-
-    ctx.restore();
-  }
-
-  private renderHordeDangerFilter(ctx: CanvasRenderingContext2D, intensity: number): void {
-    const w = this.viewWidth;
-    const h = this.viewHeight;
-    const clamped = Math.max(0, Math.min(1, intensity));
-    const pulseFreq = 4.2 + clamped * 4.8;
-    const heartbeat = 0.88 + Math.sin(this.worldTime * pulseFreq) * 0.12;
-    const eff = Math.min(1, clamped * heartbeat);
-
-    ctx.save();
-
-    // 1. Deep crimson arterial vignette along outer edges (keeps central combat zone crisp)
-    const innerR = Math.min(w, h) * (0.48 - clamped * 0.14);
-    const outerR = Math.max(w, h) * 0.74;
-    const dangerGrad = ctx.createRadialGradient(w * 0.5, h * 0.5, innerR, w * 0.5, h * 0.5, outerR);
-    dangerGrad.addColorStop(0, 'rgba(120, 8, 12, 0)');
-    dangerGrad.addColorStop(0.62, `rgba(128, 10, 16, ${(eff * 0.24).toFixed(3)})`);
-    dangerGrad.addColorStop(1, `rgba(162, 12, 18, ${(eff * 0.58).toFixed(3)})`);
-    ctx.fillStyle = dangerGrad;
-    ctx.fillRect(0, 0, w, h);
-
-    // 2. Organic procedural blood-splatter clusters around screen edges/corners
-    // Higher swarm density unlocks additional clusters and enlarges droplets & drips
-    const clusters: ReadonlyArray<{
-      nx: number;
-      ny: number;
-      r: number;
-      threshold: number;
-      drip: number;
-      seed: number;
-    }> = [
-      { nx: 0.035, ny: 0.055, r: 34, threshold: 0.16, drip: 36, seed: 1.1 },
-      { nx: 0.965, ny: 0.06, r: 36, threshold: 0.2, drip: 42, seed: 2.4 },
-      { nx: 0.04, ny: 0.94, r: 38, threshold: 0.32, drip: 0, seed: 3.7 },
-      { nx: 0.96, ny: 0.935, r: 36, threshold: 0.36, drip: 0, seed: 4.9 },
-      { nx: 0.16, ny: 0.02, r: 24, threshold: 0.45, drip: 28, seed: 6.2 },
-      { nx: 0.84, ny: 0.025, r: 26, threshold: 0.48, drip: 32, seed: 7.5 },
-      { nx: 0.018, ny: 0.48, r: 28, threshold: 0.54, drip: 26, seed: 8.8 },
-      { nx: 0.982, ny: 0.52, r: 28, threshold: 0.58, drip: 28, seed: 10.1 },
-      { nx: 0.24, ny: 0.98, r: 25, threshold: 0.68, drip: 0, seed: 11.4 },
-      { nx: 0.76, ny: 0.98, r: 25, threshold: 0.72, drip: 0, seed: 12.7 },
-    ];
-
-    for (let i = 0; i < clusters.length; i++) {
-      const c = clusters[i];
-      if (clamped < c.threshold) continue;
-      const reveal = Math.min(1, (clamped - c.threshold) / 0.28);
-      const cx = c.nx * w;
-      const cy = c.ny * h;
-      const scale = 0.78 + reveal * 0.42;
-      const alpha = (0.28 + reveal * 0.46) * heartbeat;
-
-      // Dark outer dried-blood splatter body (multi-lobe organic shape)
-      ctx.fillStyle = `rgba(116, 8, 14, ${alpha.toFixed(3)})`;
-      for (let lobe = 0; lobe < 5; lobe++) {
-        const ang = c.seed + lobe * 1.26;
-        const dist = c.r * 0.32 * scale;
-        const rx = c.r * (0.38 + (lobe % 2) * 0.18) * scale;
-        const ry = c.r * (0.28 + ((lobe + 1) % 2) * 0.16) * scale;
-        ctx.beginPath();
-        ctx.ellipse(
-          cx + Math.cos(ang) * dist,
-          cy + Math.sin(ang) * dist,
-          rx,
-          ry,
-          ang,
-          0,
-          Math.PI * 2
-        );
-        ctx.fill();
-      }
-
-      // Brighter fresh arterial core + sprayed micro-droplets
-      ctx.fillStyle = `rgba(176, 16, 22, ${(alpha * 0.92).toFixed(3)})`;
-      for (let d = 0; d < 4; d++) {
-        const dang = c.seed * 1.7 + d * 1.55;
-        const ddist = c.r * (0.75 + d * 0.28) * scale;
-        const dr = (2.4 + (d % 3) * 1.7) * scale;
-        ctx.beginPath();
-        ctx.arc(cx + Math.cos(dang) * ddist, cy + Math.sin(dang) * ddist, dr, 0, Math.PI * 2);
-        ctx.fill();
-      }
-
-      // Subtle gravity blood drip on upper/side edges
-      if (c.drip > 0) {
-        const dripLen = c.drip * reveal * (0.85 + Math.sin(this.worldTime * 0.7 + c.seed) * 0.15);
-        ctx.fillStyle = `rgba(142, 10, 16, ${(alpha * 0.85).toFixed(3)})`;
-        ctx.beginPath();
-        ctx.moveTo(cx - 3.2 * scale, cy);
-        ctx.quadraticCurveTo(cx, cy + dripLen * 0.6, cx - 1.2 * scale, cy + dripLen);
-        ctx.arc(cx, cy + dripLen, 2.2 * scale, Math.PI, 0, true);
-        ctx.quadraticCurveTo(cx + 2 * scale, cy + dripLen * 0.55, cx + 3.2 * scale, cy);
-        ctx.closePath();
-        ctx.fill();
-      }
     }
 
     ctx.restore();

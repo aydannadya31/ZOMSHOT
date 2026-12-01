@@ -613,6 +613,9 @@ export function TitleScreen({
               <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.14em] text-[#e8b454]">
                 <Trophy className="w-3.5 h-3.5 shrink-0" />
                 <span>{t.topScores}</span>
+                <span className="font-mono-num text-[10px] px-1.5 py-0.5 rounded bg-[#2a2217] border border-[#594426] text-[#ffd15c] tracking-normal">
+                  {isTr ? 'İlk 10' : 'Top 10'}
+                </span>
               </div>
               <span className="text-[10px] font-semibold text-[#968c7d]">
                 {isGoogleUser ? t.cloudSynced : t.guestMode}
@@ -620,14 +623,14 @@ export function TitleScreen({
             </div>
             <div className="text-[10px] text-[#9c9282] mb-2">
               {isTr
-                ? 'Sıralama: Başarım + Gelişim + Mevcut Puan (Google Girişliler)'
-                : 'Ranked by: Achievements + Progression + Live Points (Google Only)'}
+                ? 'Google girişli oyuncuların puanlamasına göre ilk 10 sıralaması'
+                : 'Top 10 Google-signed-in players ranked by score & progression'}
             </div>
 
             {isGoogleUser ? (
               leaderboard.length > 0 ? (
-                <div className="flex flex-col gap-1.5 max-h-[210px] overflow-y-auto pr-0.5">
-                  {leaderboard.map((row, index) => {
+                <div className="flex flex-col gap-1.5 max-h-[260px] overflow-y-auto pr-0.5">
+                  {leaderboard.slice(0, 10).map((row, index) => {
                     const rowTitle = getEquippedTitleLabel(row.equippedTitleId, language);
                     return (
                       <div
@@ -641,7 +644,7 @@ export function TitleScreen({
                       >
                         <div className="flex items-center gap-2 min-w-0">
                           <span
-                            className={`font-mono-num text-[11px] font-bold w-5 shrink-0 ${
+                            className={`font-mono-num text-[11px] font-bold w-6 shrink-0 ${
                               index === 0
                                 ? 'text-[#ffd15c]'
                                 : index === 1
@@ -653,6 +656,18 @@ export function TitleScreen({
                           >
                             #{index + 1}
                           </span>
+                          {row.photoURL ? (
+                            <img
+                              src={row.photoURL}
+                              alt=""
+                              referrerPolicy="no-referrer"
+                              className="w-6 h-6 rounded-full border border-[#4a4338] object-cover shrink-0"
+                            />
+                          ) : (
+                            <div className="w-6 h-6 rounded-full bg-[#262b30] border border-[#403a31] flex items-center justify-center text-[10px] font-bold text-[#d9ccb4] shrink-0">
+                              {(row.displayName || 'A').slice(0, 1).toUpperCase()}
+                            </div>
+                          )}
                           <div className="min-w-0">
                             <div className="text-[#f2eadb] font-semibold truncate leading-tight">
                               {row.displayName}
@@ -673,7 +688,7 @@ export function TitleScreen({
                             {formatScorePoints(row.rankingScore)}
                           </div>
                           <div className="text-[9px] uppercase tracking-wider text-[#8e8577]">
-                            {isTr ? 'Güç' : 'Rank'}
+                            {isTr ? 'Puan' : 'Score'}
                           </div>
                         </div>
                       </div>

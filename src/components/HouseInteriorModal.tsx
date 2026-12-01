@@ -204,8 +204,10 @@ function renderArchitecturalHouseCanvas(
   const H = floorplan.height;
   ctx.clearRect(0, 0, W, H);
 
+  const theme = floorplan.theme;
+
   // Outer architectural foundation backdrop
-  ctx.fillStyle = '#0d0c0b';
+  ctx.fillStyle = theme.backdropColor;
   ctx.fillRect(0, 0, W, H);
 
   // 1. Render each room's unique floor material & soft nameplate
@@ -218,14 +220,12 @@ function renderArchitecturalHouseCanvas(
     if (room.floorStyle === 'hardwood') {
       ctx.fillStyle = '#473322';
       ctx.fillRect(room.x, room.y, room.w, room.h);
-      // Warm walnut wood planks
       for (let py = room.y; py < room.y + room.h; py += 16) {
         ctx.fillStyle = ((py / 16) | 0) % 2 === 0 ? 'rgba(255,215,165,0.055)' : 'rgba(0,0,0,0.08)';
         ctx.fillRect(room.x, py, room.w, 15);
         ctx.fillStyle = 'rgba(18, 10, 4, 0.35)';
         ctx.fillRect(room.x, py + 15, room.w, 1);
       }
-      // Subtle vertical plank seams
       ctx.strokeStyle = 'rgba(18, 10, 4, 0.24)';
       ctx.lineWidth = 1;
       for (let py = room.y, row = 0; py < room.y + room.h; py += 16, row++) {
@@ -238,7 +238,6 @@ function renderArchitecturalHouseCanvas(
         }
       }
     } else if (room.floorStyle === 'tile') {
-      // Kitchen warm stone & slate ceramic tiles
       const tile = 26;
       for (let ty = room.y, r = 0; ty < room.y + room.h; ty += tile, r++) {
         for (let tx = room.x, c = 0; tx < room.x + room.w; tx += tile, c++) {
@@ -258,6 +257,164 @@ function renderArchitecturalHouseCanvas(
         ctx.fillStyle = 'rgba(16, 9, 4, 0.32)';
         ctx.fillRect(px + 17, room.y, 1, room.h);
       }
+    } else if (room.floorStyle === 'steel_plate') {
+      ctx.fillStyle = '#2d2826';
+      ctx.fillRect(room.x, room.y, room.w, room.h);
+      const plate = 44;
+      for (let ty = room.y; ty < room.y + room.h; ty += plate) {
+        for (let tx = room.x; tx < room.x + room.w; tx += plate) {
+          ctx.fillStyle = ((tx + ty) / plate) % 2 === 0 ? '#342d2a' : '#2a2422';
+          ctx.fillRect(tx, ty, plate, plate);
+          ctx.strokeStyle = 'rgba(10, 8, 7, 0.55)';
+          ctx.lineWidth = 1;
+          ctx.strokeRect(tx, ty, plate, plate);
+          // Corner rivets
+          ctx.fillStyle = 'rgba(220, 150, 96, 0.22)';
+          ctx.fillRect(tx + 4, ty + 4, 2, 2);
+          ctx.fillRect(tx + plate - 6, ty + 4, 2, 2);
+          ctx.fillRect(tx + 4, ty + plate - 6, 2, 2);
+          ctx.fillRect(tx + plate - 6, ty + plate - 6, 2, 2);
+        }
+      }
+    } else if (room.floorStyle === 'foundry_grate') {
+      ctx.fillStyle = '#241a16';
+      ctx.fillRect(room.x, room.y, room.w, room.h);
+      // Warm under-floor molten glow
+      const glow = ctx.createRadialGradient(
+        room.x + room.w * 0.5,
+        room.y + room.h * 0.5,
+        14,
+        room.x + room.w * 0.5,
+        room.y + room.h * 0.5,
+        Math.max(room.w, room.h) * 0.65
+      );
+      glow.addColorStop(0, 'rgba(255, 110, 30, 0.16)');
+      glow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = glow;
+      ctx.fillRect(room.x, room.y, room.w, room.h);
+      // Industrial steel grating grid
+      ctx.strokeStyle = 'rgba(92, 74, 66, 0.52)';
+      ctx.lineWidth = 1.5;
+      for (let gx = room.x; gx < room.x + room.w; gx += 16) {
+        ctx.beginPath();
+        ctx.moveTo(gx, room.y);
+        ctx.lineTo(gx, room.y + room.h);
+        ctx.stroke();
+      }
+      for (let gy = room.y; gy < room.y + room.h; gy += 16) {
+        ctx.beginPath();
+        ctx.moveTo(room.x, gy);
+        ctx.lineTo(room.x + room.w, gy);
+        ctx.stroke();
+      }
+    } else if (room.floorStyle === 'epoxy_lab') {
+      ctx.fillStyle = '#1b2f2d';
+      ctx.fillRect(room.x, room.y, room.w, room.h);
+      const cell = 34;
+      for (let ty = room.y, r = 0; ty < room.y + room.h; ty += cell, r++) {
+        for (let tx = room.x, c = 0; tx < room.x + room.w; tx += cell, c++) {
+          ctx.fillStyle = (r + c) % 2 === 0 ? '#203835' : '#1a2e2c';
+          ctx.fillRect(tx, ty, cell, cell);
+          ctx.strokeStyle = 'rgba(84, 224, 168, 0.14)';
+          ctx.lineWidth = 1;
+          ctx.strokeRect(tx, ty, cell, cell);
+        }
+      }
+    } else if (room.floorStyle === 'cargo_deck') {
+      ctx.fillStyle = '#1a2428';
+      ctx.fillRect(room.x, room.y, room.w, room.h);
+      for (let py = room.y; py < room.y + room.h; py += 14) {
+        ctx.fillStyle = ((py / 14) | 0) % 2 === 0 ? 'rgba(110, 175, 165, 0.08)' : 'rgba(0, 0, 0, 0.16)';
+        ctx.fillRect(room.x, py, room.w, 12);
+      }
+      // Hazard border strip inside cargo bay
+      ctx.strokeStyle = 'rgba(218, 198, 62, 0.25)';
+      ctx.lineWidth = 3;
+      ctx.setLineDash([10, 8]);
+      ctx.strokeRect(room.x + 8, room.y + 8, room.w - 16, room.h - 16);
+      ctx.setLineDash([]);
+    } else if (room.floorStyle === 'ice_deck') {
+      ctx.fillStyle = '#25394d';
+      ctx.fillRect(room.x, room.y, room.w, room.h);
+      const panel = 36;
+      for (let ty = room.y, r = 0; ty < room.y + room.h; ty += panel, r++) {
+        for (let tx = room.x, c = 0; tx < room.x + room.w; tx += panel, c++) {
+          ctx.fillStyle = (r + c) % 2 === 0 ? '#2b4359' : '#233648';
+          ctx.fillRect(tx, ty, panel, panel);
+          ctx.strokeStyle = 'rgba(176, 228, 255, 0.2)';
+          ctx.lineWidth = 1;
+          ctx.strokeRect(tx, ty, panel, panel);
+        }
+      }
+    } else if (room.floorStyle === 'cryo_tile') {
+      ctx.fillStyle = '#1e3042';
+      ctx.fillRect(room.x, room.y, room.w, room.h);
+      const tile = 28;
+      for (let ty = room.y; ty < room.y + room.h; ty += tile) {
+        for (let tx = room.x; tx < room.x + room.w; tx += tile) {
+          ctx.fillStyle = ((tx + ty) / tile) % 2 === 0 ? '#243a4f' : '#1d2f40';
+          ctx.fillRect(tx, ty, tile, tile);
+          ctx.strokeStyle = 'rgba(130, 212, 255, 0.16)';
+          ctx.lineWidth = 1;
+          ctx.strokeRect(tx, ty, tile, tile);
+        }
+      }
+    } else if (room.floorStyle === 'sandstone') {
+      ctx.fillStyle = '#5c3c28';
+      ctx.fillRect(room.x, room.y, room.w, room.h);
+      const stoneW = 46;
+      const stoneH = 26;
+      for (let ty = room.y, row = 0; ty < room.y + room.h; ty += stoneH, row++) {
+        const off = (row % 2) * (stoneW * 0.5);
+        for (let tx = room.x - off, col = 0; tx < room.x + room.w; tx += stoneW, col++) {
+          ctx.fillStyle = (row + col) % 2 === 0 ? '#69452d' : '#573824';
+          ctx.fillRect(tx, ty, stoneW - 1, stoneH - 1);
+          ctx.strokeStyle = 'rgba(32, 16, 8, 0.35)';
+          ctx.lineWidth = 1;
+          ctx.strokeRect(tx, ty, stoneW, stoneH);
+        }
+      }
+    } else if (room.floorStyle === 'woven_clay') {
+      ctx.fillStyle = '#633a24';
+      ctx.fillRect(room.x, room.y, room.w, room.h);
+      for (let py = room.y; py < room.y + room.h; py += 16) {
+        ctx.fillStyle = ((py / 16) | 0) % 2 === 0 ? 'rgba(255, 198, 128, 0.08)' : 'rgba(35, 12, 6, 0.12)';
+        ctx.fillRect(room.x, py, room.w, 14);
+      }
+      ctx.strokeStyle = 'rgba(232, 166, 84, 0.14)';
+      ctx.lineWidth = 1;
+      for (let px = room.x; px < room.x + room.w; px += 32) {
+        ctx.beginPath();
+        ctx.moveTo(px, room.y);
+        ctx.lineTo(px, room.y + room.h);
+        ctx.stroke();
+      }
+    } else if (room.floorStyle === 'obsidian_stone') {
+      ctx.fillStyle = '#1c1522';
+      ctx.fillRect(room.x, room.y, room.w, room.h);
+      const slab = 36;
+      for (let ty = room.y, r = 0; ty < room.y + room.h; ty += slab, r++) {
+        for (let tx = room.x, c = 0; tx < room.x + room.w; tx += slab, c++) {
+          ctx.fillStyle = (r + c) % 2 === 0 ? '#231a2b' : '#191220';
+          ctx.fillRect(tx, ty, slab, slab);
+          ctx.strokeStyle = 'rgba(184, 88, 128, 0.22)';
+          ctx.lineWidth = 1;
+          ctx.strokeRect(tx, ty, slab, slab);
+        }
+      }
+    } else if (room.floorStyle === 'magma_slate') {
+      ctx.fillStyle = '#1e141c';
+      ctx.fillRect(room.x, room.y, room.w, room.h);
+      const slab = 42;
+      for (let ty = room.y, r = 0; ty < room.y + room.h; ty += slab, r++) {
+        for (let tx = room.x, c = 0; tx < room.x + room.w; tx += slab, c++) {
+          ctx.fillStyle = (r + c) % 2 === 0 ? '#261821' : '#1b1118';
+          ctx.fillRect(tx, ty, slab, slab);
+          ctx.strokeStyle = 'rgba(255, 92, 54, 0.24)';
+          ctx.lineWidth = 1.2;
+          ctx.strokeRect(tx, ty, slab, slab);
+        }
+      }
     } else {
       // Entrance hall parquet
       ctx.fillStyle = '#3d3024';
@@ -275,11 +432,8 @@ function renderArchitecturalHouseCanvas(
 
     // Subtle room watermark label positioned cleanly away from furniture
     ctx.font = '700 11px "Barlow Condensed", sans-serif';
-    ctx.fillStyle = 'rgba(246, 232, 206, 0.34)';
-    if (room.id === 'bedroom') {
-      ctx.textAlign = 'right';
-      ctx.fillText(room.nameTr.toUpperCase(), room.x + room.w - 14, room.y + room.h - 10);
-    } else if (room.id === 'living') {
+    ctx.fillStyle = theme.labelColor;
+    if (room.id === 'bedroom' || room.id === 'living') {
       ctx.textAlign = 'right';
       ctx.fillText(room.nameTr.toUpperCase(), room.x + room.w - 14, room.y + room.h - 10);
     } else {
@@ -290,9 +444,9 @@ function renderArchitecturalHouseCanvas(
     ctx.restore();
   }
 
-  // 2. Doorway wooden thresholds
+  // 2. Doorway thresholds styled per map theme
   for (const d of floorplan.doorwayMarkers) {
-    ctx.fillStyle = '#6b4c2e';
+    ctx.fillStyle = theme.thresholdColor;
     ctx.fillRect(d.x, d.y, d.w, d.h);
     ctx.strokeStyle = 'rgba(14, 10, 6, 0.6)';
     ctx.lineWidth = 1;
@@ -304,34 +458,34 @@ function renderArchitecturalHouseCanvas(
     if (f.solid) continue;
     ctx.save();
     if (f.kind === 'rug_living') {
-      ctx.fillStyle = '#6e2e2a';
+      ctx.fillStyle = theme.rugPrimaryColor;
       ctx.beginPath();
       ctx.roundRect(f.x, f.y, f.w, f.h, 6);
       ctx.fill();
-      ctx.strokeStyle = '#d4a159';
+      ctx.strokeStyle = theme.rugPrimaryTrim;
       ctx.lineWidth = 2.5;
       ctx.strokeRect(f.x + 8, f.y + 8, f.w - 16, f.h - 16);
-      ctx.strokeStyle = 'rgba(235, 198, 128, 0.45)';
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.25)';
       ctx.lineWidth = 1.2;
       ctx.strokeRect(f.x + 15, f.y + 15, f.w - 30, f.h - 30);
     } else if (f.kind === 'rug_bedroom') {
-      ctx.fillStyle = '#334a54';
+      ctx.fillStyle = theme.rugSecondaryColor;
       ctx.beginPath();
       ctx.roundRect(f.x, f.y, f.w, f.h, 8);
       ctx.fill();
-      ctx.strokeStyle = '#7ea6b5';
+      ctx.strokeStyle = theme.rugSecondaryTrim;
       ctx.lineWidth = 2;
       ctx.strokeRect(f.x + 8, f.y + 8, f.w - 16, f.h - 16);
     } else if (f.kind === 'doormat') {
-      ctx.fillStyle = '#694e32';
+      ctx.fillStyle = theme.doormatColor;
       ctx.fillRect(f.x, f.y, f.w, f.h);
-      ctx.strokeStyle = '#332415';
+      ctx.strokeStyle = theme.doormatBorder;
       ctx.lineWidth = 2;
       ctx.strokeRect(f.x + 2, f.y + 2, f.w - 4, f.h - 4);
       ctx.font = '700 10px "Barlow Condensed", sans-serif';
-      ctx.fillStyle = '#d9c4a3';
+      ctx.fillStyle = theme.doormatTextColor;
       ctx.textAlign = 'center';
-      ctx.fillText('GİRİŞ', f.x + f.w * 0.5, f.y + f.h * 0.58);
+      ctx.fillText(theme.doormatLabel, f.x + f.w * 0.5, f.y + f.h * 0.58);
     }
     ctx.restore();
   }
@@ -521,13 +675,13 @@ function renderArchitecturalHouseCanvas(
     ctx.restore();
   }
 
-  // 5. Interior & Exterior Architectural Walls (thick 3D cut-away walls)
+  // 5. Interior & Exterior Architectural Walls (thick 3D cut-away walls styled per map)
   for (const w of floorplan.walls) {
-    ctx.fillStyle = '#0a0908';
+    ctx.fillStyle = theme.wallOuterColor;
     ctx.fillRect(w.x - 1, w.y - 1, w.w + 2, w.h + 2);
-    ctx.fillStyle = '#2d2721';
+    ctx.fillStyle = theme.wallFillColor;
     ctx.fillRect(w.x, w.y, w.w, w.h);
-    ctx.fillStyle = '#473e34';
+    ctx.fillStyle = theme.wallInnerColor;
     ctx.fillRect(w.x + 2, w.y + 2, Math.max(0, w.w - 4), Math.max(0, w.h - 4));
   }
 
@@ -771,9 +925,9 @@ export const HouseInteriorModal: React.FC<HouseInteriorModalProps> = ({
   onExitBuilding,
 }) => {
   const floorplan = useMemo(
-    () => buildHouseFloorplan(session.buildingKey, session.spots),
+    () => buildHouseFloorplan(session.buildingKey, session.spots, session.mapId ?? 'standard'),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [session.buildingKey]
+    [session.buildingKey, session.mapId]
   );
 
   const playerCutout = useCutoutImage(playerPortraitUrl);
@@ -811,7 +965,9 @@ export const HouseInteriorModal: React.FC<HouseInteriorModalProps> = ({
       floorplan.hiddenSpotCoords
     )
   );
-  const [currentRoomName, setCurrentRoomName] = useState<string>('Giriş Holü');
+  const [currentRoomName, setCurrentRoomName] = useState<string>(
+    () => getCurrentHouseRoom(floorplan.playerSpawn.x, floorplan.playerSpawn.y, floorplan).nameTr
+  );
   const [nearSurvivor, setNearSurvivor] = useState<boolean>(false);
   const [kissSceneOpen, setKissSceneOpen] = useState<boolean>(false);
   const [floatingFx, setFloatingFx] = useState<FloatingFx[]>([]);

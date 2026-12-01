@@ -292,4 +292,57 @@ test('sanitizeSavedRunSnapshot preserves valid snapshots and rejects corrupted i
   assert.equal(valid.round, 4);
   assert.equal(valid.lives, 4);
   assert.equal(valid.score, 2450);
+  assert.ok(valid.outfitLevels, 'sanitizeSavedRunSnapshot should populate outfitLevels');
+  assert.equal(valid.outfitLevels.street_leather, 1);
+
+  // Verify custom outfitLevels persist & clamp cleanly
+  const withOutfits = sanitizeSavedRunSnapshot({
+    ...valid,
+    outfitLevels: {
+      ...valid.outfitLevels,
+      street_leather: 7,
+      plate_hoodie: 99,
+      camo_bandolier: 0,
+    },
+  });
+  assert.ok(withOutfits !== null);
+  assert.equal(withOutfits.outfitLevels?.street_leather, 7);
+  assert.equal(withOutfits.outfitLevels?.plate_hoodie, 12);
+  assert.equal(withOutfits.outfitLevels?.camo_bandolier, 1);
 });
+
+test('all 6 maps generate distinct outdoor architectural structures and layouts in generateCityChunk', async () => {
+  const { generateCityChunk } = await import('./cityGen');
+  const mapIds: GameMapId[] = [
+    'standard',
+    'industrial_foundry',
+    'toxic_harbor',
+    'frozen_outpost',
+    'crimson_desert',
+    'obsidian_citadel',
+  ];
+
+  const archSignatures = new Set<string>();
+  for (const mapId of mapIds) {
+    const chunks = [
+      generateCityChunk(0, 0, 4242, mapId),
+      generateCityChunk(1, 0, 4242, mapId),
+      generateCityChunk(0, 1, 4242, mapId),
+    ];
+    assert.equal(chunks[0].mapId, mapId);
+    const allBuildings = chunks.flatMap((c) => c.obstacles.filter((o) => o.kind === 'building'));
+    assert.ok(allBuildings.length >= 6, `${mapId} must generate buildings/structures across starter chunks`);
+    const arches = Array.from(new Set(allBuildings.map((o) => o.architecture ?? 'apartment'))).sort();
+    archSignatures.add(arches.join(','));
+    // Spawn chunk (0, 0) must always guarantee a Safe-House structure
+    const safeHouses = chunks[0].obstacles.filter((o) => o.isSafeHouse);
+    assert.ok(safeHouses.length >= 1, `${mapId} spawn chunk must include an enterable Safe-House`);
+  }
+
+  assert.equal(
+    archSignatures.size,
+    mapIds.length,
+    'Each of the 6 maps must generate a unique combination of outdoor ObstacleArchitecture types'
+  );
+});
+

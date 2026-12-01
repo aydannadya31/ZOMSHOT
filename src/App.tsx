@@ -22,6 +22,7 @@ import {
   testFirebaseConnection,
 } from './firebase';
 import {
+  createInitialAccountProgression,
   creditScorePoints,
   isGoogleAuthUser,
   loadAccountProgression,
@@ -43,18 +44,22 @@ import {
 } from './game/achievements';
 import {
   CHRONO_WATCH_IMAGE,
+  createInitialOutfitLevels,
   createInitialWeaponLevels,
   type OutfitId,
   type WeaponId,
 } from './game/arsenal';
 import {
+  LEADERBOARD_TOP_LIMIT,
   fetchTopLeaderboard,
   loadUserCloudSave,
   syncUserCloudSave,
   type LeaderboardRow,
 } from './game/cloudSave';
 import {
+  buildContinuousMission,
   loadContinuousMissionState,
+  saveContinuousMissionState,
   type ContinuousMissionState,
 } from './game/continuousMissions';
 import { GameEngine } from './game/engine';
@@ -63,6 +68,7 @@ import { getTranslations } from './game/i18n';
 import type { GameMapId } from './game/maps';
 import {
   consumeOwnedExtraLife,
+  createInitialMarketProfile,
   creditTurkishLira,
   loadMarketProfile,
   mergeMarketProfiles,
@@ -76,10 +82,12 @@ import {
 import {
   DEFAULT_ROUND_DURATION,
   MAX_LIVES,
+  clearBestScore,
   createInitialUpgrades,
   loadBestScore,
 } from './game/rules';
 import {
+  clearSavedRun,
   loadSavedRun,
   saveSavedRun,
   type SavedRunSnapshot,
@@ -144,6 +152,7 @@ const INITIAL_HUD: HudSnapshot = {
   equippedWeaponId: 'pipe_pistol',
   weaponLevels: createInitialWeaponLevels(),
   equippedOutfitId: 'street_leather',
+  outfitLevels: createInitialOutfitLevels(),
   highestLevelReached: 1,
   timeWatchCharges: 0,
   timeFrozen: false,
@@ -164,6 +173,7 @@ const INITIAL_HUD: HudSnapshot = {
   hordeEvent: toHordeHudState(createInitialHordeState()),
   hordeAlertToast: null,
   hordeToast: null,
+  bloodFilterEnabled: true,
   tookDamageThisRound: false,
   minimapBlips: [],
   minimapObstacles: [],
@@ -303,6 +313,7 @@ export default function App() {
   });
   const [hud, setHud] = useState<HudSnapshot>(() => ({
     ...INITIAL_HUD,
+    bloodFilterEnabled: settings.bloodFilterEnabled,
     bestScore: typeof window !== 'undefined' ? loadBestScore() : 0,
   }));
   const [runSummary, setRunSummary] = useState<RunSummary | null>(null);
@@ -412,13 +423,21 @@ export default function App() {
           existingCreatedAt: cloudCreatedAtRef.current,
         });
         if (isGoogleAuthUser(activeUser)) {
-          const top = await fetchTopLeaderboard(25);
+          const top = await fetchTopLeaderboard(LEADERBOARD_TOP_LIMIT);
           setLeaderboard(top);
         } else {
           setLeaderboard([]);
         }
       } catch (err) {
         console.warn('Cloud save sync skipped:', err);
+        if (isGoogleAuthUser(activeUser)) {
+          try {
+            const top = await fetchTopLeaderboard(LEADERBOARD_TOP_LIMIT);
+            setLeaderboard(top);
+          } catch {
+            // Keep existing leaderboard state if offline
+          }
+        }
       } finally {
         setCloudSyncing(false);
       }
@@ -720,6 +739,75 @@ export default function App() {
     }
   };
 
+  const handleResetGame = () => {
+    // 1. Wipe all local progress & saved runs while preserving language/audio preferences
+    clearBestScore();
+    clearSavedRun();
+
+    const freshMarket = createInitialMarketProfile();
+    saveMarketProfile(freshMarket);
+    marketProfileRef.current = freshMarket;
+    setMarketProfile(freshMarket);
+
+    const freshAchievements = createInitialAchievementsProfile();
+    saveAchievementsProfile(freshAchievements);
+    achievementsProfileRef.current = freshAchievements;
+    setAchievementsProfile(freshAchievements);
+
+    const freshProgression = createInitialAccountProgression(0);
+    saveAccountProgression(freshProgression);
+    accountProgressionRef.current = freshProgression;
+    setAccountProgression(freshProgression);
+
+    const freshMission = buildContinuousMission(0, 0, 0, 0, undefined, {
+      playerLevel: 1,
+      mapId: 'standard',
+    });
+    saveContinuousMissionState(freshMission);
+    continuousMissionRef.current = freshMission;
+
+    savedRunRef.current = null;
+    setSavedRun(null);
+    setSelectedHunter('male');
+    selectedHunterRef.current = 'male';
+    setRunSummary(null);
+    cloudStatsRef.current = {
+      bestScore: 0,
+      highestRound: 1,
+      totalKills: 0,
+      savedCoins: 0,
+    };
+
+    // 2. Reset the live game engine & return cleanly to title screen
+    engineRef.current?.resetAllProgress();
+
+    // 3. Close all open modals
+    setSettingsOpen(false);
+    setArsenalModal({ open: false, tab: 'weapons' });
+    setMarketModal({ open: false, tab: 'products' });
+    setMapsModalOpen(false);
+    setAchievementsModalOpen(false);
+    setAccountLevelModalOpen(false);
+    pausedByArsenalRef.current = false;
+
+    // 4. Sync the wiped progress to cloud if signed in
+    if (userRef.current) {
+      void persistCloudProgress({
+        bestScore: 0,
+        highestRound: 1,
+        totalKills: 0,
+        savedCoins: 0,
+        selectedHunter: 'male',
+        characterSkinId: 'default',
+        marketProfile: freshMarket,
+        continuousMission: freshMission,
+        savedRun: null,
+        achievementsProfile: freshAchievements,
+        accountProgression: freshProgression,
+      });
+    }
+  };
+
   const handleSelectHunter = (hunterId: HunterId) => {
     setSelectedHunter(hunterId);
     engineRef.current?.setSelectedCharacter(hunterId, 'default');
@@ -842,6 +930,10 @@ export default function App() {
 
   const handleEquipOutfit = (id: OutfitId) => {
     engineRef.current?.equipOutfit(id);
+  };
+
+  const handleUpgradeOutfit = (id: OutfitId) => {
+    engineRef.current?.upgradeOutfit(id);
   };
 
   const handleActivateTimeFreeze = () => {
@@ -1245,6 +1337,7 @@ export default function App() {
           equippedWeaponId={hud.equippedWeaponId}
           weaponLevels={hud.weaponLevels}
           equippedOutfitId={hud.equippedOutfitId}
+          outfitLevels={hud.outfitLevels}
           highestLevelReached={hud.highestLevelReached}
           language={settings.language}
           initialTab={arsenalModal.tab}
@@ -1252,6 +1345,7 @@ export default function App() {
           onEquipWeapon={handleEquipWeapon}
           onBuyOrUpgradeWeapon={handleBuyOrUpgradeWeapon}
           onEquipOutfit={handleEquipOutfit}
+          onUpgradeOutfit={handleUpgradeOutfit}
           onClose={handleCloseArsenal}
         />
       )}
@@ -1261,6 +1355,7 @@ export default function App() {
           settings={settings}
           t={t}
           onUpdate={handleUpdateSettings}
+          onResetGame={handleResetGame}
           onClose={() => setSettingsOpen(false)}
         />
       )}

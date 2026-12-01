@@ -12,6 +12,7 @@ import {
   doc,
   getDocFromServer,
   getFirestore,
+  initializeFirestore,
   type Firestore,
 } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
@@ -51,9 +52,18 @@ let dbInstance: Firestore | null = null;
 try {
   appInstance = initializeApp(firebaseConfig);
   authInstance = getAuth(appInstance);
-  dbInstance = firebaseConfig.firestoreDatabaseId
-    ? getFirestore(appInstance, firebaseConfig.firestoreDatabaseId)
-    : getFirestore(appInstance);
+  const databaseId = firebaseConfig.firestoreDatabaseId || undefined;
+  try {
+    dbInstance = initializeFirestore(
+      appInstance,
+      {
+        experimentalAutoDetectLongPolling: true,
+      },
+      databaseId
+    );
+  } catch {
+    dbInstance = databaseId ? getFirestore(appInstance, databaseId) : getFirestore(appInstance);
+  }
 } catch (err) {
   console.error('Firebase initialization failed:', err);
 }
@@ -61,6 +71,22 @@ try {
 export const app = appInstance;
 export const auth = authInstance;
 export const db = dbInstance;
+
+export function isFirestoreOfflineError(error: unknown): boolean {
+  const code =
+    typeof error === 'object' && error !== null && 'code' in error
+      ? String((error as { code?: unknown }).code ?? '').toLowerCase()
+      : '';
+  const message = error instanceof Error ? error.message.toLowerCase() : String(error ?? '').toLowerCase();
+  return (
+    code === 'unavailable' ||
+    code === 'failed-precondition' ||
+    message.includes('the client is offline') ||
+    message.includes('client is offline') ||
+    message.includes('could not reach cloud firestore') ||
+    message.includes('network error')
+  );
+}
 
 const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });

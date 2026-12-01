@@ -1,17 +1,20 @@
 import type { User } from 'firebase/auth';
 import {
+  Timestamp,
   collection,
   doc,
   getDoc,
+  getDocFromCache,
+  getDocFromServer,
   getDocs,
   limit,
   orderBy,
   query,
   serverTimestamp,
   setDoc,
-  type Timestamp,
+  updateDoc,
 } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from '../firebase';
+import { db, handleFirestoreError, isFirestoreOfflineError, OperationType } from '../firebase';
 import {
   MAX_ACCOUNT_LEVEL,
   compareLeaderboardEntries,
@@ -58,6 +61,8 @@ export interface CloudUserSave {
   createdAt?: Timestamp;
 }
 
+export const LEADERBOARD_TOP_LIMIT = 10;
+
 export interface LeaderboardRow {
   uid: string;
   displayName: string;
@@ -72,6 +77,28 @@ export interface LeaderboardRow {
   achievementsCount: number;
   developmentScore: number;
   rankingScore: number;
+}
+
+/**
+ * Pure helper: deduplicates leaderboard entries by uid, sorts by composite rankingScore
+ * (via compareLeaderboardEntries), and returns strictly the Top N (default 10) players.
+ */
+export function selectTopLeaderboardRows(
+  rows: readonly LeaderboardRow[],
+  maxRows = LEADERBOARD_TOP_LIMIT
+): LeaderboardRow[] {
+  const safeLimit = Math.max(1, Math.min(100, Math.floor(Number.isFinite(maxRows) ? maxRows : LEADERBOARD_TOP_LIMIT)));
+  const byUid = new Map<string, LeaderboardRow>();
+  for (const row of rows) {
+    if (!row.uid) continue;
+    const existing = byUid.get(row.uid);
+    if (!existing || compareLeaderboardEntries(row, existing) < 0) {
+      byUid.set(row.uid, row);
+    }
+  }
+  const deduped = Array.from(byUid.values());
+  deduped.sort(compareLeaderboardEntries);
+  return deduped.slice(0, safeLimit);
 }
 
 function clampNum(val: number, min: number, max: number): number {
@@ -96,6 +123,25 @@ function cleanSkinId(val: string | null | undefined): string {
   return s.slice(0, 32);
 }
 
+const cachedCreatedAtByUid = new Map<string, Timestamp>();
+const userWriteQueues = new Map<string, Promise<void>>();
+
+function enqueueUserWrite(uid: string, task: () => Promise<void>): Promise<void> {
+  const previous = userWriteQueues.get(uid) ?? Promise.resolve();
+  const next = previous
+    .catch(() => {
+      // Keep queue flowing even if an earlier write failed
+    })
+    .then(task);
+  userWriteQueues.set(uid, next);
+  void next.finally(() => {
+    if (userWriteQueues.get(uid) === next) {
+      userWriteQueues.delete(uid);
+    }
+  });
+  return next;
+}
+
 /**
  * Loads the signed-in user's private cloud save profile from Firestore.
  */
@@ -103,9 +149,29 @@ export async function loadUserCloudSave(user: User): Promise<CloudUserSave | nul
   if (!db) return null;
   const docPath = `users/${user.uid}`;
   try {
-    const snap = await getDoc(doc(db, 'users', user.uid));
+    const userRef = doc(db, 'users', user.uid);
+    let snap;
+    try {
+      snap = await getDoc(userRef);
+    } catch (readErr) {
+      if (isFirestoreOfflineError(readErr)) {
+        try {
+          snap = await getDocFromCache(userRef);
+        } catch {
+          console.warn('Cloud save unavailable while offline; continuing with local save.');
+          return null;
+        }
+      } else {
+        throw readErr;
+      }
+    }
     if (!snap.exists()) return null;
     const d = snap.data();
+
+    const createdAt = d.createdAt instanceof Timestamp ? d.createdAt : undefined;
+    if (createdAt) {
+      cachedCreatedAtByUid.set(user.uid, createdAt);
+    }
 
     const marketProfile = sanitizeMarketProfile({
       tlBalance: d.tlBalance,
@@ -157,15 +223,21 @@ export async function loadUserCloudSave(user: User): Promise<CloudUserSave | nul
         vibrationEnabled: d.vibrationEnabled,
         musicEnabled: d.musicEnabled,
         sfxEnabled: d.sfxEnabled,
+        bloodFilterEnabled: d.bloodFilterEnabled,
+        hordeFrequency: d.hordeFrequency,
       }),
       marketProfile,
       continuousMission,
       savedRun,
       achievementsProfile,
       accountProgression,
-      createdAt: d.createdAt as Timestamp | undefined,
+      createdAt,
     };
   } catch (err) {
+    if (isFirestoreOfflineError(err)) {
+      console.warn('Cloud save unavailable while offline; continuing with local save.');
+      return null;
+    }
     handleFirestoreError(err, OperationType.GET, docPath);
   }
 }
@@ -186,23 +258,30 @@ export interface SaveProgressInput {
   existingCreatedAt?: Timestamp;
 }
 
-/**
- * Persists private profile + market wallet + unlocked maps + continuous mission + achievements
- * + permanent account progression + optional saved run, and updates public non-PII leaderboard
- * STRICTLY for verified Google Sign-In users.
- */
-export async function syncUserCloudSave(
-  user: User,
-  input: SaveProgressInput
-): Promise<void> {
-  if (!db) return;
-  const userPath = `users/${user.uid}`;
-  const boardPath = `leaderboard/${user.uid}`;
+export interface CloudUserIdentity {
+  uid: string;
+  displayName?: string | null;
+  email?: string | null;
+  photoURL?: string | null;
+}
 
+/**
+ * Pure helper constructing a schema-valid Firestore `users/{uid}` payload that strictly matches
+ * `firestore.rules` `isValidUserProfile` allowlist and value bounds.
+ */
+export function buildUserCloudSavePayload(
+  identity: CloudUserIdentity,
+  input: SaveProgressInput,
+  timestamps: { createdAt: unknown; updatedAt: unknown }
+): Record<string, unknown> {
   const safeSettings = sanitizeGameSettings(input.settings);
-  const displayName = cleanStr(user.displayName || user.email?.split('@')[0], 100, 'Avcı');
-  const photoURL = cleanPhotoUrl(user.photoURL);
-  const email = cleanStr(user.email, 160, '');
+  const displayName = cleanStr(
+    identity.displayName || identity.email?.split('@')[0],
+    100,
+    'Avcı'
+  );
+  const photoURL = cleanPhotoUrl(identity.photoURL);
+  const email = cleanStr(identity.email, 160, '');
   const skinId = cleanSkinId(input.characterSkinId);
   const bestScore = clampNum(input.bestScore, 0, 100_000_000);
   const highestRound = clampNum(input.highestRound, 1, 1000);
@@ -220,156 +299,309 @@ export async function syncUserCloudSave(
     bestScore
   );
 
-  try {
-    let createdAtValue: unknown = input.existingCreatedAt;
-    if (!createdAtValue) {
-      const existing = await getDoc(doc(db, 'users', user.uid));
-      if (existing.exists() && existing.data()?.createdAt) {
-        createdAtValue = existing.data().createdAt;
-      } else {
-        createdAtValue = serverTimestamp();
-      }
-    }
-
-    const userPayload: Record<string, unknown> = {
-      uid: user.uid,
-      displayName,
-      photoURL,
-      bestScore,
-      highestRound,
-      totalKills,
-      savedCoins,
-      selectedHunter,
-      characterSkinId: skinId,
-      language: safeSettings.language,
-      vibrationEnabled: safeSettings.vibrationEnabled,
-      musicEnabled: safeSettings.musicEnabled,
-      sfxEnabled: safeSettings.sfxEnabled,
-      tlBalance: safeMarket.tlBalance,
-      ownedExtraLives: safeMarket.ownedExtraLives,
-      unlockedMapIds: safeMarket.unlockedMapIds,
-      selectedMapId: safeMarket.selectedMapId,
-      missionIndex: clampNum(safeMission?.missionIndex ?? 0, 0, 100_000),
-      missionProgress: clampNum(safeMission?.progress ?? 0, 0, 1000),
-      missionTotalCompleted: clampNum(safeMission?.totalCompleted ?? 0, 0, 100_000),
-      missionTotalTlEarned: clampNum(safeMission?.totalTlEarned ?? 0, 0, 10_000_000),
-      savedRun: safeSavedRun,
-      achievementStats: safeAchievements.stats,
-      unlockedAchievementIds: safeAchievements.unlockedIds,
-      equippedTitleId: safeAchievements.equippedTitleId,
-      scorePoints: safeProgression.scorePoints,
-      accountLevel: safeProgression.accountLevel,
-      totalScoreSpent: safeProgression.totalScoreSpent,
-      createdAt: createdAtValue,
-      updatedAt: serverTimestamp(),
-    };
-    if (email) {
-      userPayload.email = email;
-    }
-
-    await setDoc(doc(db, 'users', user.uid), userPayload);
-  } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, userPath);
-  }
-
-  // Strictly only Google-signed-in verified accounts can appear in the leaderboard
-  if (!isGoogleAuthUser(user)) {
-    return;
-  }
-
-  const effectiveHighestRound = Math.max(highestRound, safeAchievements.stats.highestRound);
-  const achievementsCount = safeAchievements.unlockedIds.length;
-  const ranking = computeLeaderboardRanking({
+  const userPayload: Record<string, unknown> = {
+    uid: identity.uid,
+    displayName,
+    photoURL,
+    bestScore,
+    highestRound,
+    totalKills,
+    savedCoins,
+    selectedHunter,
+    characterSkinId: skinId,
+    language: safeSettings.language,
+    vibrationEnabled: safeSettings.vibrationEnabled,
+    musicEnabled: safeSettings.musicEnabled,
+    sfxEnabled: safeSettings.sfxEnabled,
+    bloodFilterEnabled: safeSettings.bloodFilterEnabled,
+    hordeFrequency: safeSettings.hordeFrequency,
+    tlBalance: safeMarket.tlBalance,
+    ownedExtraLives: safeMarket.ownedExtraLives,
+    unlockedMapIds: safeMarket.unlockedMapIds,
+    selectedMapId: safeMarket.selectedMapId,
+    missionIndex: clampNum(safeMission?.missionIndex ?? 0, 0, 100_000),
+    missionProgress: clampNum(safeMission?.progress ?? 0, 0, 1000),
+    missionTotalCompleted: clampNum(safeMission?.totalCompleted ?? 0, 0, 100_000),
+    missionTotalTlEarned: clampNum(safeMission?.totalTlEarned ?? 0, 0, 10_000_000),
+    savedRun: safeSavedRun,
+    achievementStats: safeAchievements.stats,
+    unlockedAchievementIds: safeAchievements.unlockedIds,
+    equippedTitleId: safeAchievements.equippedTitleId,
     scorePoints: safeProgression.scorePoints,
-    achievementsCount,
     accountLevel: safeProgression.accountLevel,
-    highestRound: effectiveHighestRound,
-    unlockedMapsCount: safeMarket.unlockedMapIds.length,
-  });
-
-  try {
-    const leaderboardPayload = {
-      uid: user.uid,
-      displayName: displayName || 'Avcı',
-      photoURL,
-      bestScore,
-      highestRound: effectiveHighestRound,
-      totalKills,
-      characterSkinId: skinId,
-      equippedTitleId: safeAchievements.equippedTitleId,
-      scorePoints: safeProgression.scorePoints,
-      accountLevel: safeProgression.accountLevel,
-      achievementsCount,
-      developmentScore: ranking.developmentScore,
-      rankingScore: ranking.rankingScore,
-      updatedAt: serverTimestamp(),
-    };
-    await setDoc(doc(db, 'leaderboard', user.uid), leaderboardPayload);
-  } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, boardPath);
+    totalScoreSpent: safeProgression.totalScoreSpent,
+    createdAt: timestamps.createdAt,
+    updatedAt: timestamps.updatedAt,
+  };
+  if (email) {
+    userPayload.email = email;
   }
+  return userPayload;
+}
+
+/**
+ * Pure helper constructing a partial-update Firestore payload for existing `users/{uid}` docs.
+ * Omits immutable `uid` and `createdAt` so `updateDoc` preserves server-side values verbatim.
+ */
+export function buildUserCloudUpdatePayload(
+  identity: CloudUserIdentity,
+  input: SaveProgressInput,
+  updatedAt: unknown
+): Record<string, unknown> {
+  const full = buildUserCloudSavePayload(identity, input, {
+    createdAt: null,
+    updatedAt,
+  });
+  delete full.uid;
+  delete full.createdAt;
+  return full;
+}
+
+/**
+ * Persists private profile + market wallet + unlocked maps + continuous mission + achievements
+ * + permanent account progression + optional saved run, and updates public non-PII leaderboard
+ * STRICTLY for verified Google Sign-In users.
+ * Writes for a given UID are serialized through a per-UID queue to eliminate concurrent
+ * createdAt/update race conditions.
+ */
+export async function syncUserCloudSave(
+  user: User,
+  input: SaveProgressInput
+): Promise<void> {
+  if (!db) return;
+  const firestore = db;
+  const userPath = `users/${user.uid}`;
+  const boardPath = `leaderboard/${user.uid}`;
+
+  return enqueueUserWrite(user.uid, async () => {
+    const displayName = cleanStr(user.displayName || user.email?.split('@')[0], 100, 'Avcı');
+    const photoURL = cleanPhotoUrl(user.photoURL);
+    const skinId = cleanSkinId(input.characterSkinId);
+    const bestScore = clampNum(input.bestScore, 0, 100_000_000);
+    const highestRound = clampNum(input.highestRound, 1, 1000);
+    const totalKills = clampNum(input.totalKills, 0, 10_000_000);
+    const safeMarket = sanitizeMarketProfile(input.marketProfile ?? createInitialMarketProfile());
+    const safeAchievements = sanitizeAchievementsProfile(
+      input.achievementsProfile ?? createInitialAchievementsProfile()
+    );
+    const safeProgression = sanitizeAccountProgression(
+      input.accountProgression ?? createInitialAccountProgression(bestScore),
+      bestScore
+    );
+
+    const asValidTimestamp = (val: unknown): Timestamp | null =>
+      val instanceof Timestamp ? val : null;
+
+    const readLatestUserCreatedAt = async (): Promise<Timestamp | null> => {
+      const userRef = doc(firestore, 'users', user.uid);
+      try {
+        const serverSnap = await getDocFromServer(userRef);
+        if (serverSnap.exists()) {
+          return asValidTimestamp(serverSnap.data()?.createdAt);
+        }
+        return null;
+      } catch {
+        const fallbackSnap = await getDoc(userRef);
+        if (fallbackSnap.exists()) {
+          return asValidTimestamp(fallbackSnap.data()?.createdAt);
+        }
+        return null;
+      }
+    };
+
+    try {
+      const userRef = doc(firestore, 'users', user.uid);
+      const writeUserDoc = async (createdAtField: unknown) => {
+        const userPayload = buildUserCloudSavePayload(user, input, {
+          createdAt: createdAtField,
+          updatedAt: serverTimestamp(),
+        });
+        await setDoc(userRef, userPayload);
+      };
+
+      const updatePayload = buildUserCloudUpdatePayload(user, input, serverTimestamp());
+      let usedServerTimestampForCreate = false;
+
+      try {
+        // Primary path for existing documents: updateDoc leaves server-side `uid` and `createdAt`
+        // untouched, preventing any client Timestamp mismatch on immutable fields.
+        await updateDoc(userRef, updatePayload);
+      } catch (updateErr) {
+        const msg = updateErr instanceof Error ? updateErr.message.toLowerCase() : '';
+        const code =
+          typeof updateErr === 'object' && updateErr !== null && 'code' in updateErr
+            ? String((updateErr as { code?: unknown }).code ?? '').toLowerCase()
+            : '';
+
+        const isNotFound = code.includes('not-found') || msg.includes('no document to update');
+        const isPermissionDenied =
+          code.includes('permission-denied') || msg.includes('missing or insufficient permissions');
+
+        if (isNotFound) {
+          // Document does not exist yet -> create with serverTimestamp() for createdAt & updatedAt
+          usedServerTimestampForCreate = true;
+          await writeUserDoc(serverTimestamp());
+        } else if (isPermissionDenied) {
+          // Existing document may be missing createdAt/uid or contain legacy fields outside hasOnly;
+          // fetch authoritative server createdAt and perform a clean schema-valid full setDoc.
+          cachedCreatedAtByUid.delete(user.uid);
+          const refreshedTs = await readLatestUserCreatedAt();
+          if (refreshedTs) {
+            cachedCreatedAtByUid.set(user.uid, refreshedTs);
+            await writeUserDoc(refreshedTs);
+          } else {
+            usedServerTimestampForCreate = true;
+            await writeUserDoc(serverTimestamp());
+          }
+        } else {
+          throw updateErr;
+        }
+      }
+
+      if (usedServerTimestampForCreate) {
+        try {
+          const freshTs = await readLatestUserCreatedAt();
+          if (freshTs) {
+            cachedCreatedAtByUid.set(user.uid, freshTs);
+          }
+        } catch {
+          // Best-effort cache warm-up
+        }
+      }
+    } catch (err) {
+      if (isFirestoreOfflineError(err)) {
+        console.warn('Cloud profile sync deferred while offline.');
+        return;
+      }
+      handleFirestoreError(err, OperationType.WRITE, userPath);
+    }
+
+    // Strictly only Google-signed-in verified accounts can appear in the leaderboard
+    if (!isGoogleAuthUser(user)) {
+      return;
+    }
+
+    const effectiveHighestRound = Math.max(highestRound, safeAchievements.stats.highestRound);
+    const achievementsCount = safeAchievements.unlockedIds.length;
+    const ranking = computeLeaderboardRanking({
+      scorePoints: safeProgression.scorePoints,
+      achievementsCount,
+      accountLevel: safeProgression.accountLevel,
+      highestRound: effectiveHighestRound,
+      unlockedMapsCount: safeMarket.unlockedMapIds.length,
+    });
+
+    try {
+      const leaderboardPayload = {
+        uid: user.uid,
+        displayName: displayName || 'Avcı',
+        photoURL,
+        bestScore,
+        highestRound: effectiveHighestRound,
+        totalKills,
+        characterSkinId: skinId,
+        equippedTitleId: safeAchievements.equippedTitleId,
+        scorePoints: safeProgression.scorePoints,
+        accountLevel: safeProgression.accountLevel,
+        achievementsCount,
+        developmentScore: ranking.developmentScore,
+        rankingScore: ranking.rankingScore,
+        updatedAt: serverTimestamp(),
+      };
+      await setDoc(doc(firestore, 'leaderboard', user.uid), leaderboardPayload);
+    } catch (err) {
+      if (isFirestoreOfflineError(err)) {
+        console.warn('Leaderboard sync deferred while offline.');
+        return;
+      }
+      handleFirestoreError(err, OperationType.WRITE, boardPath);
+    }
+  });
+}
+
+function mapDocToLeaderboardRow(id: string, data: Record<string, unknown>): LeaderboardRow {
+  const bestScore = clampNum(Number(data.bestScore ?? 0), 0, 100_000_000);
+  const highestRound = clampNum(Number(data.highestRound ?? 1), 1, 1000);
+  const scorePoints =
+    data.scorePoints !== undefined && data.scorePoints !== null
+      ? clampNum(Number(data.scorePoints), 0, 100_000_000)
+      : bestScore;
+  const accountLevel = clampNum(Number(data.accountLevel ?? 1), 1, MAX_ACCOUNT_LEVEL);
+  const achievementsCount = clampNum(Number(data.achievementsCount ?? 0), 0, 16);
+  const fallbackRanking = computeLeaderboardRanking({
+    scorePoints,
+    achievementsCount,
+    accountLevel,
+    highestRound,
+    unlockedMapsCount: 1,
+  });
+  const developmentScore =
+    data.developmentScore !== undefined && data.developmentScore !== null
+      ? clampNum(Number(data.developmentScore), 0, 1_000_000)
+      : fallbackRanking.developmentScore;
+  const rankingScore =
+    data.rankingScore !== undefined && data.rankingScore !== null
+      ? clampNum(Number(data.rankingScore), 0, 200_000_000)
+      : scorePoints + developmentScore + achievementsCount * 400;
+
+  return {
+    uid: String(data.uid ?? id),
+    displayName: cleanStr(typeof data.displayName === 'string' ? data.displayName : undefined, 100, 'Avcı'),
+    photoURL: cleanPhotoUrl(typeof data.photoURL === 'string' ? data.photoURL : undefined),
+    bestScore,
+    highestRound,
+    totalKills: clampNum(Number(data.totalKills ?? 0), 0, 10_000_000),
+    characterSkinId: cleanSkinId(typeof data.characterSkinId === 'string' ? data.characterSkinId : undefined),
+    equippedTitleId: isValidAchievementId(data.equippedTitleId) ? data.equippedTitleId : null,
+    scorePoints,
+    accountLevel,
+    achievementsCount,
+    developmentScore,
+    rankingScore,
+  };
 }
 
 /**
  * Fetches Google-signed-in players from the non-PII leaderboard collection and ranks them
- * strictly by composite rankingScore (Achievements + Development + Live Score Points).
+ * strictly by composite rankingScore (Achievements + Development + Live Score Points),
+ * returning the Top 10 (by default) players.
  */
-export async function fetchTopLeaderboard(maxRows = 25): Promise<LeaderboardRow[]> {
+export async function fetchTopLeaderboard(
+  maxRows = LEADERBOARD_TOP_LIMIT
+): Promise<LeaderboardRow[]> {
   if (!db) return [];
   const boardPath = 'leaderboard';
+  const fetchPoolSize = Math.max(maxRows * 3, 50);
   try {
-    const q = query(
+    const primaryQuery = query(
       collection(db, 'leaderboard'),
-      orderBy('updatedAt', 'desc'),
-      limit(Math.max(maxRows, 50))
+      orderBy('rankingScore', 'desc'),
+      limit(fetchPoolSize)
     );
-    const snap = await getDocs(q);
-    const rows: LeaderboardRow[] = snap.docs.map((d) => {
-      const data = d.data();
-      const bestScore = clampNum(Number(data.bestScore ?? 0), 0, 100_000_000);
-      const highestRound = clampNum(Number(data.highestRound ?? 1), 1, 1000);
-      const scorePoints =
-        data.scorePoints !== undefined && data.scorePoints !== null
-          ? clampNum(Number(data.scorePoints), 0, 100_000_000)
-          : bestScore;
-      const accountLevel = clampNum(Number(data.accountLevel ?? 1), 1, MAX_ACCOUNT_LEVEL);
-      const achievementsCount = clampNum(Number(data.achievementsCount ?? 0), 0, 16);
-      const fallbackRanking = computeLeaderboardRanking({
-        scorePoints,
-        achievementsCount,
-        accountLevel,
-        highestRound,
-        unlockedMapsCount: 1,
-      });
-      const developmentScore =
-        data.developmentScore !== undefined && data.developmentScore !== null
-          ? clampNum(Number(data.developmentScore), 0, 1_000_000)
-          : fallbackRanking.developmentScore;
-      const rankingScore =
-        data.rankingScore !== undefined && data.rankingScore !== null
-          ? clampNum(Number(data.rankingScore), 0, 200_000_000)
-          : scorePoints + developmentScore + achievementsCount * 400;
+    const primarySnap = await getDocs(primaryQuery);
+    const collected: LeaderboardRow[] = primarySnap.docs.map((d) =>
+      mapDocToLeaderboardRow(d.id, d.data() as Record<string, unknown>)
+    );
 
-      return {
-        uid: String(data.uid ?? d.id),
-        displayName: cleanStr(data.displayName, 100, 'Avcı'),
-        photoURL: cleanPhotoUrl(data.photoURL),
-        bestScore,
-        highestRound,
-        totalKills: clampNum(Number(data.totalKills ?? 0), 0, 10_000_000),
-        characterSkinId: cleanSkinId(data.characterSkinId),
-        equippedTitleId: isValidAchievementId(data.equippedTitleId) ? data.equippedTitleId : null,
-        scorePoints,
-        accountLevel,
-        achievementsCount,
-        developmentScore,
-        rankingScore,
-      };
-    });
+    // Fallback merge for any legacy Google leaderboard docs written before rankingScore existed
+    if (collected.length < maxRows) {
+      const legacyQuery = query(
+        collection(db, 'leaderboard'),
+        orderBy('bestScore', 'desc'),
+        limit(fetchPoolSize)
+      );
+      const legacySnap = await getDocs(legacyQuery);
+      for (const d of legacySnap.docs) {
+        collected.push(mapDocToLeaderboardRow(d.id, d.data() as Record<string, unknown>));
+      }
+    }
 
-    rows.sort(compareLeaderboardEntries);
-    return rows.slice(0, maxRows);
+    return selectTopLeaderboardRows(collected, maxRows);
   } catch (err) {
+    if (isFirestoreOfflineError(err)) {
+      console.warn('Leaderboard fetch deferred while offline.');
+      return [];
+    }
     handleFirestoreError(err, OperationType.LIST, boardPath);
   }
 }

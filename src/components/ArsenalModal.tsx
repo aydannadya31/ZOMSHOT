@@ -1,15 +1,20 @@
 import React, { useState } from 'react';
 import { Check, Crosshair, Flame, Lock, Shield, Sparkles, X, Zap } from 'lucide-react';
 import {
+  MAX_OUTFIT_UPGRADE_LEVEL,
   MAX_WEAPON_UPGRADE_LEVEL,
   OUTFITS_CATALOG,
   WEAPONS_CATALOG,
+  canAffordOutfitUpgrade,
   canAffordWeaponAction,
+  computeOutfitStats,
   computeWeaponCombatStats,
+  getOutfitUpgradeCost,
   getWeaponUpgradeCost,
   isOutfitUnlocked,
   isWeaponUnlocked,
   type OutfitId,
+  type OutfitLevelsMap,
   type WeaponId,
   type WeaponLevelsMap,
 } from '../game/arsenal';
@@ -24,6 +29,7 @@ interface ArsenalModalProps {
   equippedWeaponId: WeaponId;
   weaponLevels: WeaponLevelsMap;
   equippedOutfitId: OutfitId;
+  outfitLevels: OutfitLevelsMap;
   highestLevelReached: number;
   language: GameLanguage;
   initialTab?: 'weapons' | 'outfits';
@@ -31,6 +37,7 @@ interface ArsenalModalProps {
   onEquipWeapon: (id: WeaponId) => void;
   onBuyOrUpgradeWeapon: (id: WeaponId) => void;
   onEquipOutfit: (id: OutfitId) => void;
+  onUpgradeOutfit: (id: OutfitId) => void;
   onClose: () => void;
 }
 
@@ -41,6 +48,7 @@ export function ArsenalModal({
   equippedWeaponId,
   weaponLevels,
   equippedOutfitId,
+  outfitLevels,
   highestLevelReached,
   language,
   initialTab = 'weapons',
@@ -48,6 +56,7 @@ export function ArsenalModal({
   onEquipWeapon,
   onBuyOrUpgradeWeapon,
   onEquipOutfit,
+  onUpgradeOutfit,
   onClose,
 }: ArsenalModalProps) {
   const [tab, setTab] = useState<'weapons' | 'outfits'>(initialTab);
@@ -325,24 +334,29 @@ export function ArsenalModal({
               <div className="mb-3 px-3 py-2 rounded-md bg-[#131a1d] border border-[#2d4a46] text-xs text-[#b7ded4] flex flex-wrap items-center justify-between gap-2">
                 <span>
                   {isTr
-                    ? 'Örnek başlangıç kıyafetleri Seviye 1’de açıktır. Tur/Seviye atladıkça daha yüksek zırhlı modeller otomatik açılır!'
-                    : 'Starter outfits unlock at Level 1. Higher armor outfits unlock automatically as you advance rounds!'}
+                    ? 'Açılan tüm kıyafetleri tıpkı silahlar gibi altınla Seviye 12’ye kadar geliştirip Can, Zırh, Kalkan ve Hız değerlerini artırabilirsin!'
+                    : 'Upgrade every unlocked outfit with coins up to Level 12 just like weapons to boost HP, Armor, Shield, and Speed!'}
                 </span>
                 <span className="font-mono-num font-bold text-[#6ef2c4]">
                   {isTr ? `Seviye ${highestLevelReached}` : `Level ${highestLevelReached}`}
                 </span>
               </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5" data-testid="arsenal-outfits-grid">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3" data-testid="arsenal-outfits-grid">
                 {OUTFITS_CATALOG.map((outfit) => {
                   const unlocked = isOutfitUnlocked(outfit.id, highestLevelReached);
                   const equipped = equippedOutfitId === outfit.id;
+                  const lv = Math.max(1, outfitLevels[outfit.id] ?? 1);
+                  const isMax = lv >= MAX_OUTFIT_UPGRADE_LEVEL;
+                  const cost = getOutfitUpgradeCost(outfit.id, lv);
+                  const affordable = canAffordOutfitUpgrade(coins, outfit.id, outfitLevels, highestLevelReached);
+                  const stats = computeOutfitStats(outfit.id, lv);
 
                   return (
                     <div
                       key={outfit.id}
                       data-testid={`outfit-card-${outfit.id}`}
-                      className={`rounded-md border overflow-hidden flex flex-col justify-between transition-all ${
+                      className={`rounded-md border p-3 flex flex-col justify-between gap-2.5 transition-all ${
                         equipped
                           ? 'bg-[#192824] border-[#5be0bd] shadow-[0_0_0_1px_rgba(91,224,189,0.45)]'
                           : unlocked
@@ -350,8 +364,8 @@ export function ArsenalModal({
                             : 'bg-[#131619] border-[#292724]'
                       }`}
                     >
-                      <div>
-                        <div className="relative h-36 sm:h-40 bg-[#090b0e] overflow-hidden flex items-center justify-center">
+                      <div className="flex items-start gap-3">
+                        <div className="relative w-20 h-24 rounded bg-[#090b0e] border border-[#2b2d30] shrink-0 overflow-hidden flex items-center justify-center">
                           <img
                             src={outfit.imageUrl}
                             alt={isTr ? outfit.nameTr : outfit.nameEn}
@@ -360,56 +374,89 @@ export function ArsenalModal({
                             }`}
                             draggable={false}
                           />
-                          <div className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-[#0c0e11]/90 border border-[#3a362e] font-mono-num text-[10px] font-bold text-[#e8c682]">
-                            Lv {outfit.unlockLevel}
-                          </div>
                           {!unlocked && (
-                            <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#090b0e]/45">
-                              <Lock className="w-6 h-6 text-[#d4a359] drop-shadow" />
-                              <span className="mt-1 px-2 py-0.5 rounded bg-[#14171c]/92 border border-[#594b38] text-[10px] font-bold text-[#f2d299]">
-                                {isTr ? `Seviye ${outfit.unlockLevel}` : `Level ${outfit.unlockLevel}`}
+                            <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#090b0e]/50">
+                              <Lock className="w-5 h-5 text-[#d4a359] drop-shadow" />
+                              <span className="mt-0.5 px-1.5 py-0.5 rounded bg-[#14171c]/92 border border-[#594b38] text-[9px] font-bold text-[#f2d299]">
+                                {isTr ? `Sv ${outfit.unlockLevel}` : `Lv ${outfit.unlockLevel}`}
                               </span>
                             </div>
                           )}
                           {equipped && (
-                            <span className="absolute top-1.5 right-1.5 w-5 h-5 rounded-full bg-[#246b56] border border-[#72f5cd] flex items-center justify-center text-[#e8fff7]">
-                              <Check className="w-3 h-3" />
+                            <span className="absolute top-1 right-1 w-4 h-4 rounded-full bg-[#246b56] border border-[#72f5cd] flex items-center justify-center text-[#e8fff7]">
+                              <Check className="w-2.5 h-2.5" />
                             </span>
                           )}
                         </div>
 
-                        <div className="p-2">
-                          <h3 className="font-display text-sm sm:text-base font-bold text-[#f6eedb] leading-tight truncate">
-                            {isTr ? outfit.nameTr : outfit.nameEn}
-                          </h3>
-                          <div className="mt-1.5 flex flex-wrap gap-1 text-[10px] font-mono-num">
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center justify-between gap-1.5">
+                            <h3 className="font-display text-base font-bold text-[#f6eedb] leading-tight truncate">
+                              {isTr ? outfit.nameTr : outfit.nameEn}
+                            </h3>
+                            <span
+                              data-testid={`outfit-level-${outfit.id}`}
+                              className={`px-1.5 py-0.5 rounded text-[10px] font-mono-num font-bold shrink-0 ${
+                                unlocked
+                                  ? isMax
+                                    ? 'bg-[#2a2240] text-[#d0b6ff] border border-[#7259b8]'
+                                    : 'bg-[#17302a] text-[#7ef5d0] border border-[#3a7a68]'
+                                  : 'bg-[#222529] text-[#8a8377] border border-[#32363b]'
+                              }`}
+                            >
+                              {unlocked
+                                ? `Lv ${lv}/${MAX_OUTFIT_UPGRADE_LEVEL}`
+                                : isTr
+                                  ? `Kilitli (Sv ${outfit.unlockLevel})`
+                                  : `Locked (Lv ${outfit.unlockLevel})`}
+                            </span>
+                          </div>
+
+                          <div className="mt-1.5 grid grid-cols-2 gap-1 text-[11px] font-mono-num tabular-nums">
                             <span className="px-1.5 py-0.5 rounded bg-[#23191b] text-[#f58c8c]">
-                              +{outfit.bonusHp} HP
+                              +{stats.bonusHp} HP
                             </span>
                             <span className="px-1.5 py-0.5 rounded bg-[#18222c] text-[#7ec8ff]">
-                              +%{Math.round(outfit.bonusArmor * 100)}
+                              +%{Math.round(stats.bonusArmor * 100)} {isTr ? 'Zırh' : 'Armor'}
                             </span>
-                            {outfit.bonusSpeedPct > 0 && (
-                              <span className="px-1.5 py-0.5 rounded bg-[#17261f] text-[#6ce8ad] inline-flex items-center gap-0.5">
-                                <Zap className="w-2.5 h-2.5" />+{outfit.bonusSpeedPct}%
-                              </span>
-                            )}
-                            {outfit.bonusShield > 0 && (
-                              <span className="px-1.5 py-0.5 rounded bg-[#1c2330] text-[#9bd6ff]">
-                                +{outfit.bonusShield} SH
-                              </span>
-                            )}
+                            <span className="px-1.5 py-0.5 rounded bg-[#17261f] text-[#6ce8ad] inline-flex items-center gap-0.5">
+                              <Zap className="w-2.5 h-2.5 shrink-0" />+{stats.bonusSpeedPct}%
+                            </span>
+                            <span className="px-1.5 py-0.5 rounded bg-[#1c2330] text-[#9bd6ff]">
+                              +{stats.bonusShield} SH
+                            </span>
                           </div>
+
+                          {unlocked && !isMax && (
+                            <p className="mt-1 text-[10px] text-[#9ec4b8] font-mono-num tabular-nums">
+                              {isTr
+                                ? `Sonraki Lv: +${outfit.hpPerLevel} HP · +${outfit.shieldPerLevel} SH · +%${(outfit.armorPerLevel * 100).toFixed(1)} Zırh`
+                                : `Next Lv: +${outfit.hpPerLevel} HP · +${outfit.shieldPerLevel} SH · +${(outfit.armorPerLevel * 100).toFixed(1)}% Armor`}
+                            </p>
+                          )}
                         </div>
                       </div>
 
-                      <div className="p-2 pt-0">
+                      {/* 12-Segment Upgrade Progress Bar (mirrors weapons!) */}
+                      <div className="grid grid-cols-12 gap-0.5">
+                        {Array.from({ length: MAX_OUTFIT_UPGRADE_LEVEL }).map((_, idx) => (
+                          <span
+                            key={idx}
+                            className={`h-1.5 rounded-[1px] ${
+                              unlocked && idx < lv ? 'bg-[#4ee0b5]' : 'bg-[#2a2d31]'
+                            }`}
+                          />
+                        ))}
+                      </div>
+
+                      {/* Action Row: Equip + Upgrade */}
+                      <div className="flex items-center gap-2">
                         <button
                           type="button"
                           disabled={!unlocked || equipped}
                           data-testid={`equip-outfit-${outfit.id}`}
                           onClick={() => onEquipOutfit(outfit.id)}
-                          className={`min-h-[36px] w-full px-2 py-1 rounded font-display text-xs sm:text-sm font-bold tracking-wider uppercase border transition-colors flex items-center justify-center gap-1 ${
+                          className={`min-h-[38px] flex-1 px-2.5 py-1.5 rounded font-display text-xs sm:text-sm font-bold tracking-wider uppercase border transition-colors flex items-center justify-center gap-1 ${
                             equipped
                               ? 'bg-[#214f41] border-[#62e6bc] text-[#d6fff2] cursor-default'
                               : unlocked
@@ -428,6 +475,34 @@ export function ArsenalModal({
                             <span>{isTr ? `Seviye ${outfit.unlockLevel}` : `Lv ${outfit.unlockLevel}`}</span>
                           )}
                         </button>
+
+                        {allowPurchasing && unlocked && (
+                          <button
+                            type="button"
+                            disabled={!affordable || isMax}
+                            data-testid={`upgrade-outfit-${outfit.id}`}
+                            onClick={() => onUpgradeOutfit(outfit.id)}
+                            className={`min-h-[38px] flex-1 px-2.5 py-1.5 rounded font-display text-xs sm:text-sm font-bold tracking-wider uppercase flex items-center justify-center gap-1.5 border transition-colors ${
+                              isMax
+                                ? 'bg-[#23262b] border-[#4b4363] text-[#bba3ff] cursor-not-allowed'
+                                : affordable
+                                  ? 'bg-[#1e755c] hover:bg-[#269173] border-[#6be8c3] text-[#f2fffb] cursor-pointer active:scale-[0.98]'
+                                  : 'bg-[#1e2226] border-[#32363a] text-[#7a7368] cursor-not-allowed'
+                            }`}
+                          >
+                            {isMax ? (
+                              <span>{isTr ? 'MAKSİMUM' : 'MAXED'}</span>
+                            ) : (
+                              <>
+                                <span>{isTr ? 'Geliştir' : 'Upgrade'}</span>
+                                <span className="inline-flex items-center gap-1 font-mono-num text-xs">
+                                  <CoinIcon className="w-3.5 h-3.5" />
+                                  {cost}
+                                </span>
+                              </>
+                            )}
+                          </button>
+                        )}
                       </div>
                     </div>
                   );

@@ -12,6 +12,11 @@ import {
   mergeAccountProgression,
   purchaseAccountLevel,
 } from './accountLevel';
+import {
+  LEADERBOARD_TOP_LIMIT,
+  selectTopLeaderboardRows,
+  type LeaderboardRow,
+} from './cloudSave';
 
 test('purchasing account levels starts at 10,000 points and compounds by +13% per level', () => {
   const initial = createInitialAccountProgression(25_000);
@@ -210,4 +215,45 @@ test('mergeAccountProgression never resurrects spent points across cloud/local s
   assert.equal(merged.accountLevel, 2);
   assert.equal(merged.scorePoints, 100);
   assert.equal(merged.totalScoreSpent, 500);
+});
+
+test('selectTopLeaderboardRows ranks Google players by score, deduplicates uids, and returns strictly Top 10', () => {
+  assert.equal(LEADERBOARD_TOP_LIMIT, 10);
+
+  const sampleRows: LeaderboardRow[] = Array.from({ length: 15 }, (_, idx) => {
+    const score = (idx + 1) * 1000;
+    return {
+      uid: `google_user_${idx + 1}`,
+      displayName: `Hunter ${idx + 1}`,
+      photoURL: '',
+      bestScore: score,
+      highestRound: (idx % 6) + 1,
+      totalKills: score / 10,
+      characterSkinId: 'default',
+      equippedTitleId: null,
+      scorePoints: score,
+      accountLevel: 1 + (idx % 5),
+      achievementsCount: idx % 8,
+      developmentScore: idx * 300,
+      rankingScore: score + idx * 300,
+    };
+  });
+
+  // Add a lower-scoring duplicate for the #1 player to verify deduplication keeps the higher score
+  sampleRows.push({
+    ...sampleRows[14],
+    rankingScore: 500,
+    scorePoints: 500,
+  });
+
+  const top10 = selectTopLeaderboardRows(sampleRows);
+  assert.equal(top10.length, 10);
+  assert.equal(top10[0].uid, 'google_user_15');
+  assert.equal(top10[9].uid, 'google_user_6');
+  for (let i = 1; i < top10.length; i++) {
+    assert.ok(
+      top10[i - 1].rankingScore >= top10[i].rankingScore,
+      'Top 10 leaderboard must be strictly ordered descending by rankingScore'
+    );
+  }
 });

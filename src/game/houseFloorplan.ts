@@ -2,8 +2,11 @@
  * Pure multi-room architectural house floorplan, collision solver,
  * Signal Tracker ("Sinyal Takip Cihazı") proximity calculator,
  * and hidden-object / visible-resident placement for Safe-House interiors.
+ * Every map has a distinct interior architecture, room dimensions, doorway layout,
+ * floor materials, visual theme, lighting palette, and furniture arrangement.
  */
 
+import type { GameMapId } from './maps';
 import type { HouseLootSpot } from './types';
 
 export const HOUSE_WORLD_W = 820;
@@ -14,6 +17,22 @@ export const SURVIVOR_KISS_RADIUS = 72;
 
 export type HouseRoomKind = 'hallway' | 'living' | 'kitchen' | 'bedroom';
 
+export type HouseFloorStyle =
+  | 'hardwood'
+  | 'tile'
+  | 'warm_oak'
+  | 'parquet'
+  | 'steel_plate'
+  | 'foundry_grate'
+  | 'epoxy_lab'
+  | 'cargo_deck'
+  | 'ice_deck'
+  | 'cryo_tile'
+  | 'sandstone'
+  | 'woven_clay'
+  | 'obsidian_stone'
+  | 'magma_slate';
+
 export interface HouseRoomZone {
   id: HouseRoomKind;
   nameTr: string;
@@ -22,7 +41,7 @@ export interface HouseRoomZone {
   y: number;
   w: number;
   h: number;
-  floorStyle: 'hardwood' | 'tile' | 'warm_oak' | 'parquet';
+  floorStyle: HouseFloorStyle;
 }
 
 export interface HouseRect {
@@ -68,9 +87,38 @@ export interface HiddenSpotCoord {
   y: number;
 }
 
+export interface HouseInteriorTheme {
+  backdropColor: string;
+  wallOuterColor: string;
+  wallFillColor: string;
+  wallInnerColor: string;
+  thresholdColor: string;
+  labelColor: string;
+  rugPrimaryColor: string;
+  rugPrimaryTrim: string;
+  rugSecondaryColor: string;
+  rugSecondaryTrim: string;
+  doormatColor: string;
+  doormatBorder: string;
+  doormatTextColor: string;
+  doormatLabel: string;
+}
+
+export interface HouseRoutingGraph {
+  roomHubs: Record<HouseRoomKind, { x: number; y: number }>;
+  doorHallLiving: { x: number; y: number };
+  doorLivingKitchen: { x: number; y: number };
+  doorHallBed: { x: number; y: number };
+  doorBedKitchen: { x: number; y: number };
+  kitchenEastClear?: { x: number; y: number };
+  kitchenEastBounds?: { minX: number; maxY: number };
+}
+
 export interface HouseFloorplan {
+  mapId: GameMapId;
   width: number;
   height: number;
+  theme: HouseInteriorTheme;
   rooms: HouseRoomZone[];
   walls: HouseRect[];
   furniture: HouseFurnitureItem[];
@@ -79,6 +127,7 @@ export interface HouseFloorplan {
   survivorPos: { x: number; y: number; roomId: HouseRoomKind; roomNameTr: string };
   hiddenSpotCoords: Record<string, HiddenSpotCoord>;
   doorwayMarkers: Array<{ x: number; y: number; w: number; h: number }>;
+  routing: HouseRoutingGraph;
 }
 
 export type SignalTier = 'done' | 'weak' | 'medium' | 'strong' | 'hot' | 'found';
@@ -94,6 +143,25 @@ export interface SignalReading {
   autoDiscoverSpotId: string | null;
 }
 
+interface MapInteriorBlueprint {
+  splitX: number;
+  splitY: number;
+  doorHL: [number, number]; // horizontal doorway between living & hallway [x1, x2]
+  doorBK: [number, number]; // horizontal doorway between kitchen & bedroom [x1, x2]
+  doorLK: [number, number]; // vertical doorway between living & kitchen [y1, y2]
+  doorHB: [number, number]; // vertical doorway between hallway & bedroom [y1, y2]
+  roomMeta: Record<HouseRoomKind, { nameTr: string; nameEn: string; floorStyle: HouseFloorStyle }>;
+  theme: HouseInteriorTheme;
+  furniture: HouseFurnitureItem[];
+  lights: HouseLampLight[];
+  playerSpawn: { x: number; y: number };
+  survivorCandidates: Array<{ x: number; y: number; roomId: HouseRoomKind; roomNameTr: string }>;
+  lootPoolByRoom: Record<HouseRoomKind, Array<{ x: number; y: number }>>;
+  roomHubs: Record<HouseRoomKind, { x: number; y: number }>;
+  kitchenEastClear?: { x: number; y: number };
+  kitchenEastBounds?: { minX: number; maxY: number };
+}
+
 function hashKey(input: string): number {
   let h = 2166136261 >>> 0;
   for (let i = 0; i < input.length; i++) {
@@ -103,73 +171,602 @@ function hashKey(input: string): number {
   return h >>> 0;
 }
 
+const MAP_BLUEPRINTS: Record<GameMapId, MapInteriorBlueprint> = {
+  standard: {
+    splitX: 420,
+    splitY: 276,
+    doorHL: [188, 282],
+    doorBK: [578, 668],
+    doorLK: [118, 208],
+    doorHB: [346, 436],
+    roomMeta: {
+      living: { nameTr: 'Oturma Odası', nameEn: 'Living Room', floorStyle: 'hardwood' },
+      kitchen: { nameTr: 'Mutfak', nameEn: 'Kitchen', floorStyle: 'tile' },
+      hallway: { nameTr: 'Giriş Holü', nameEn: 'Entrance Hall', floorStyle: 'parquet' },
+      bedroom: { nameTr: 'Yatak Odası', nameEn: 'Bedroom', floorStyle: 'warm_oak' },
+    },
+    theme: {
+      backdropColor: '#0d0c0b',
+      wallOuterColor: '#0a0908',
+      wallFillColor: '#2d2721',
+      wallInnerColor: '#473e34',
+      thresholdColor: '#6b4c2e',
+      labelColor: 'rgba(246, 232, 206, 0.34)',
+      rugPrimaryColor: '#6e2e2a',
+      rugPrimaryTrim: '#d4a159',
+      rugSecondaryColor: '#334a54',
+      rugSecondaryTrim: '#7ea6b5',
+      doormatColor: '#694e32',
+      doormatBorder: '#332415',
+      doormatTextColor: '#d9c4a3',
+      doormatLabel: 'GİRİŞ',
+    },
+    furniture: [
+      { id: 'rug_living', kind: 'rug_living', x: 108, y: 88, w: 204, h: 122, solid: false },
+      { id: 'rug_bedroom', kind: 'rug_bedroom', x: 538, y: 344, w: 170, h: 118, solid: false },
+      { id: 'doormat', kind: 'doormat', x: 76, y: 448, w: 72, h: 42, solid: false },
+      { id: 'sofa', kind: 'sofa', x: 42, y: 92, w: 54, h: 122, solid: true, labelTr: 'Koltuk' },
+      { id: 'coffee_table', kind: 'coffee_table', x: 146, y: 124, w: 74, h: 46, solid: true, labelTr: 'Sehpa' },
+      { id: 'bookshelf', kind: 'bookshelf', x: 38, y: 24, w: 128, h: 30, solid: true, labelTr: 'Kitaplık' },
+      { id: 'tv_stand', kind: 'tv_stand', x: 254, y: 24, w: 112, h: 28, solid: true, labelTr: 'TV Ünitesi' },
+      { id: 'lamp_living', kind: 'lamp', x: 368, y: 42, w: 24, h: 24, solid: true },
+      { id: 'plant_living', kind: 'plant', x: 34, y: 228, w: 26, h: 26, solid: true },
+      { id: 'counter_top', kind: 'counter', x: 458, y: 22, w: 236, h: 42, solid: true, labelTr: 'Mutfak Tezgahı' },
+      { id: 'fridge', kind: 'fridge', x: 724, y: 22, w: 68, h: 54, solid: true, labelTr: 'Buzdolabı' },
+      { id: 'dining_table', kind: 'dining_table', x: 548, y: 130, w: 118, h: 68, solid: true, labelTr: 'Yemek Masası' },
+      { id: 'plant_kitchen', kind: 'plant', x: 760, y: 218, w: 28, h: 28, solid: true },
+      { id: 'hall_shelf', kind: 'bookshelf', x: 34, y: 312, w: 94, h: 30, solid: true, labelTr: 'Vestiyer' },
+      { id: 'hall_lamp', kind: 'lamp', x: 366, y: 464, w: 24, h: 24, solid: true },
+      { id: 'bed', kind: 'bed', x: 658, y: 342, w: 132, h: 124, solid: true, labelTr: 'Yatak' },
+      { id: 'nightstand', kind: 'nightstand', x: 746, y: 302, w: 42, h: 32, solid: true, labelTr: 'Komodin' },
+      { id: 'wardrobe', kind: 'wardrobe', x: 454, y: 462, w: 136, h: 34, solid: true, labelTr: 'Gardırop' },
+      { id: 'bed_lamp', kind: 'lamp', x: 462, y: 304, w: 24, h: 24, solid: true },
+    ],
+    lights: [
+      { x: 380, y: 54, radius: 195, color: 'rgba(255, 200, 118, 0.24)' },
+      { x: 606, y: 150, radius: 205, color: 'rgba(220, 240, 255, 0.18)' },
+      { x: 474, y: 316, radius: 195, color: 'rgba(255, 184, 128, 0.24)' },
+      { x: 378, y: 474, radius: 170, color: 'rgba(255, 206, 132, 0.20)' },
+    ],
+    playerSpawn: { x: 112, y: 418 },
+    survivorCandidates: [
+      { x: 312, y: 156, roomId: 'living', roomNameTr: 'Oturma Odası' },
+      { x: 562, y: 392, roomId: 'bedroom', roomNameTr: 'Yatak Odası' },
+      { x: 710, y: 156, roomId: 'kitchen', roomNameTr: 'Mutfak' },
+    ],
+    lootPoolByRoom: {
+      living: [
+        { x: 108, y: 78 },
+        { x: 342, y: 84 },
+        { x: 120, y: 234 },
+      ],
+      kitchen: [
+        { x: 504, y: 92 },
+        { x: 742, y: 110 },
+        { x: 484, y: 232 },
+      ],
+      bedroom: [
+        { x: 518, y: 432 },
+        { x: 618, y: 396 },
+        { x: 710, y: 320 },
+      ],
+      hallway: [
+        { x: 78, y: 368 },
+        { x: 314, y: 462 },
+      ],
+    },
+    roomHubs: {
+      hallway: { x: 235, y: 388 },
+      living: { x: 264, y: 186 },
+      kitchen: { x: 623, y: 224 },
+      bedroom: { x: 560, y: 388 },
+    },
+    kitchenEastClear: { x: 706, y: 224 },
+    kitchenEastBounds: { minX: 664, maxY: 218 },
+  },
+
+  industrial_foundry: {
+    splitX: 344,
+    splitY: 236,
+    doorHL: [124, 218],
+    doorBK: [516, 610],
+    doorLK: [74, 166],
+    doorHB: [334, 426],
+    roomMeta: {
+      living: { nameTr: 'Kontrol Merkezi', nameEn: 'Control Bay', floorStyle: 'steel_plate' },
+      kitchen: { nameTr: 'Pota & Tezgah Odası', nameEn: 'Smelter Workshop', floorStyle: 'foundry_grate' },
+      hallway: { nameTr: 'Döküm Giriş Kilidi', nameEn: 'Foundry Airlock', floorStyle: 'steel_plate' },
+      bedroom: { nameTr: 'Ustabaşı Ranzası', nameEn: 'Foreman Quarters', floorStyle: 'foundry_grate' },
+    },
+    theme: {
+      backdropColor: '#120d0a',
+      wallOuterColor: '#090605',
+      wallFillColor: '#3a271f',
+      wallInnerColor: '#5c3d2d',
+      thresholdColor: '#b06424',
+      labelColor: 'rgba(255, 196, 140, 0.36)',
+      rugPrimaryColor: '#4c2c1f',
+      rugPrimaryTrim: '#f08b36',
+      rugSecondaryColor: '#362d2a',
+      rugSecondaryTrim: '#d97a2b',
+      doormatColor: '#47362b',
+      doormatBorder: '#e38229',
+      doormatTextColor: '#ffd4a3',
+      doormatLabel: 'KİLİT',
+    },
+    furniture: [
+      { id: 'rug_living', kind: 'rug_living', x: 96, y: 74, w: 180, h: 110, solid: false },
+      { id: 'rug_bedroom', kind: 'rug_bedroom', x: 464, y: 318, w: 170, h: 116, solid: false },
+      { id: 'doormat', kind: 'doormat', x: 58, y: 442, w: 76, h: 44, solid: false },
+      { id: 'tv_stand', kind: 'tv_stand', x: 42, y: 24, w: 150, h: 30, solid: true, labelTr: 'Kontrol Konsolu' },
+      { id: 'bookshelf', kind: 'bookshelf', x: 26, y: 82, w: 34, h: 110, solid: true, labelTr: 'Alet Rafı' },
+      { id: 'coffee_table', kind: 'coffee_table', x: 224, y: 168, w: 88, h: 42, solid: true, labelTr: 'Kaynak Masası' },
+      { id: 'lamp_living', kind: 'lamp', x: 304, y: 28, w: 24, h: 24, solid: true },
+      { id: 'counter_top', kind: 'counter', x: 412, y: 22, w: 240, h: 42, solid: true, labelTr: 'Döküm Tezgahı' },
+      { id: 'fridge', kind: 'fridge', x: 714, y: 24, w: 72, h: 56, solid: true, labelTr: 'Soğutma Tankı' },
+      { id: 'dining_table', kind: 'dining_table', x: 664, y: 148, w: 108, h: 54, solid: true, labelTr: 'Örs Masası' },
+      { id: 'hall_shelf', kind: 'bookshelf', x: 28, y: 268, w: 92, h: 32, solid: true, labelTr: 'Soyunma Dolabı' },
+      { id: 'sofa', kind: 'sofa', x: 240, y: 444, w: 82, h: 44, solid: true, labelTr: 'Vardiya Bankı' },
+      { id: 'bed', kind: 'bed', x: 656, y: 354, w: 132, h: 124, solid: true, labelTr: 'Ustabaşı Ranzası' },
+      { id: 'nightstand', kind: 'nightstand', x: 742, y: 274, w: 46, h: 34, solid: true, labelTr: 'Kasa' },
+      { id: 'wardrobe', kind: 'wardrobe', x: 408, y: 458, w: 146, h: 34, solid: true, labelTr: 'Çelik Dolap' },
+      { id: 'bed_lamp', kind: 'lamp', x: 384, y: 272, w: 24, h: 24, solid: true },
+    ],
+    lights: [
+      { x: 316, y: 40, radius: 205, color: 'rgba(255, 128, 48, 0.28)' },
+      { x: 564, y: 112, radius: 220, color: 'rgba(255, 152, 64, 0.24)' },
+      { x: 396, y: 284, radius: 195, color: 'rgba(255, 114, 38, 0.25)' },
+      { x: 120, y: 396, radius: 175, color: 'rgba(245, 166, 72, 0.22)' },
+    ],
+    playerSpawn: { x: 96, y: 394 },
+    survivorCandidates: [
+      { x: 248, y: 94, roomId: 'living', roomNameTr: 'Kontrol Merkezi' },
+      { x: 563, y: 356, roomId: 'bedroom', roomNameTr: 'Ustabaşı Ranzası' },
+      { x: 642, y: 102, roomId: 'kitchen', roomNameTr: 'Pota & Tezgah Odası' },
+    ],
+    lootPoolByRoom: {
+      living: [
+        { x: 100, y: 110 },
+        { x: 264, y: 78 },
+        { x: 104, y: 204 },
+      ],
+      kitchen: [
+        { x: 432, y: 108 },
+        { x: 454, y: 196 },
+        { x: 656, y: 96 },
+      ],
+      bedroom: [
+        { x: 462, y: 318 },
+        { x: 604, y: 444 },
+        { x: 678, y: 294 },
+      ],
+      hallway: [
+        { x: 76, y: 342 },
+        { x: 278, y: 320 },
+      ],
+    },
+    roomHubs: {
+      hallway: { x: 171, y: 380 },
+      living: { x: 171, y: 120 },
+      kitchen: { x: 563, y: 120 },
+      bedroom: { x: 563, y: 380 },
+    },
+  },
+
+  toxic_harbor: {
+    splitX: 486,
+    splitY: 224,
+    doorHL: [216, 310],
+    doorBK: [614, 708],
+    doorLK: [72, 164],
+    doorHB: [322, 414],
+    roomMeta: {
+      living: { nameTr: 'Biyokimya Laboratuvarı', nameEn: 'Biochem Lab', floorStyle: 'epoxy_lab' },
+      kitchen: { nameTr: 'Dekontaminasyon Odası', nameEn: 'Decon Bay', floorStyle: 'cargo_deck' },
+      hallway: { nameTr: 'İskele Kargo Girişi', nameEn: 'Pier Cargo Entry', floorStyle: 'cargo_deck' },
+      bedroom: { nameTr: 'Liman Mürettebat Kabini', nameEn: 'Harbor Crew Cabin', floorStyle: 'epoxy_lab' },
+    },
+    theme: {
+      backdropColor: '#071211',
+      wallOuterColor: '#050c0b',
+      wallFillColor: '#1d3633',
+      wallInnerColor: '#2d524c',
+      thresholdColor: '#3b8c6e',
+      labelColor: 'rgba(154, 245, 206, 0.36)',
+      rugPrimaryColor: '#1b3e3a',
+      rugPrimaryTrim: '#57e3a6',
+      rugSecondaryColor: '#223845',
+      rugSecondaryTrim: '#63c7d6',
+      doormatColor: '#1e3a33',
+      doormatBorder: '#57e3a6',
+      doormatTextColor: '#b7ffdd',
+      doormatLabel: 'KARANTİNA',
+    },
+    furniture: [
+      { id: 'rug_living', kind: 'rug_living', x: 140, y: 78, w: 210, h: 106, solid: false },
+      { id: 'rug_bedroom', kind: 'rug_bedroom', x: 564, y: 284, w: 156, h: 108, solid: false },
+      { id: 'doormat', kind: 'doormat', x: 74, y: 442, w: 82, h: 42, solid: false },
+      { id: 'counter_lab', kind: 'counter', x: 44, y: 22, w: 230, h: 40, solid: true, labelTr: 'Deney Tezgahı' },
+      { id: 'tv_stand', kind: 'tv_stand', x: 330, y: 22, w: 116, h: 30, solid: true, labelTr: 'Biyo-Monitör' },
+      { id: 'sofa', kind: 'sofa', x: 36, y: 94, w: 50, h: 106, solid: true, labelTr: 'Kabin Sediri' },
+      { id: 'coffee_table', kind: 'coffee_table', x: 344, y: 158, w: 92, h: 42, solid: true, labelTr: 'Numune Masası' },
+      { id: 'plant_living', kind: 'plant', x: 112, y: 184, w: 26, h: 26, solid: true },
+      { id: 'counter_top', kind: 'counter', x: 526, y: 24, w: 164, h: 38, solid: true, labelTr: 'Arındırma Evyesi' },
+      { id: 'fridge', kind: 'fridge', x: 722, y: 24, w: 66, h: 54, solid: true, labelTr: 'Kriyo Dolap' },
+      { id: 'plant_kitchen', kind: 'plant', x: 756, y: 178, w: 28, h: 28, solid: true },
+      { id: 'hall_shelf', kind: 'bookshelf', x: 36, y: 258, w: 136, h: 34, solid: true, labelTr: 'Kargo Sandıkları' },
+      { id: 'dining_table', kind: 'dining_table', x: 326, y: 424, w: 116, h: 58, solid: true, labelTr: 'Sevkiyat Masası' },
+      { id: 'hall_lamp', kind: 'lamp', x: 442, y: 262, w: 24, h: 24, solid: true },
+      { id: 'bed', kind: 'bed', x: 520, y: 410, w: 118, h: 82, solid: true, labelTr: 'Mürettebat Ranzası' },
+      { id: 'wardrobe', kind: 'wardrobe', x: 754, y: 296, w: 36, h: 138, solid: true, labelTr: 'Koruyucu Giysi Dolabı' },
+      { id: 'nightstand', kind: 'nightstand', x: 524, y: 260, w: 44, h: 34, solid: true, labelTr: 'Telsiz' },
+      { id: 'bed_lamp', kind: 'lamp', x: 756, y: 462, w: 24, h: 24, solid: true },
+    ],
+    lights: [
+      { x: 260, y: 92, radius: 215, color: 'rgba(84, 232, 168, 0.22)' },
+      { x: 642, y: 108, radius: 195, color: 'rgba(104, 224, 210, 0.21)' },
+      { x: 454, y: 274, radius: 190, color: 'rgba(110, 236, 152, 0.20)' },
+      { x: 686, y: 386, radius: 185, color: 'rgba(92, 206, 224, 0.22)' },
+    ],
+    playerSpawn: { x: 114, y: 392 },
+    survivorCandidates: [
+      { x: 174, y: 112, roomId: 'living', roomNameTr: 'Biyokimya Laboratuvarı' },
+      { x: 648, y: 318, roomId: 'bedroom', roomNameTr: 'Liman Mürettebat Kabini' },
+      { x: 584, y: 126, roomId: 'kitchen', roomNameTr: 'Dekontaminasyon Odası' },
+    ],
+    lootPoolByRoom: {
+      living: [
+        { x: 130, y: 102 },
+        { x: 378, y: 92 },
+        { x: 186, y: 188 },
+      ],
+      kitchen: [
+        { x: 554, y: 112 },
+        { x: 734, y: 126 },
+        { x: 562, y: 184 },
+      ],
+      bedroom: [
+        { x: 604, y: 300 },
+        { x: 706, y: 368 },
+        { x: 702, y: 454 },
+      ],
+      hallway: [
+        { x: 108, y: 326 },
+        { x: 248, y: 454 },
+      ],
+    },
+    roomHubs: {
+      hallway: { x: 263, y: 368 },
+      living: { x: 263, y: 118 },
+      kitchen: { x: 661, y: 118 },
+      bedroom: { x: 661, y: 368 },
+    },
+  },
+
+  frozen_outpost: {
+    splitX: 392,
+    splitY: 310,
+    doorHL: [158, 252],
+    doorBK: [548, 642],
+    doorLK: [134, 226],
+    doorHB: [372, 464],
+    roomMeta: {
+      living: { nameTr: 'Kutup Radar Salonu', nameEn: 'Arctic Radar Hall', floorStyle: 'cryo_tile' },
+      kitchen: { nameTr: 'Kriyo-Termal Mutfak', nameEn: 'Cryo-Thermal Galley', floorStyle: 'ice_deck' },
+      hallway: { nameTr: 'Buzul Isı Kilidi', nameEn: 'Thermal Airlock', floorStyle: 'ice_deck' },
+      bedroom: { nameTr: 'Kışlık İstasyon Ranzası', nameEn: 'Arctic Bunk', floorStyle: 'cryo_tile' },
+    },
+    theme: {
+      backdropColor: '#09121b',
+      wallOuterColor: '#050a10',
+      wallFillColor: '#253c52',
+      wallInnerColor: '#3f6382',
+      thresholdColor: '#5fa4cf',
+      labelColor: 'rgba(186, 232, 255, 0.38)',
+      rugPrimaryColor: '#213d57',
+      rugPrimaryTrim: '#7fd4ff',
+      rugSecondaryColor: '#2b3e52',
+      rugSecondaryTrim: '#a8e3ff',
+      doormatColor: '#263d54',
+      doormatBorder: '#7fd4ff',
+      doormatTextColor: '#d9f4ff',
+      doormatLabel: 'ISI KİLİDİ',
+    },
+    furniture: [
+      { id: 'rug_living', kind: 'rug_living', x: 114, y: 96, w: 194, h: 124, solid: false },
+      { id: 'rug_bedroom', kind: 'rug_bedroom', x: 496, y: 356, w: 152, h: 96, solid: false },
+      { id: 'doormat', kind: 'doormat', x: 68, y: 444, w: 80, h: 42, solid: false },
+      { id: 'tv_stand', kind: 'tv_stand', x: 44, y: 24, w: 164, h: 34, solid: true, labelTr: 'Radar Terminali' },
+      { id: 'bookshelf', kind: 'bookshelf', x: 242, y: 24, w: 120, h: 32, solid: true, labelTr: 'Veri Kabini' },
+      { id: 'sofa', kind: 'sofa', x: 34, y: 110, w: 50, h: 124, solid: true, labelTr: 'Termal Koltuk' },
+      { id: 'coffee_table', kind: 'coffee_table', x: 264, y: 224, w: 94, h: 52, solid: true, labelTr: 'Harita Masası' },
+      { id: 'lamp_living', kind: 'lamp', x: 354, y: 266, w: 24, h: 24, solid: true },
+      { id: 'counter_top', kind: 'counter', x: 444, y: 22, w: 224, h: 42, solid: true, labelTr: 'Isıtıcı Tezgah' },
+      { id: 'fridge', kind: 'fridge', x: 720, y: 24, w: 68, h: 54, solid: true, labelTr: 'Dondurucu' },
+      { id: 'dining_table', kind: 'dining_table', x: 664, y: 218, w: 112, h: 62, solid: true, labelTr: 'Kumanya Masası' },
+      { id: 'lamp_kitchen', kind: 'lamp', x: 430, y: 268, w: 24, h: 24, solid: true },
+      { id: 'hall_shelf', kind: 'bookshelf', x: 32, y: 338, w: 104, h: 30, solid: true, labelTr: 'Parka Askılığı' },
+      { id: 'hall_lamp', kind: 'lamp', x: 342, y: 462, w: 24, h: 24, solid: true },
+      { id: 'bed', kind: 'bed', x: 668, y: 354, w: 122, h: 122, solid: true, labelTr: 'Termal Ranze' },
+      { id: 'wardrobe', kind: 'wardrobe', x: 434, y: 464, w: 122, h: 30, solid: true, labelTr: 'Teçhizat Dolabı' },
+      { id: 'nightstand', kind: 'nightstand', x: 434, y: 338, w: 44, h: 32, solid: true, labelTr: 'Isıtıcı' },
+    ],
+    lights: [
+      { x: 210, y: 124, radius: 215, color: 'rgba(116, 212, 255, 0.24)' },
+      { x: 584, y: 136, radius: 220, color: 'rgba(156, 226, 255, 0.22)' },
+      { x: 354, y: 472, radius: 185, color: 'rgba(255, 198, 128, 0.22)' },
+      { x: 612, y: 416, radius: 195, color: 'rgba(140, 216, 255, 0.22)' },
+    ],
+    playerSpawn: { x: 108, y: 416 },
+    survivorCandidates: [
+      { x: 298, y: 120, roomId: 'living', roomNameTr: 'Kutup Radar Salonu' },
+      { x: 556, y: 386, roomId: 'bedroom', roomNameTr: 'Kışlık İstasyon Ranzası' },
+      { x: 518, y: 124, roomId: 'kitchen', roomNameTr: 'Kriyo-Termal Mutfak' },
+    ],
+    lootPoolByRoom: {
+      living: [
+        { x: 132, y: 108 },
+        { x: 316, y: 92 },
+        { x: 104, y: 268 },
+      ],
+      kitchen: [
+        { x: 472, y: 112 },
+        { x: 726, y: 126 },
+        { x: 492, y: 262 },
+      ],
+      bedroom: [
+        { x: 512, y: 374 },
+        { x: 618, y: 462 },
+        { x: 534, y: 422 },
+      ],
+      hallway: [
+        { x: 78, y: 396 },
+        { x: 296, y: 458 },
+      ],
+    },
+    roomHubs: {
+      hallway: { x: 205, y: 418 },
+      living: { x: 205, y: 180 },
+      kitchen: { x: 595, y: 180 },
+      bedroom: { x: 595, y: 418 },
+    },
+  },
+
+  crimson_desert: {
+    splitX: 456,
+    splitY: 258,
+    doorHL: [248, 342],
+    doorBK: [590, 684],
+    doorLK: [98, 190],
+    doorHB: [344, 436],
+    roomMeta: {
+      living: { nameTr: 'Kanyon Divan Odası', nameEn: 'Canyon Lounge', floorStyle: 'woven_clay' },
+      kitchen: { nameTr: 'Su Arıtma & Kiler', nameEn: 'Cistern & Pantry', floorStyle: 'sandstone' },
+      hallway: { nameTr: 'Kervan Kemer Girişi', nameEn: 'Caravan Archway', floorStyle: 'sandstone' },
+      bedroom: { nameTr: 'Gölge Çadır Odası', nameEn: 'Shade Quarters', floorStyle: 'woven_clay' },
+    },
+    theme: {
+      backdropColor: '#160c08',
+      wallOuterColor: '#0c0604',
+      wallFillColor: '#5c3120',
+      wallInnerColor: '#874b30',
+      thresholdColor: '#bd7640',
+      labelColor: 'rgba(255, 214, 170, 0.40)',
+      rugPrimaryColor: '#8c2f24',
+      rugPrimaryTrim: '#f2b857',
+      rugSecondaryColor: '#693424',
+      rugSecondaryTrim: '#e89d4f',
+      doormatColor: '#7a4526',
+      doormatBorder: '#e8a24a',
+      doormatTextColor: '#ffe3ba',
+      doormatLabel: 'KERVAN',
+    },
+    furniture: [
+      { id: 'rug_living', kind: 'rug_living', x: 114, y: 72, w: 240, h: 144, solid: false },
+      { id: 'rug_bedroom', kind: 'rug_bedroom', x: 532, y: 322, w: 146, h: 120, solid: false },
+      { id: 'doormat', kind: 'doormat', x: 56, y: 444, w: 78, h: 42, solid: false },
+      { id: 'sofa', kind: 'sofa', x: 42, y: 72, w: 54, h: 142, solid: true, labelTr: 'Sedir Divan' },
+      { id: 'coffee_table', kind: 'coffee_table', x: 140, y: 114, w: 76, h: 54, solid: true, labelTr: 'Bakır Sini' },
+      { id: 'bookshelf', kind: 'bookshelf', x: 46, y: 22, w: 156, h: 30, solid: true, labelTr: 'Kervan Rafı' },
+      { id: 'plant_living', kind: 'plant', x: 408, y: 30, w: 28, h: 28, solid: true },
+      { id: 'lamp_living', kind: 'lamp', x: 408, y: 214, w: 24, h: 24, solid: true },
+      { id: 'counter_top', kind: 'counter', x: 496, y: 22, w: 206, h: 40, solid: true, labelTr: 'Su Arıtma Tezgahı' },
+      { id: 'fridge', kind: 'fridge', x: 726, y: 22, w: 62, h: 52, solid: true, labelTr: 'Sarnıç Tankı' },
+      { id: 'dining_table', kind: 'dining_table', x: 496, y: 194, w: 96, h: 48, solid: true, labelTr: 'Erzak Masası' },
+      { id: 'plant_kitchen', kind: 'plant', x: 760, y: 210, w: 28, h: 28, solid: true },
+      { id: 'hall_shelf', kind: 'bookshelf', x: 36, y: 292, w: 120, h: 32, solid: true, labelTr: 'Kervan Sandıkları' },
+      { id: 'hall_sofa', kind: 'sofa', x: 166, y: 450, w: 92, h: 38, solid: true, labelTr: 'Dinlenme Bankı' },
+      { id: 'hall_lamp', kind: 'lamp', x: 414, y: 292, w: 24, h: 24, solid: true },
+      { id: 'bed', kind: 'bed', x: 686, y: 346, w: 104, h: 132, solid: true, labelTr: 'Gölgelik Yatak' },
+      { id: 'wardrobe', kind: 'wardrobe', x: 494, y: 458, w: 122, h: 34, solid: true, labelTr: 'Ahşap Sandık' },
+      { id: 'nightstand', kind: 'nightstand', x: 744, y: 294, w: 44, h: 32, solid: true, labelTr: 'Kandil' },
+      { id: 'bed_lamp', kind: 'lamp', x: 494, y: 294, w: 24, h: 24, solid: true },
+    ],
+    lights: [
+      { x: 420, y: 226, radius: 215, color: 'rgba(255, 168, 82, 0.28)' },
+      { x: 640, y: 124, radius: 205, color: 'rgba(255, 190, 108, 0.24)' },
+      { x: 506, y: 306, radius: 200, color: 'rgba(255, 148, 72, 0.26)' },
+      { x: 224, y: 388, radius: 190, color: 'rgba(255, 174, 96, 0.22)' },
+    ],
+    playerSpawn: { x: 96, y: 392 },
+    survivorCandidates: [
+      { x: 356, y: 102, roomId: 'living', roomNameTr: 'Kanyon Divan Odası' },
+      { x: 582, y: 354, roomId: 'bedroom', roomNameTr: 'Gölge Çadır Odası' },
+      { x: 716, y: 122, roomId: 'kitchen', roomNameTr: 'Su Arıtma & Kiler' },
+    ],
+    lootPoolByRoom: {
+      living: [
+        { x: 132, y: 78 },
+        { x: 256, y: 214 },
+        { x: 364, y: 204 },
+      ],
+      kitchen: [
+        { x: 544, y: 106 },
+        { x: 726, y: 184 },
+        { x: 678, y: 94 },
+      ],
+      bedroom: [
+        { x: 544, y: 342 },
+        { x: 640, y: 454 },
+        { x: 696, y: 308 },
+      ],
+      hallway: [
+        { x: 86, y: 354 },
+        { x: 378, y: 456 },
+      ],
+    },
+    roomHubs: {
+      hallway: { x: 295, y: 390 },
+      living: { x: 295, y: 144 },
+      kitchen: { x: 637, y: 144 },
+      bedroom: { x: 637, y: 390 },
+    },
+  },
+
+  obsidian_citadel: {
+    splitX: 368,
+    splitY: 264,
+    doorHL: [140, 234],
+    doorBK: [552, 646],
+    doorLK: [102, 194],
+    doorHB: [348, 440],
+    roomMeta: {
+      living: { nameTr: 'Obsidyen Konsey Odası', nameEn: 'Obsidian Council', floorStyle: 'obsidian_stone' },
+      kitchen: { nameTr: 'Magma Simya Ocağı', nameEn: 'Magma Alchemy Forge', floorStyle: 'magma_slate' },
+      hallway: { nameTr: 'Bazalt Muhafız Holü', nameEn: 'Basalt Guard Hall', floorStyle: 'obsidian_stone' },
+      bedroom: { nameTr: 'Kale Komutan Odası', nameEn: 'Citadel Sanctum', floorStyle: 'magma_slate' },
+    },
+    theme: {
+      backdropColor: '#0b070c',
+      wallOuterColor: '#050307',
+      wallFillColor: '#261b2e',
+      wallInnerColor: '#412b4d',
+      thresholdColor: '#b3343b',
+      labelColor: 'rgba(255, 168, 168, 0.38)',
+      rugPrimaryColor: '#4f1722',
+      rugPrimaryTrim: '#ff6b4a',
+      rugSecondaryColor: '#2e1a36',
+      rugSecondaryTrim: '#d95763',
+      doormatColor: '#361620',
+      doormatBorder: '#ff5d47',
+      doormatTextColor: '#ffd1c7',
+      doormatLabel: 'HİSAR',
+    },
+    furniture: [
+      { id: 'rug_living', kind: 'rug_living', x: 104, y: 82, w: 210, h: 122, solid: false },
+      { id: 'rug_bedroom', kind: 'rug_bedroom', x: 478, y: 332, w: 168, h: 112, solid: false },
+      { id: 'doormat', kind: 'doormat', x: 60, y: 444, w: 78, h: 42, solid: false },
+      { id: 'bookshelf', kind: 'bookshelf', x: 40, y: 24, w: 156, h: 32, solid: true, labelTr: 'Rün Arşivi' },
+      { id: 'tv_stand', kind: 'tv_stand', x: 236, y: 24, w: 104, h: 32, solid: true, labelTr: 'Obsidyen Sunak' },
+      { id: 'sofa', kind: 'sofa', x: 32, y: 94, w: 50, h: 124, solid: true, labelTr: 'Taş Taht' },
+      { id: 'coffee_table', kind: 'coffee_table', x: 244, y: 202, w: 90, h: 44, solid: true, labelTr: 'Savaş Haritası' },
+      { id: 'lamp_living', kind: 'lamp', x: 36, y: 228, w: 24, h: 24, solid: true },
+      { id: 'counter_top', kind: 'counter', x: 420, y: 22, w: 244, h: 42, solid: true, labelTr: 'Simya Tezgahı' },
+      { id: 'fridge', kind: 'fridge', x: 716, y: 24, w: 70, h: 54, solid: true, labelTr: 'Obsidyen Kasa' },
+      { id: 'dining_table', kind: 'dining_table', x: 672, y: 184, w: 108, h: 58, solid: true, labelTr: 'Ritüel Masası' },
+      { id: 'lamp_kitchen', kind: 'lamp', x: 404, y: 222, w: 24, h: 24, solid: true },
+      { id: 'hall_shelf', kind: 'bookshelf', x: 32, y: 296, w: 96, h: 32, solid: true, labelTr: 'Silahlık' },
+      { id: 'hall_lamp', kind: 'lamp', x: 326, y: 462, w: 24, h: 24, solid: true },
+      { id: 'bed', kind: 'bed', x: 668, y: 354, w: 122, h: 124, solid: true, labelTr: 'Komutan Yatağı' },
+      { id: 'wardrobe', kind: 'wardrobe', x: 420, y: 460, w: 134, h: 34, solid: true, labelTr: 'Zırh Dolabı' },
+      { id: 'nightstand', kind: 'nightstand', x: 742, y: 298, w: 44, h: 34, solid: true, labelTr: 'Mühür Sandığı' },
+      { id: 'bed_lamp', kind: 'lamp', x: 406, y: 298, w: 24, h: 24, solid: true },
+    ],
+    lights: [
+      { x: 48, y: 240, radius: 205, color: 'rgba(255, 86, 64, 0.28)' },
+      { x: 560, y: 124, radius: 225, color: 'rgba(255, 112, 54, 0.26)' },
+      { x: 418, y: 310, radius: 200, color: 'rgba(220, 74, 118, 0.25)' },
+      { x: 338, y: 472, radius: 185, color: 'rgba(255, 96, 68, 0.24)' },
+    ],
+    playerSpawn: { x: 100, y: 400 },
+    survivorCandidates: [
+      { x: 274, y: 108, roomId: 'living', roomNameTr: 'Obsidyen Konsey Odası' },
+      { x: 544, y: 358, roomId: 'bedroom', roomNameTr: 'Kale Komutan Odası' },
+      { x: 504, y: 112, roomId: 'kitchen', roomNameTr: 'Magma Simya Ocağı' },
+    ],
+    lootPoolByRoom: {
+      living: [
+        { x: 122, y: 98 },
+        { x: 304, y: 100 },
+        { x: 106, y: 222 },
+      ],
+      kitchen: [
+        { x: 462, y: 104 },
+        { x: 718, y: 124 },
+        { x: 478, y: 214 },
+      ],
+      bedroom: [
+        { x: 484, y: 344 },
+        { x: 618, y: 454 },
+        { x: 696, y: 312 },
+      ],
+      hallway: [
+        { x: 78, y: 352 },
+        { x: 288, y: 456 },
+      ],
+    },
+    roomHubs: {
+      hallway: { x: 187, y: 394 },
+      living: { x: 187, y: 148 },
+      kitchen: { x: 599, y: 148 },
+      bedroom: { x: 599, y: 394 },
+    },
+  },
+};
+
 /**
- * Generates a deterministic, walkable 4-room house floorplan with thick walls,
- * wide open doorways (always >= 84px wide so walking between rooms feels effortless),
- * rich interior furniture, 3 hidden loot coordinates (never rendered on the floor),
- * and a clearly visible resident coordinate.
+ * Generates a deterministic, walkable 4-room interior floorplan tailored to the active map.
+ * Every map has unique room proportions, doorway positions, floor textures, architectural
+ * themes, lighting, furniture layouts, 3 hidden loot coordinates, and a visible resident coordinate.
  */
 export function buildHouseFloorplan(
   buildingKey: string,
-  spots: HouseLootSpot[]
+  spots: HouseLootSpot[],
+  mapId: GameMapId = 'standard'
 ): HouseFloorplan {
-  const h = hashKey(buildingKey);
+  const bp = MAP_BLUEPRINTS[mapId] ?? MAP_BLUEPRINTS.standard;
+  const h = hashKey(mapId === 'standard' ? buildingKey : `${mapId}:${buildingKey}`);
   const W = HOUSE_WORLD_W;
   const H = HOUSE_WORLD_H;
-  const T = 16; // exterior & interior wall thickness
+  const T = 16;
 
-  // Vertical divider at X = 420, horizontal divider at Y = 276
-  const splitX = 420;
-  const splitY = 276;
+  const { splitX, splitY, doorHL, doorBK, doorLK, doorHB } = bp;
 
   const rooms: HouseRoomZone[] = [
     {
       id: 'living',
-      nameTr: 'Oturma Odası',
-      nameEn: 'Living Room',
+      ...bp.roomMeta.living,
       x: T,
       y: T,
       w: splitX - T,
       h: splitY - T,
-      floorStyle: 'hardwood',
     },
     {
       id: 'kitchen',
-      nameTr: 'Mutfak',
-      nameEn: 'Kitchen',
+      ...bp.roomMeta.kitchen,
       x: splitX + T,
       y: T,
       w: W - splitX - T * 2,
       h: splitY - T,
-      floorStyle: 'tile',
     },
     {
       id: 'hallway',
-      nameTr: 'Giriş Holü',
-      nameEn: 'Entrance Hall',
+      ...bp.roomMeta.hallway,
       x: T,
       y: splitY + T,
       w: splitX - T,
       h: H - splitY - T * 2,
-      floorStyle: 'parquet',
     },
     {
       id: 'bedroom',
-      nameTr: 'Yatak Odası',
-      nameEn: 'Bedroom',
+      ...bp.roomMeta.bedroom,
       x: splitX + T,
       y: splitY + T,
       w: W - splitX - T * 2,
       h: H - splitY - T * 2,
-      floorStyle: 'warm_oak',
     },
   ];
 
-  // Outer perimeter walls + interior partitions with wide 88px doorways connecting all 4 rooms:
-  // - Hallway <-> Living Room doorway: X [188..282] at Y = splitY
-  // - Living Room <-> Kitchen doorway: Y [118..208] at X = splitX
-  // - Hallway <-> Bedroom doorway: Y [346..436] at X = splitX
-  // - Kitchen <-> Bedroom doorway: X [578..668] at Y = splitY
   const walls: HouseRect[] = [
     // Perimeter
     { x: 0, y: 0, w: W, h: T },
@@ -177,110 +774,38 @@ export function buildHouseFloorplan(
     { x: 0, y: 0, w: T, h: H },
     { x: W - T, y: 0, w: T, h: H },
 
-    // Horizontal wall between Living (top-left) and Hallway (bottom-left), doorway X [188..282]
-    { x: T, y: splitY, w: 188 - T, h: T },
-    { x: 282, y: splitY, w: splitX + T - 282, h: T },
+    // Horizontal wall between Living (top-left) and Hallway (bottom-left)
+    { x: T, y: splitY, w: doorHL[0] - T, h: T },
+    { x: doorHL[1], y: splitY, w: splitX + T - doorHL[1], h: T },
 
-    // Horizontal wall between Kitchen (top-right) and Bedroom (bottom-right), doorway X [578..668]
-    { x: splitX + T, y: splitY, w: 578 - (splitX + T), h: T },
-    { x: 668, y: splitY, w: W - T - 668, h: T },
+    // Horizontal wall between Kitchen (top-right) and Bedroom (bottom-right)
+    { x: splitX + T, y: splitY, w: doorBK[0] - (splitX + T), h: T },
+    { x: doorBK[1], y: splitY, w: W - T - doorBK[1], h: T },
 
-    // Vertical wall between Living & Kitchen, doorway Y [118..208]
-    { x: splitX, y: T, w: T, h: 118 - T },
-    { x: splitX, y: 208, w: T, h: splitY - 208 + T },
+    // Vertical wall between Living & Kitchen
+    { x: splitX, y: T, w: T, h: doorLK[0] - T },
+    { x: splitX, y: doorLK[1], w: T, h: splitY - doorLK[1] + T },
 
-    // Vertical wall between Hallway & Bedroom, doorway Y [346..436]
-    { x: splitX, y: splitY + T, w: T, h: 346 - (splitY + T) },
-    { x: splitX, y: 436, w: T, h: H - T - 436 },
+    // Vertical wall between Hallway & Bedroom
+    { x: splitX, y: splitY + T, w: T, h: doorHB[0] - (splitY + T) },
+    { x: splitX, y: doorHB[1], w: T, h: H - T - doorHB[1] },
   ];
 
   const doorwayMarkers = [
-    { x: 188, y: splitY, w: 94, h: T },
-    { x: 578, y: splitY, w: 90, h: T },
-    { x: splitX, y: 118, w: T, h: 90 },
-    { x: splitX, y: 346, w: T, h: 90 },
+    { x: doorHL[0], y: splitY, w: doorHL[1] - doorHL[0], h: T },
+    { x: doorBK[0], y: splitY, w: doorBK[1] - doorBK[0], h: T },
+    { x: splitX, y: doorLK[0], w: T, h: doorLK[1] - doorLK[0] },
+    { x: splitX, y: doorHB[0], w: T, h: doorHB[1] - doorHB[0] },
   ];
 
-  const furniture: HouseFurnitureItem[] = [
-    // Rugs & doormat (walkable decorative floor accents)
-    { id: 'rug_living', kind: 'rug_living', x: 108, y: 88, w: 204, h: 122, solid: false },
-    { id: 'rug_bedroom', kind: 'rug_bedroom', x: 538, y: 344, w: 170, h: 118, solid: false },
-    { id: 'doormat', kind: 'doormat', x: 76, y: 448, w: 72, h: 42, solid: false },
+  const survivorPos = bp.survivorCandidates[h % bp.survivorCandidates.length];
 
-    // Living Room furniture (top-left)
-    { id: 'sofa', kind: 'sofa', x: 42, y: 92, w: 54, h: 122, solid: true, labelTr: 'Koltuk' },
-    { id: 'coffee_table', kind: 'coffee_table', x: 146, y: 124, w: 74, h: 46, solid: true, labelTr: 'Sehpa' },
-    { id: 'bookshelf', kind: 'bookshelf', x: 38, y: 24, w: 128, h: 30, solid: true, labelTr: 'Kitaplık' },
-    { id: 'tv_stand', kind: 'tv_stand', x: 254, y: 24, w: 112, h: 28, solid: true, labelTr: 'TV Ünitesi' },
-    { id: 'lamp_living', kind: 'lamp', x: 368, y: 42, w: 24, h: 24, solid: true },
-    { id: 'plant_living', kind: 'plant', x: 34, y: 228, w: 26, h: 26, solid: true },
-
-    // Kitchen furniture (top-right)
-    { id: 'counter_top', kind: 'counter', x: 458, y: 22, w: 236, h: 42, solid: true, labelTr: 'Mutfak Tezgahı' },
-    { id: 'fridge', kind: 'fridge', x: 724, y: 22, w: 68, h: 54, solid: true, labelTr: 'Buzdolabı' },
-    { id: 'dining_table', kind: 'dining_table', x: 548, y: 130, w: 118, h: 68, solid: true, labelTr: 'Yemek Masası' },
-    { id: 'plant_kitchen', kind: 'plant', x: 760, y: 218, w: 28, h: 28, solid: true },
-
-    // Entrance Hall furniture (bottom-left)
-    { id: 'hall_shelf', kind: 'bookshelf', x: 34, y: 312, w: 94, h: 30, solid: true, labelTr: 'Vestiyer' },
-    { id: 'hall_lamp', kind: 'lamp', x: 366, y: 464, w: 24, h: 24, solid: true },
-
-    // Bedroom furniture (bottom-right)
-    { id: 'bed', kind: 'bed', x: 658, y: 342, w: 132, h: 124, solid: true, labelTr: 'Yatak' },
-    { id: 'nightstand', kind: 'nightstand', x: 746, y: 302, w: 42, h: 32, solid: true, labelTr: 'Komodin' },
-    { id: 'wardrobe', kind: 'wardrobe', x: 454, y: 462, w: 136, h: 34, solid: true, labelTr: 'Gardırop' },
-    { id: 'bed_lamp', kind: 'lamp', x: 462, y: 304, w: 24, h: 24, solid: true },
-  ];
-
-  const lights: HouseLampLight[] = [
-    { x: 380, y: 54, radius: 195, color: 'rgba(255, 200, 118, 0.24)' },
-    { x: 606, y: 150, radius: 205, color: 'rgba(220, 240, 255, 0.18)' },
-    { x: 474, y: 316, radius: 195, color: 'rgba(255, 184, 128, 0.24)' },
-    { x: 378, y: 474, radius: 170, color: 'rgba(255, 206, 132, 0.20)' },
-  ];
-
-  // Player enters from the front door at Entrance Hall (bottom-left)
-  const playerSpawn = { x: 112, y: 418 };
-
-  // Candidate visible resident spots (all guaranteed clear of solid furniture & walls!)
-  const survivorCandidates: Array<{ x: number; y: number; roomId: HouseRoomKind; roomNameTr: string }> = [
-    { x: 312, y: 156, roomId: 'living', roomNameTr: 'Oturma Odası' },
-    { x: 562, y: 392, roomId: 'bedroom', roomNameTr: 'Yatak Odası' },
-    { x: 710, y: 156, roomId: 'kitchen', roomNameTr: 'Mutfak' },
-  ];
-  const survivorPos = survivorCandidates[h % survivorCandidates.length];
-
-  // Candidate hidden loot spots spread across different rooms (never overlapping furniture or resident!)
-  const lootPoolByRoom: Record<HouseRoomKind, Array<{ x: number; y: number }>> = {
-    living: [
-      { x: 108, y: 78 },
-      { x: 342, y: 84 },
-      { x: 120, y: 234 },
-    ],
-    kitchen: [
-      { x: 504, y: 92 },
-      { x: 742, y: 110 },
-      { x: 484, y: 232 },
-    ],
-    bedroom: [
-      { x: 518, y: 432 },
-      { x: 618, y: 396 },
-      { x: 710, y: 320 },
-    ],
-    hallway: [
-      { x: 78, y: 368 },
-      { x: 314, y: 462 },
-    ],
-  };
-
-  // Pick 3 well-separated hidden spots across Living, Kitchen, and Bedroom (avoiding resident's exact tile)
   const roomOrder: HouseRoomKind[] = ['living', 'kitchen', 'bedroom'];
   const hiddenSpotCoords: Record<string, HiddenSpotCoord> = {};
 
   spots.forEach((spot, idx) => {
     const roomId = roomOrder[(idx + (h % 3)) % roomOrder.length];
-    const candidates = lootPoolByRoom[roomId];
-    // Pick candidate farthest from survivorPos so hidden items never sit directly on top of the resident
+    const candidates = bp.lootPoolByRoom[roomId];
     let chosen = candidates[(h + idx * 7) % candidates.length];
     if (Math.hypot(chosen.x - survivorPos.x, chosen.y - survivorPos.y) < 76) {
       let bestDist = -1;
@@ -300,17 +825,30 @@ export function buildHouseFloorplan(
     };
   });
 
+  const routing: HouseRoutingGraph = {
+    roomHubs: bp.roomHubs,
+    doorHallLiving: { x: (doorHL[0] + doorHL[1]) * 0.5, y: splitY + T * 0.5 },
+    doorLivingKitchen: { x: splitX + T * 0.5, y: (doorLK[0] + doorLK[1]) * 0.5 },
+    doorHallBed: { x: splitX + T * 0.5, y: (doorHB[0] + doorHB[1]) * 0.5 },
+    doorBedKitchen: { x: (doorBK[0] + doorBK[1]) * 0.5, y: splitY + T * 0.5 },
+    kitchenEastClear: bp.kitchenEastClear,
+    kitchenEastBounds: bp.kitchenEastBounds,
+  };
+
   return {
+    mapId,
     width: W,
     height: H,
+    theme: bp.theme,
     rooms,
     walls,
-    furniture,
-    lights,
-    playerSpawn,
-    survivorPos,
+    furniture: bp.furniture.map((item) => ({ ...item })),
+    lights: bp.lights.map((l) => ({ ...l })),
+    playerSpawn: { ...bp.playerSpawn },
+    survivorPos: { ...survivorPos },
     hiddenSpotCoords,
     doorwayMarkers,
+    routing,
   };
 }
 
@@ -339,7 +877,6 @@ function resolveCircleAgainstRect(
     };
   }
 
-  // Center inside rect: push out along nearest edge
   const leftPen = x - rect.x;
   const rightPen = rect.x + rect.w - x;
   const topPen = y - rect.y;
@@ -364,7 +901,6 @@ export function resolveHouseMovement(
   let rx = Math.max(16 + radius, Math.min(floorplan.width - 16 - radius, x));
   let ry = Math.max(16 + radius, Math.min(floorplan.height - 16 - radius, y));
 
-  // Two passes guarantee smooth corner sliding without snagging on doorways or exterior walls
   for (let pass = 0; pass < 2; pass++) {
     for (let i = 0; i < floorplan.furniture.length; i++) {
       const f = floorplan.furniture[i];
@@ -386,7 +922,7 @@ export function resolveHouseMovement(
 }
 
 /**
- * Determines which room name the player is currently standing in.
+ * Determines which room zone the player is currently standing in.
  */
 export function getCurrentHouseRoom(
   x: number,
@@ -443,9 +979,11 @@ export function computeSignalReading(
 
   const autoDiscoverSpotId = minDist <= AUTO_DISCOVER_RADIUS ? nearestSpotId : null;
 
-  // Smooth curve: 0% at >= 520px, ramping sharply as player gets close to the hidden object
   const maxDetectRange = 520;
-  const linear = Math.max(0, Math.min(1, 1 - (minDist - AUTO_DISCOVER_RADIUS) / (maxDetectRange - AUTO_DISCOVER_RADIUS)));
+  const linear = Math.max(
+    0,
+    Math.min(1, 1 - (minDist - AUTO_DISCOVER_RADIUS) / (maxDetectRange - AUTO_DISCOVER_RADIUS))
+  );
   const curved = Math.pow(linear, 1.35);
   const signalPct = autoDiscoverSpotId ? 100 : Math.max(6, Math.min(99, Math.round(curved * 100)));
 
@@ -500,7 +1038,8 @@ export function isNearSurvivor(
 
 /**
  * Computes a smooth multi-room waypoint list through open doorways so clicking
- * another room or clicking "Yanına Git & Öp" never snags on interior walls.
+ * another room or clicking "Yanına Git & Öp" never snags on interior walls
+ * across any of the 6 map floorplans.
  */
 export function computeHouseWaypoints(
   fromX: number,
@@ -511,33 +1050,36 @@ export function computeHouseWaypoints(
 ): Array<{ x: number; y: number }> {
   const startRoom = getCurrentHouseRoom(fromX, fromY, floorplan).id;
   const endRoom = getCurrentHouseRoom(toX, toY, floorplan).id;
+  const {
+    roomHubs: ROOM_HUB,
+    doorHallLiving: DOOR_HALL_LIVING,
+    doorLivingKitchen: DOOR_LIVING_KITCHEN,
+    doorHallBed: DOOR_HALL_BED,
+    doorBedKitchen: DOOR_BED_KITCHEN,
+    kitchenEastClear: KITCHEN_EAST_CLEAR,
+    kitchenEastBounds,
+  } = floorplan.routing;
 
-  // East kitchen corridor clearing the dining table (x: 548..666, y: 130..198)
-  const KITCHEN_EAST_CLEAR = { x: 706, y: 224 };
-  const needsKitchenEastStart = startRoom === 'kitchen' && fromX > 664 && fromY < 218;
-  const needsKitchenEastEnd = endRoom === 'kitchen' && toX > 664 && toY < 218;
+  const needsKitchenEastStart =
+    !!KITCHEN_EAST_CLEAR &&
+    !!kitchenEastBounds &&
+    startRoom === 'kitchen' &&
+    fromX > kitchenEastBounds.minX &&
+    fromY < kitchenEastBounds.maxY;
+  const needsKitchenEastEnd =
+    !!KITCHEN_EAST_CLEAR &&
+    !!kitchenEastBounds &&
+    endRoom === 'kitchen' &&
+    toX > kitchenEastBounds.minX &&
+    toY < kitchenEastBounds.maxY;
 
   if (startRoom === endRoom) {
-    if (startRoom === 'kitchen' && (needsKitchenEastStart !== needsKitchenEastEnd)) {
+    if (KITCHEN_EAST_CLEAR && startRoom === 'kitchen' && needsKitchenEastStart !== needsKitchenEastEnd) {
       return [KITCHEN_EAST_CLEAR, { x: toX, y: toY }];
     }
     return [{ x: toX, y: toY }];
   }
 
-  // Open corridor hub & doorway centers guaranteed clear of all walls & furniture
-  const DOOR_HALL_LIVING = { x: 235, y: 284 };
-  const DOOR_LIVING_KITCHEN = { x: 428, y: 163 };
-  const DOOR_HALL_BED = { x: 428, y: 391 };
-  const DOOR_BED_KITCHEN = { x: 623, y: 284 };
-
-  const ROOM_HUB: Record<HouseRoomKind, { x: number; y: number }> = {
-    hallway: { x: 235, y: 388 },
-    living: { x: 264, y: 186 },
-    kitchen: { x: 623, y: 224 },
-    bedroom: { x: 560, y: 388 },
-  };
-
-  // Explicit 1-hop and 2-hop clean doorway paths across the 4-room loop
   const routes: Record<string, Array<{ x: number; y: number }>> = {
     'hallway->living': [ROOM_HUB.hallway, DOOR_HALL_LIVING, ROOM_HUB.living],
     'living->hallway': [ROOM_HUB.living, DOOR_HALL_LIVING, ROOM_HUB.hallway],
@@ -547,7 +1089,6 @@ export function computeHouseWaypoints(
     'kitchen->living': [ROOM_HUB.kitchen, DOOR_LIVING_KITCHEN, ROOM_HUB.living],
     'bedroom->kitchen': [ROOM_HUB.bedroom, DOOR_BED_KITCHEN, ROOM_HUB.kitchen],
     'kitchen->bedroom': [ROOM_HUB.kitchen, DOOR_BED_KITCHEN, ROOM_HUB.bedroom],
-    // Diagonal room pairs route smoothly through 2 open doorways
     'hallway->kitchen': [
       ROOM_HUB.hallway,
       DOOR_HALL_BED,
@@ -580,9 +1121,9 @@ export function computeHouseWaypoints(
 
   const mid = routes[`${startRoom}->${endRoom}`] ?? [];
   const waypoints: Array<{ x: number; y: number }> = [];
-  if (needsKitchenEastStart) waypoints.push(KITCHEN_EAST_CLEAR);
+  if (needsKitchenEastStart && KITCHEN_EAST_CLEAR) waypoints.push(KITCHEN_EAST_CLEAR);
   waypoints.push(...mid);
-  if (needsKitchenEastEnd) waypoints.push(KITCHEN_EAST_CLEAR);
+  if (needsKitchenEastEnd && KITCHEN_EAST_CLEAR) waypoints.push(KITCHEN_EAST_CLEAR);
   waypoints.push({ x: toX, y: toY });
   return waypoints;
 }

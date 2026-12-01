@@ -1,9 +1,14 @@
 import {
+  MAX_OUTFIT_UPGRADE_LEVEL,
+  MAX_WEAPON_UPGRADE_LEVEL,
+  OUTFITS_CATALOG,
   OUTFIT_MAP,
   WEAPONS_CATALOG,
   WEAPON_MAP,
+  createInitialOutfitLevels,
   createInitialWeaponLevels,
   type OutfitId,
+  type OutfitLevelsMap,
   type WeaponId,
   type WeaponLevelsMap,
 } from './arsenal';
@@ -35,6 +40,7 @@ export interface SavedRunSnapshot {
   equippedWeaponId: WeaponId;
   weaponLevels: WeaponLevelsMap;
   equippedOutfitId: OutfitId;
+  outfitLevels?: OutfitLevelsMap;
   highestLevelReached: number;
   upgrades: UpgradeLevels;
   chunksDiscovered: number;
@@ -75,11 +81,21 @@ export function sanitizeSavedRunSnapshot(raw: unknown): SavedRunSnapshot | null 
     const wl = r.weaponLevels as Record<string, unknown>;
     for (const w of WEAPONS_CATALOG) {
       if (w.id in wl) {
-        weaponLevels[w.id] = clampInt(wl[w.id], 0, 10, weaponLevels[w.id]);
+        weaponLevels[w.id] = clampInt(wl[w.id], 0, MAX_WEAPON_UPGRADE_LEVEL, weaponLevels[w.id]);
       }
     }
   }
   if (weaponLevels.pipe_pistol < 1) weaponLevels.pipe_pistol = 1;
+
+  const outfitLevels = createInitialOutfitLevels();
+  if (r.outfitLevels && typeof r.outfitLevels === 'object') {
+    const ol = r.outfitLevels as Record<string, unknown>;
+    for (const o of OUTFITS_CATALOG) {
+      if (o.id in ol) {
+        outfitLevels[o.id] = clampInt(ol[o.id], 1, MAX_OUTFIT_UPGRADE_LEVEL, 1);
+      }
+    }
+  }
 
   const candidateWeapon =
     typeof r.equippedWeaponId === 'string' && r.equippedWeaponId in WEAPON_MAP
@@ -130,6 +146,7 @@ export function sanitizeSavedRunSnapshot(raw: unknown): SavedRunSnapshot | null 
     equippedWeaponId,
     weaponLevels,
     equippedOutfitId,
+    outfitLevels,
     highestLevelReached: clampInt(r.highestLevelReached, 1, 1000, round),
     upgrades,
     chunksDiscovered: clampInt(r.chunksDiscovered, 1, 100_000, 1),

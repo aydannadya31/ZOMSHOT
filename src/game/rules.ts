@@ -943,3 +943,12 @@ export function saveBestScore(score: number): number {
     return rounded;
   }
 }
+
+export function clearBestScore(): void {
+  try {
+    window.localStorage.removeItem(BEST_SCORE_STORAGE_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
+

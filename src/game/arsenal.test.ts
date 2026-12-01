@@ -133,3 +133,60 @@ test('Every weapon has a distinct shell casing visual spec and valid in-hand ori
   }
   assert.equal(signatures.size, WEAPONS_CATALOG.length, 'Each of the 10 weapons must eject a visually distinct shell casing');
 });
+
+test('Warrior outfits can be upgraded independently up to Level 12 with scaling HP, shield, armor, and speed', async () => {
+  const {
+    MAX_OUTFIT_UPGRADE_LEVEL,
+    applyOutfitUpgrade,
+    canAffordOutfitUpgrade,
+    computeOutfitStats,
+    createInitialOutfitLevels,
+    getOutfitUpgradeCost,
+  } = await import('./arsenal');
+
+  let levels = createInitialOutfitLevels();
+  for (const outfit of OUTFITS_CATALOG) {
+    assert.equal(levels[outfit.id], 1, `${outfit.id} must start at Lv 1`);
+  }
+
+  const lv1Stats = computeOutfitStats('street_leather', levels.street_leather);
+  const costLv1 = getOutfitUpgradeCost('street_leather', 1);
+  assert.ok(costLv1 > 0);
+  assert.equal(canAffordOutfitUpgrade(costLv1 - 1, 'street_leather', levels, 1), false);
+  assert.equal(canAffordOutfitUpgrade(costLv1, 'street_leather', levels, 1), true);
+  // Locked outfit cannot be upgraded at player level 1
+  assert.equal(canAffordOutfitUpgrade(99999, 'juggernaut_steel', levels, 1), false);
+
+  // Insufficient coins fails cleanly without mutating levels
+  const failRes = applyOutfitUpgrade(costLv1 - 1, 'street_leather', levels, 1);
+  assert.equal(failRes.success, false);
+  assert.equal(failRes.levels.street_leather, 1);
+
+  // Upgrade street_leather all the way to MAX_OUTFIT_UPGRADE_LEVEL (12)
+  let coins = 50000;
+  for (let expectedLv = 2; expectedLv <= MAX_OUTFIT_UPGRADE_LEVEL; expectedLv++) {
+    const stepCost = getOutfitUpgradeCost('street_leather', expectedLv - 1);
+    const res = applyOutfitUpgrade(coins, 'street_leather', levels, 1);
+    assert.equal(res.success, true);
+    assert.equal(res.cost, stepCost);
+    assert.equal(res.coins, coins - stepCost);
+    assert.equal(res.levels.street_leather, expectedLv);
+    assert.equal(res.levels.plate_hoodie, 1, 'Other outfits must remain unaffected');
+    coins = res.coins;
+    levels = res.levels;
+  }
+
+  // Capped at max level
+  assert.equal(getOutfitUpgradeCost('street_leather', MAX_OUTFIT_UPGRADE_LEVEL), 0);
+  assert.equal(canAffordOutfitUpgrade(99999, 'street_leather', levels, 12), false);
+  const maxRes = applyOutfitUpgrade(99999, 'street_leather', levels, 12);
+  assert.equal(maxRes.success, false);
+
+  // Max-level outfit stats strictly exceed Level 1 stats
+  const lvMaxStats = computeOutfitStats('street_leather', MAX_OUTFIT_UPGRADE_LEVEL);
+  assert.ok(lvMaxStats.bonusHp > lv1Stats.bonusHp);
+  assert.ok(lvMaxStats.bonusShield > lv1Stats.bonusShield);
+  assert.ok(lvMaxStats.bonusArmor > lv1Stats.bonusArmor);
+  assert.ok(lvMaxStats.bonusSpeedPct > lv1Stats.bonusSpeedPct);
+});
+

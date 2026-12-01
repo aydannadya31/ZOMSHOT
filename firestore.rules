@@ -43,6 +43,10 @@ service cloud.firestore {
       return lang is string && lang in ['tr', 'en', 'de', 'fr', 'es'];
     }
 
+    function isValidHordeFrequency(freq) {
+      return freq is string && freq in ['low', 'medium', 'high'];
+    }
+
     function isValidHunter(hunter) {
       return hunter is string && hunter in ['male', 'female'];
     }
@@ -201,6 +205,7 @@ service cloud.firestore {
           'equippedWeaponId',
           'weaponLevels',
           'equippedOutfitId',
+          'outfitLevels',
           'highestLevelReached',
           'upgrades',
           'chunksDiscovered'
@@ -239,7 +244,7 @@ service cloud.firestore {
         run.worldSeed is number && run.worldSeed >= 1 && run.worldSeed <= 999999999 &&
         isValidHunter(run.hunterId) &&
         run.round is number && run.round >= 1 && run.round <= 500 &&
-        run.timeRemaining is number && run.timeRemaining >= 1 && run.timeRemaining <= 600 &&
+        run.timeRemaining is number && run.timeRemaining >= 0 && run.timeRemaining <= 600 &&
         run.elapsedInRound is number && run.elapsedInRound >= 0 && run.elapsedInRound <= 600 &&
         run.score is number && run.score >= 0 && run.score <= 100000000 &&
         run.coins is number && run.coins >= 0 && run.coins <= 10000000 &&
@@ -256,6 +261,7 @@ service cloud.firestore {
         isValidShortKey(run.equippedWeaponId) &&
         run.weaponLevels is map && run.weaponLevels.size() <= 12 &&
         isValidShortKey(run.equippedOutfitId) &&
+        (!('outfitLevels' in run) || (run.outfitLevels is map && run.outfitLevels.size() <= 12)) &&
         run.highestLevelReached is number && run.highestLevelReached >= 1 && run.highestLevelReached <= 1000 &&
         isValidUpgradesMap(run.upgrades) &&
         run.chunksDiscovered is number && run.chunksDiscovered >= 1 && run.chunksDiscovered <= 100000;
@@ -277,6 +283,8 @@ service cloud.firestore {
           'vibrationEnabled',
           'musicEnabled',
           'sfxEnabled',
+          'bloodFilterEnabled',
+          'hordeFrequency',
           'tlBalance',
           'ownedExtraLives',
           'unlockedMapIds',
@@ -325,6 +333,8 @@ service cloud.firestore {
         data.vibrationEnabled is bool &&
         data.musicEnabled is bool &&
         data.sfxEnabled is bool &&
+        (!('bloodFilterEnabled' in data) || data.bloodFilterEnabled is bool) &&
+        (!('hordeFrequency' in data) || isValidHordeFrequency(data.hordeFrequency)) &&
         (!('tlBalance' in data) || (data.tlBalance is number && data.tlBalance >= 0 && data.tlBalance <= 10000000)) &&
         (!('ownedExtraLives' in data) || (data.ownedExtraLives is number && data.ownedExtraLives >= 0 && data.ownedExtraLives <= 10)) &&
         (!('unlockedMapIds' in data) || isValidUnlockedMaps(data.unlockedMapIds)) &&
@@ -401,9 +411,11 @@ service cloud.firestore {
       allow update: if isValidId(userId) &&
         isVerifiedOwner(userId) &&
         isValidUserProfile(request.resource.data, userId) &&
-        request.resource.data.uid == resource.data.uid &&
-        request.resource.data.createdAt == resource.data.createdAt &&
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+        (!('uid' in resource.data) || !(resource.data.uid is string) || request.resource.data.uid == resource.data.uid) &&
+        !('uid' in request.resource.data.diff(resource.data).removedKeys()) &&
+        !('createdAt' in request.resource.data.diff(resource.data).removedKeys()) &&
+        request.resource.data.diff(resource.data).addedKeys().hasOnly([
+          'uid',
           'displayName',
           'email',
           'photoURL',
@@ -417,6 +429,8 @@ service cloud.firestore {
           'vibrationEnabled',
           'musicEnabled',
           'sfxEnabled',
+          'bloodFilterEnabled',
+          'hordeFrequency',
           'tlBalance',
           'ownedExtraLives',
           'unlockedMapIds',
@@ -432,8 +446,87 @@ service cloud.firestore {
           'scorePoints',
           'accountLevel',
           'totalScoreSpent',
+          'createdAt',
           'updatedAt'
-        ]);
+        ]) &&
+        (
+          (
+            'createdAt' in resource.data &&
+            resource.data.createdAt is timestamp &&
+            request.resource.data.createdAt == resource.data.createdAt &&
+            request.resource.data.diff(resource.data).changedKeys().hasOnly([
+              'displayName',
+              'email',
+              'photoURL',
+              'bestScore',
+              'highestRound',
+              'totalKills',
+              'savedCoins',
+              'selectedHunter',
+              'characterSkinId',
+              'language',
+              'vibrationEnabled',
+              'musicEnabled',
+              'sfxEnabled',
+              'bloodFilterEnabled',
+              'hordeFrequency',
+              'tlBalance',
+              'ownedExtraLives',
+              'unlockedMapIds',
+              'selectedMapId',
+              'missionIndex',
+              'missionProgress',
+              'missionTotalCompleted',
+              'missionTotalTlEarned',
+              'savedRun',
+              'achievementStats',
+              'unlockedAchievementIds',
+              'equippedTitleId',
+              'scorePoints',
+              'accountLevel',
+              'totalScoreSpent',
+              'updatedAt'
+            ])
+          ) ||
+          (
+            (!('createdAt' in resource.data) || !(resource.data.createdAt is timestamp)) &&
+            request.resource.data.createdAt == request.time &&
+            request.resource.data.diff(resource.data).changedKeys().hasOnly([
+              'displayName',
+              'email',
+              'photoURL',
+              'bestScore',
+              'highestRound',
+              'totalKills',
+              'savedCoins',
+              'selectedHunter',
+              'characterSkinId',
+              'language',
+              'vibrationEnabled',
+              'musicEnabled',
+              'sfxEnabled',
+              'bloodFilterEnabled',
+              'hordeFrequency',
+              'tlBalance',
+              'ownedExtraLives',
+              'unlockedMapIds',
+              'selectedMapId',
+              'missionIndex',
+              'missionProgress',
+              'missionTotalCompleted',
+              'missionTotalTlEarned',
+              'savedRun',
+              'achievementStats',
+              'unlockedAchievementIds',
+              'equippedTitleId',
+              'scorePoints',
+              'accountLevel',
+              'totalScoreSpent',
+              'createdAt',
+              'updatedAt'
+            ])
+          )
+        );
       allow delete: if isValidId(userId) && isVerifiedOwner(userId);
     }
 
@@ -445,8 +538,25 @@ service cloud.firestore {
       allow update: if isValidId(userId) &&
         isGoogleVerifiedOwner(userId) &&
         isValidLeaderboardEntry(request.resource.data, userId) &&
-        request.resource.data.uid == resource.data.uid &&
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+        (!('uid' in resource.data) || request.resource.data.uid == resource.data.uid) &&
+        !('uid' in request.resource.data.diff(resource.data).removedKeys()) &&
+        request.resource.data.diff(resource.data).addedKeys().hasOnly([
+          'uid',
+          'displayName',
+          'photoURL',
+          'bestScore',
+          'highestRound',
+          'totalKills',
+          'characterSkinId',
+          'equippedTitleId',
+          'scorePoints',
+          'accountLevel',
+          'achievementsCount',
+          'developmentScore',
+          'rankingScore',
+          'updatedAt'
+        ]) &&
+        request.resource.data.diff(resource.data).changedKeys().hasOnly([
           'displayName',
           'photoURL',
           'bestScore',

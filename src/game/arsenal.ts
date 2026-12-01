@@ -624,6 +624,10 @@ export type OutfitId =
   | 'chain_warlord'
   | 'juggernaut_steel';
 
+export const MAX_OUTFIT_UPGRADE_LEVEL = 12;
+
+export type OutfitLevelsMap = Record<OutfitId, number>;
+
 export interface OutfitSpec {
   id: OutfitId;
   index: number;
@@ -633,10 +637,16 @@ export interface OutfitSpec {
   descEn: string;
   imageUrl: string;
   unlockLevel: number; // Unlocked when player highest round/level >= unlockLevel
+  upgradeBaseCost: number; // Coin cost to upgrade from Lv 1 -> Lv 2
+  upgradeCostStep: number; // Additional coin cost per level
   bonusHp: number;
   bonusShield: number;
-  bonusArmor: number; // fraction [0..0.38] damage reduction
+  bonusArmor: number; // fraction [0..0.38] base damage reduction
   bonusSpeedPct: number; // percentage speed boost
+  hpPerLevel: number;
+  shieldPerLevel: number;
+  armorPerLevel: number;
+  speedPctPerLevel: number;
   accentHex: string;
   trimHex: string;
 }
@@ -651,10 +661,16 @@ export const OUTFITS_CATALOG: OutfitSpec[] = [
     descEn: 'Light starter outfit · +5% Speed, +10 HP',
     imageUrl: './assets/aistudio/outfits/o0.png',
     unlockLevel: 1,
+    upgradeBaseCost: 22,
+    upgradeCostStep: 16,
     bonusHp: 10,
     bonusShield: 0,
     bonusArmor: 0.03,
     bonusSpeedPct: 5,
+    hpPerLevel: 8,
+    shieldPerLevel: 4,
+    armorPerLevel: 0.014,
+    speedPctPerLevel: 1.2,
     accentHex: '#7c5c42',
     trimHex: '#d4a36a',
   },
@@ -667,10 +683,16 @@ export const OUTFITS_CATALOG: OutfitSpec[] = [
     descEn: 'Starter plated hoodie · +7% Armor, +18 HP',
     imageUrl: './assets/aistudio/outfits/o1.png',
     unlockLevel: 1,
+    upgradeBaseCost: 28,
+    upgradeCostStep: 20,
     bonusHp: 18,
     bonusShield: 8,
     bonusArmor: 0.07,
     bonusSpeedPct: 2,
+    hpPerLevel: 10,
+    shieldPerLevel: 5,
+    armorPerLevel: 0.015,
+    speedPctPerLevel: 1.0,
     accentHex: '#63707a',
     trimHex: '#b4c6d4',
   },
@@ -683,10 +705,16 @@ export const OUTFITS_CATALOG: OutfitSpec[] = [
     descEn: 'Agile scout camo · +10% Armor, +8% Speed, +28 HP',
     imageUrl: './assets/aistudio/outfits/o2.png',
     unlockLevel: 2,
+    upgradeBaseCost: 34,
+    upgradeCostStep: 24,
     bonusHp: 28,
     bonusShield: 14,
     bonusArmor: 0.1,
     bonusSpeedPct: 8,
+    hpPerLevel: 11,
+    shieldPerLevel: 6,
+    armorPerLevel: 0.015,
+    speedPctPerLevel: 1.4,
     accentHex: '#4f6b47',
     trimHex: '#92b882',
   },
@@ -699,10 +727,16 @@ export const OUTFITS_CATALOG: OutfitSpec[] = [
     descEn: 'Bite-resistant iron apron · +14% Armor, +45 HP',
     imageUrl: './assets/aistudio/outfits/o3.png',
     unlockLevel: 3,
+    upgradeBaseCost: 42,
+    upgradeCostStep: 28,
     bonusHp: 45,
     bonusShield: 20,
     bonusArmor: 0.14,
     bonusSpeedPct: 0,
+    hpPerLevel: 14,
+    shieldPerLevel: 7,
+    armorPerLevel: 0.017,
+    speedPctPerLevel: 0.8,
     accentHex: '#7a4d34',
     trimHex: '#c9885b',
   },
@@ -715,10 +749,16 @@ export const OUTFITS_CATALOG: OutfitSpec[] = [
     descEn: 'Armored trench coat · +16% Armor, +9% Speed, +55 HP',
     imageUrl: './assets/aistudio/outfits/o4.png',
     unlockLevel: 4,
+    upgradeBaseCost: 50,
+    upgradeCostStep: 32,
     bonusHp: 55,
     bonusShield: 26,
     bonusArmor: 0.16,
     bonusSpeedPct: 9,
+    hpPerLevel: 15,
+    shieldPerLevel: 8,
+    armorPerLevel: 0.017,
+    speedPctPerLevel: 1.3,
     accentHex: '#596142',
     trimHex: '#c2b278',
   },
@@ -731,10 +771,16 @@ export const OUTFITS_CATALOG: OutfitSpec[] = [
     descEn: 'Spiked raider gear · +19% Armor, +11% Speed, +70 HP',
     imageUrl: './assets/aistudio/outfits/o5.png',
     unlockLevel: 5,
+    upgradeBaseCost: 58,
+    upgradeCostStep: 36,
     bonusHp: 70,
     bonusShield: 32,
     bonusArmor: 0.19,
     bonusSpeedPct: 11,
+    hpPerLevel: 17,
+    shieldPerLevel: 9,
+    armorPerLevel: 0.018,
+    speedPctPerLevel: 1.4,
     accentHex: '#7d442d',
     trimHex: '#e69b5c',
   },
@@ -747,10 +793,16 @@ export const OUTFITS_CATALOG: OutfitSpec[] = [
     descEn: 'Reinforced shoulder armor · +23% Armor, +90 HP, +42 Shield',
     imageUrl: './assets/aistudio/outfits/o6.png',
     unlockLevel: 6,
+    upgradeBaseCost: 66,
+    upgradeCostStep: 42,
     bonusHp: 90,
     bonusShield: 42,
     bonusArmor: 0.23,
     bonusSpeedPct: 6,
+    hpPerLevel: 19,
+    shieldPerLevel: 11,
+    armorPerLevel: 0.018,
+    speedPctPerLevel: 1.0,
     accentHex: '#736c54',
     trimHex: '#d9c598',
   },
@@ -763,10 +815,16 @@ export const OUTFITS_CATALOG: OutfitSpec[] = [
     descEn: 'Full military rig · +27% Armor, +10% Speed, +115 HP, +55 Shield',
     imageUrl: './assets/aistudio/outfits/o7.png',
     unlockLevel: 7,
+    upgradeBaseCost: 75,
+    upgradeCostStep: 48,
     bonusHp: 115,
     bonusShield: 55,
     bonusArmor: 0.27,
     bonusSpeedPct: 10,
+    hpPerLevel: 21,
+    shieldPerLevel: 12,
+    armorPerLevel: 0.019,
+    speedPctPerLevel: 1.3,
     accentHex: '#3f5c43',
     trimHex: '#79c987',
   },
@@ -779,10 +837,16 @@ export const OUTFITS_CATALOG: OutfitSpec[] = [
     descEn: 'Heavy chained plate · +32% Armor, +145 HP, +70 Shield',
     imageUrl: './assets/aistudio/outfits/o8.png',
     unlockLevel: 9,
+    upgradeBaseCost: 85,
+    upgradeCostStep: 54,
     bonusHp: 145,
     bonusShield: 70,
     bonusArmor: 0.32,
     bonusSpeedPct: 7,
+    hpPerLevel: 23,
+    shieldPerLevel: 14,
+    armorPerLevel: 0.02,
+    speedPctPerLevel: 1.1,
     accentHex: '#593b34',
     trimHex: '#f08c5c',
   },
@@ -795,10 +859,16 @@ export const OUTFITS_CATALOG: OutfitSpec[] = [
     descEn: 'Legendary full steel armor · +38% Armor, +10% Speed, +185 HP, +95 Shield',
     imageUrl: './assets/aistudio/outfits/o9.png',
     unlockLevel: 11,
+    upgradeBaseCost: 95,
+    upgradeCostStep: 62,
     bonusHp: 185,
     bonusShield: 95,
     bonusArmor: 0.38,
     bonusSpeedPct: 10,
+    hpPerLevel: 26,
+    shieldPerLevel: 16,
+    armorPerLevel: 0.02,
+    speedPctPerLevel: 1.2,
     accentHex: '#4f5f6e',
     trimHex: '#72e3ff',
   },
@@ -812,9 +882,98 @@ export const OUTFIT_MAP: Record<OutfitId, OutfitSpec> = OUTFITS_CATALOG.reduce(
   {} as Record<OutfitId, OutfitSpec>
 );
 
+export function createInitialOutfitLevels(): OutfitLevelsMap {
+  return {
+    street_leather: 1,
+    plate_hoodie: 1,
+    camo_bandolier: 1,
+    iron_apron: 1,
+    merc_coat: 1,
+    raider_spikes: 1,
+    pauldron_vest: 1,
+    commando_rig: 1,
+    chain_warlord: 1,
+    juggernaut_steel: 1,
+  };
+}
+
 export function isOutfitUnlocked(outfitId: OutfitId, playerLevel: number): boolean {
   const spec = OUTFIT_MAP[outfitId];
   return spec ? playerLevel >= spec.unlockLevel : false;
+}
+
+export function getOutfitUpgradeCost(outfitId: OutfitId, currentLevel: number): number {
+  const spec = OUTFIT_MAP[outfitId];
+  if (!spec) return 0;
+  const lv = Math.max(1, Math.floor(currentLevel));
+  if (lv >= MAX_OUTFIT_UPGRADE_LEVEL) return 0;
+  return spec.upgradeBaseCost + (lv - 1) * spec.upgradeCostStep;
+}
+
+export function canAffordOutfitUpgrade(
+  coins: number,
+  outfitId: OutfitId,
+  levels: OutfitLevelsMap,
+  playerLevel: number
+): boolean {
+  if (!isOutfitUnlocked(outfitId, playerLevel)) return false;
+  const lv = Math.max(1, Math.floor(levels[outfitId] ?? 1));
+  if (lv >= MAX_OUTFIT_UPGRADE_LEVEL) return false;
+  const cost = getOutfitUpgradeCost(outfitId, lv);
+  return cost > 0 && coins >= cost;
+}
+
+export function applyOutfitUpgrade(
+  coins: number,
+  outfitId: OutfitId,
+  levels: OutfitLevelsMap,
+  playerLevel: number
+): {
+  success: boolean;
+  coins: number;
+  levels: OutfitLevelsMap;
+  newLevel: number;
+  cost: number;
+} {
+  const lv = Math.max(1, Math.floor(levels[outfitId] ?? 1));
+  if (!isOutfitUnlocked(outfitId, playerLevel) || lv >= MAX_OUTFIT_UPGRADE_LEVEL) {
+    return { success: false, coins, levels, newLevel: lv, cost: 0 };
+  }
+  const cost = getOutfitUpgradeCost(outfitId, lv);
+  if (cost <= 0 || coins < cost) {
+    return { success: false, coins, levels, newLevel: lv, cost };
+  }
+  const nextLv = Math.min(MAX_OUTFIT_UPGRADE_LEVEL, lv + 1);
+  return {
+    success: true,
+    coins: coins - cost,
+    levels: { ...levels, [outfitId]: nextLv },
+    newLevel: nextLv,
+    cost,
+  };
+}
+
+export interface ComputedOutfitStats {
+  outfitId: OutfitId;
+  level: number;
+  bonusHp: number;
+  bonusShield: number;
+  bonusArmor: number;
+  bonusSpeedPct: number;
+}
+
+export function computeOutfitStats(outfitId: OutfitId, outfitLevel: number): ComputedOutfitStats {
+  const spec = OUTFIT_MAP[outfitId] ?? OUTFIT_MAP.street_leather;
+  const lv = Math.max(1, Math.min(MAX_OUTFIT_UPGRADE_LEVEL, Math.floor(outfitLevel || 1)));
+  const extra = lv - 1;
+  return {
+    outfitId: spec.id,
+    level: lv,
+    bonusHp: Math.round(spec.bonusHp + extra * spec.hpPerLevel),
+    bonusShield: Math.round(spec.bonusShield + extra * spec.shieldPerLevel),
+    bonusArmor: Math.min(0.58, Number((spec.bonusArmor + extra * spec.armorPerLevel).toFixed(3))),
+    bonusSpeedPct: Math.round((spec.bonusSpeedPct + extra * spec.speedPctPerLevel) * 10) / 10,
+  };
 }
 
 export function getUnlockedOutfits(playerLevel: number): OutfitSpec[] {

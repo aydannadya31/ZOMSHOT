@@ -7,37 +7,58 @@ import { TRANSLATIONS, getTranslations } from './i18n';
 import { FEMALE_SURVIVORS, MALE_SURVIVORS } from './safeHouseInterior';
 import {
   DEFAULT_GAME_SETTINGS,
+  HORDE_FREQUENCIES,
   SUPPORTED_LANGUAGES,
   isValidGameLanguage,
+  isValidHordeFrequency,
   sanitizeGameSettings,
   type GameLanguage,
+  type HordeFrequency,
 } from './settings';
 
-test('Settings sanitization validates booleans and 5 supported languages', () => {
+test('Settings sanitization validates booleans, horde frequency, and 5 supported languages', () => {
   assert.deepEqual(sanitizeGameSettings(null), DEFAULT_GAME_SETTINGS);
+  assert.equal(DEFAULT_GAME_SETTINGS.bloodFilterEnabled, true);
+  assert.equal(DEFAULT_GAME_SETTINGS.hordeFrequency, 'medium');
   assert.deepEqual(
     sanitizeGameSettings({
       vibrationEnabled: false,
       musicEnabled: false,
       sfxEnabled: true,
+      bloodFilterEnabled: false,
+      hordeFrequency: 'high',
       language: 'de',
     }),
     {
       vibrationEnabled: false,
       musicEnabled: false,
       sfxEnabled: true,
+      bloodFilterEnabled: false,
+      hordeFrequency: 'high',
       language: 'de',
     }
   );
-  // Invalid language falls back cleanly to default ('tr')
+  // Missing bloodFilterEnabled / hordeFrequency fall back cleanly to defaults
+  assert.equal(sanitizeGameSettings({ language: 'en' }).bloodFilterEnabled, true);
+  assert.equal(sanitizeGameSettings({ language: 'en' }).hordeFrequency, 'medium');
+  // Invalid language or horde frequency falls back cleanly
   assert.equal(
     sanitizeGameSettings({ language: 'xx' as GameLanguage }).language,
     'tr'
+  );
+  assert.equal(
+    sanitizeGameSettings({ hordeFrequency: 'extreme' as HordeFrequency }).hordeFrequency,
+    'medium'
   );
   assert.equal(SUPPORTED_LANGUAGES.length, 5);
   for (const lang of ['tr', 'en', 'de', 'fr', 'es']) {
     assert.equal(isValidGameLanguage(lang), true);
   }
+  assert.deepEqual(HORDE_FREQUENCIES, ['low', 'medium', 'high']);
+  for (const freq of HORDE_FREQUENCIES) {
+    assert.equal(isValidHordeFrequency(freq), true);
+  }
+  assert.equal(isValidHordeFrequency('invalid'), false);
 });
 
 test('All 5 languages (TR, EN, DE, FR, ES) have complete non-empty translations', () => {
@@ -50,6 +71,14 @@ test('All 5 languages (TR, EN, DE, FR, ES) have complete non-empty translations'
     assert.ok(dict.vibrationLabel.length > 0, `vibrationLabel empty for ${lang}`);
     assert.ok(dict.musicLabel.length > 0, `musicLabel empty for ${lang}`);
     assert.ok(dict.sfxLabel.length > 0, `sfxLabel empty for ${lang}`);
+    assert.ok(dict.bloodFilterLabel.length > 0, `bloodFilterLabel empty for ${lang}`);
+    assert.ok(dict.bloodFilterDesc.length > 0, `bloodFilterDesc empty for ${lang}`);
+    assert.ok(dict.hordeFrequencyLabel.length > 0, `hordeFrequencyLabel empty for ${lang}`);
+    assert.ok(dict.hordeFrequencyDesc.length > 0, `hordeFrequencyDesc empty for ${lang}`);
+    for (const freq of HORDE_FREQUENCIES) {
+      assert.ok(dict.hordeFrequencyOptions[freq].length > 0, `hordeFrequencyOptions.${freq} empty for ${lang}`);
+      assert.ok(dict.hordeFrequencyHints[freq].length > 0, `hordeFrequencyHints.${freq} empty for ${lang}`);
+    }
     assert.ok(dict.startGame.length > 0, `startGame empty for ${lang}`);
     assert.ok(dict.upgradeAction(dict.upgradeNames.weapon).length > 0);
     assert.ok(dict.starPromo(1).includes('1'));

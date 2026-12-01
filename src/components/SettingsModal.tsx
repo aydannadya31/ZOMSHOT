@@ -1,11 +1,13 @@
-import React from 'react';
-import { Globe, Music, Smartphone, Volume2, X } from 'lucide-react';
+import React, { useState } from 'react';
+import { AlertTriangle, Droplets, Flame, Globe, Music, RotateCcw, Smartphone, Volume2, X } from 'lucide-react';
 import type { Translations } from '../game/i18n';
 import {
+  HORDE_FREQUENCIES,
   SUPPORTED_LANGUAGES,
   triggerHaptic,
   type GameLanguage,
   type GameSettings,
+  type HordeFrequency,
 } from '../game/settings';
 import { PWAInstallButton } from './PWAInstallButton';
 
@@ -13,11 +15,16 @@ interface SettingsModalProps {
   settings: GameSettings;
   t: Translations;
   onUpdate: (next: GameSettings) => void;
+  onResetGame: () => void;
   onClose: () => void;
 }
 
-export function SettingsModal({ settings, t, onUpdate, onClose }: SettingsModalProps) {
-  const toggleField = (field: 'vibrationEnabled' | 'musicEnabled' | 'sfxEnabled') => {
+export function SettingsModal({ settings, t, onUpdate, onResetGame, onClose }: SettingsModalProps) {
+  const [confirmingReset, setConfirmingReset] = useState(false);
+
+  const toggleField = (
+    field: 'vibrationEnabled' | 'musicEnabled' | 'sfxEnabled' | 'bloodFilterEnabled'
+  ) => {
     const nextValue = !settings[field];
     const nextSettings: GameSettings = {
       ...settings,
@@ -34,6 +41,18 @@ export function SettingsModal({ settings, t, onUpdate, onClose }: SettingsModalP
       ...settings,
       language: lang,
     });
+  };
+
+  const selectHordeFrequency = (freq: HordeFrequency) => {
+    onUpdate({
+      ...settings,
+      hordeFrequency: freq,
+    });
+  };
+
+  const handleConfirmReset = () => {
+    setConfirmingReset(false);
+    onResetGame();
   };
 
   return (
@@ -103,6 +122,88 @@ export function SettingsModal({ settings, t, onUpdate, onClose }: SettingsModalP
             onToggle={() => toggleField('sfxEnabled')}
           />
 
+          <ToggleRow
+            icon={<Droplets className="w-4 h-4 text-[#f05252]" />}
+            label={t.bloodFilterLabel}
+            description={t.bloodFilterDesc}
+            enabled={settings.bloodFilterEnabled}
+            onLabel={t.toggleOn}
+            offLabel={t.toggleOff}
+            testId="setting-blood-filter-toggle"
+            onToggle={() => toggleField('bloodFilterEnabled')}
+          />
+
+          {/* Zombie Horde Frequency Selector (Low / Medium / High) */}
+          <div
+            className="bg-[#1b1f23] border border-[#312d27] rounded-lg px-3.5 py-3 flex flex-col gap-2.5"
+            data-testid="setting-horde-frequency-section"
+          >
+            <div className="flex items-start gap-2.5 min-w-0">
+              <div className="w-8 h-8 rounded-md bg-[#121518] border border-[#2c2823] flex items-center justify-center shrink-0 mt-0.5">
+                <Flame className="w-4 h-4 text-[#ff7340]" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-sm font-bold text-[#f5edd8] leading-tight">
+                  {t.hordeFrequencyLabel}
+                </div>
+                <div className="text-xs text-[#9c9282] leading-snug mt-0.5">
+                  {t.hordeFrequencyDesc}
+                </div>
+              </div>
+            </div>
+
+            <div
+              className="grid grid-cols-3 gap-2"
+              role="radiogroup"
+              aria-label={t.hordeFrequencyLabel}
+            >
+              {HORDE_FREQUENCIES.map((freq) => {
+                const active = settings.hordeFrequency === freq;
+                const activeStyles =
+                  freq === 'low'
+                    ? 'bg-[#172b25] border-[#4cd6a3] text-[#e9fff7] shadow-[0_0_0_1px_rgba(76,214,163,0.3)]'
+                    : freq === 'medium'
+                      ? 'bg-[#2c2217] border-[#f09e54] text-[#fff4de] shadow-[0_0_0_1px_rgba(240,158,84,0.35)]'
+                      : 'bg-[#31171a] border-[#f05252] text-[#fff0f0] shadow-[0_0_0_1px_rgba(240,82,82,0.35)]';
+                const hintStyles =
+                  freq === 'low'
+                    ? active
+                      ? 'text-[#7be3bc]'
+                      : 'text-[#847c70]'
+                    : freq === 'medium'
+                      ? active
+                        ? 'text-[#f2be7a]'
+                        : 'text-[#847c70]'
+                      : active
+                        ? 'text-[#ff9494]'
+                        : 'text-[#847c70]';
+
+                return (
+                  <button
+                    key={freq}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    data-testid={`setting-horde-freq-${freq}`}
+                    onClick={() => selectHordeFrequency(freq)}
+                    className={`min-h-[46px] px-2 py-1.5 rounded-md border flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer ${
+                      active
+                        ? activeStyles
+                        : 'bg-[#14171a] border-[#322e28] text-[#b5aa98] hover:border-[#63594a] hover:text-[#f5edd8]'
+                    }`}
+                  >
+                    <span className="text-xs font-bold uppercase tracking-wider leading-tight">
+                      {t.hordeFrequencyOptions[freq]}
+                    </span>
+                    <span className={`font-mono-num text-[10px] leading-none ${hintStyles}`}>
+                      {t.hordeFrequencyHints[freq]}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           {/* 5-Language Selector */}
           <div className="mt-1 pt-3.5 border-t border-[#2c2823]">
             <div className="flex items-center gap-2 mb-1">
@@ -135,6 +236,62 @@ export function SettingsModal({ settings, t, onUpdate, onClose }: SettingsModalP
                   </button>
                 );
               })}
+            </div>
+          </div>
+
+          {/* Reset Game Section */}
+          <div className="mt-1 pt-3.5 border-t border-[#2c2823]">
+            <div className="bg-[#211517] border border-[#5c2b30] rounded-lg px-3.5 py-3">
+              {!confirmingReset ? (
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-start gap-2.5 min-w-0">
+                    <div className="w-8 h-8 rounded-md bg-[#2d1619] border border-[#6e3138] flex items-center justify-center shrink-0 mt-0.5">
+                      <RotateCcw className="w-4 h-4 text-[#f06565]" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-sm font-bold text-[#ffd8d8] leading-tight">
+                        {t.resetGameLabel}
+                      </div>
+                      <div className="text-xs text-[#c79999] leading-snug mt-0.5">
+                        {t.resetGameDesc}
+                      </div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    data-testid="setting-reset-game-btn"
+                    onClick={() => setConfirmingReset(true)}
+                    className="min-h-[38px] px-3.5 rounded-md border border-[#e05252] bg-[#8c2329] hover:bg-[#a82b32] active:scale-[0.98] text-[#fff0f0] text-xs font-bold uppercase tracking-wider cursor-pointer shrink-0 transition-colors"
+                  >
+                    {t.resetGameBtn}
+                  </button>
+                </div>
+              ) : (
+                <div className="flex flex-col gap-2.5" data-testid="setting-reset-confirm-box">
+                  <div className="flex items-start gap-2 text-xs text-[#ffd2d2]">
+                    <AlertTriangle className="w-4 h-4 text-[#ff7373] shrink-0 mt-0.5" />
+                    <span className="leading-snug font-medium">{t.resetGameConfirmPrompt}</span>
+                  </div>
+                  <div className="flex items-center justify-end gap-2">
+                    <button
+                      type="button"
+                      data-testid="setting-reset-cancel-btn"
+                      onClick={() => setConfirmingReset(false)}
+                      className="min-h-[36px] px-3.5 rounded-md border border-[#4a433b] bg-[#22262a] hover:bg-[#2c3136] text-[#d6cbb8] text-xs font-bold uppercase tracking-wider cursor-pointer"
+                    >
+                      {t.resetGameCancelBtn}
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="setting-reset-confirm-btn"
+                      onClick={handleConfirmReset}
+                      className="min-h-[36px] px-3.5 rounded-md border border-[#ff7070] bg-[#b8252d] hover:bg-[#d12d36] text-white text-xs font-bold uppercase tracking-wider cursor-pointer"
+                    >
+                      {t.resetGameConfirmBtn}
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
 

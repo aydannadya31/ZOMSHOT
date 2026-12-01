@@ -448,3 +448,30 @@ test('main boss scales HP, damage, armor, speed, and titles based on both round 
   assert.ok(r10Mid.damage > r5Mid.damage);
   assert.ok(r15Star.tier === 3 && r15Star.maxHp > r5Star.maxHp);
 });
+
+test('hasClearLineOfSight blocks targeting zombies behind buildings while allowing unobstructed shots', async () => {
+  const { hasClearLineOfSight } = await import('./cityGen');
+  const building = {
+    x: 200,
+    y: 100,
+    w: 140,
+    h: 120,
+    kind: 'building' as const,
+    variant: 0,
+    roofTone: 0,
+    floors: 2,
+  };
+
+  // Zombie directly on the opposite side of the building -> blocked
+  assert.equal(hasClearLineOfSight(120, 160, 400, 160, [building], 3), false);
+
+  // Diagonal shot passing through the building -> blocked
+  assert.equal(hasClearLineOfSight(150, 80, 380, 240, [building], 3), false);
+
+  // Zombie in the open street above the building -> clear line of sight
+  assert.equal(hasClearLineOfSight(120, 60, 400, 60, [building], 3), true);
+
+  // Zombie standing on the same side as the player -> clear line of sight
+  assert.equal(hasClearLineOfSight(120, 160, 180, 160, [building], 3), true);
+});
+

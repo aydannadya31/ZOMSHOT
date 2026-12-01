@@ -152,3 +152,98 @@ test('Multi-room doorway waypoint pathfinder simulates snag-free walking to all 
     );
   }
 });
+
+test('All 6 maps build structurally distinct Safe-House interiors with valid rooms, floor styles, and snag-free routing', async () => {
+  const { computeHouseWaypoints } = await import('./houseFloorplan');
+  const mapIds = [
+    'standard',
+    'industrial_foundry',
+    'toxic_harbor',
+    'frozen_outpost',
+    'crimson_desert',
+    'obsidian_citadel',
+  ] as const;
+
+  const geometrySignatures = new Set<string>();
+  const roomNameSignatures = new Set<string>();
+  const floorStyleSignatures = new Set<string>();
+
+  for (const mapId of mapIds) {
+    const session = createHouseInteriorSession('house-map-check', 'male', 0, mapId);
+    assert.equal(session.mapId, mapId);
+    const fp = buildHouseFloorplan(session.buildingKey, session.spots, mapId);
+    assert.equal(fp.mapId, mapId);
+    assert.equal(fp.rooms.length, 4);
+
+    geometrySignatures.add(fp.rooms.map((r) => `${r.w}x${r.h}`).join('|'));
+    roomNameSignatures.add(fp.rooms.map((r) => r.nameTr).join('|'));
+    floorStyleSignatures.add(fp.rooms.map((r) => r.floorStyle).join('|'));
+
+    // Spawn & survivor clear of collisions
+    const rSpawn = resolveHouseMovement(fp.playerSpawn.x, fp.playerSpawn.y, fp);
+    assert.ok(
+      Math.hypot(rSpawn.x - fp.playerSpawn.x, rSpawn.y - fp.playerSpawn.y) < 1,
+      `${mapId}: player spawn collides with wall/furniture`
+    );
+    const rSurv = resolveHouseMovement(fp.survivorPos.x, fp.survivorPos.y, fp);
+    assert.ok(
+      Math.hypot(rSurv.x - fp.survivorPos.x, rSurv.y - fp.survivorPos.y) < 1,
+      `${mapId}: survivor position collides with wall/furniture`
+    );
+
+    // Every hidden spot clear of collisions
+    for (const spot of session.spots) {
+      const coord = fp.hiddenSpotCoords[spot.id];
+      assert.ok(coord, `${mapId}: missing hidden spot coord`);
+      const rSpot = resolveHouseMovement(coord.x, coord.y, fp);
+      assert.ok(
+        Math.hypot(rSpot.x - coord.x, rSpot.y - coord.y) < 4,
+        `${mapId}: hidden spot (${coord.x},${coord.y}) collides with furniture`
+      );
+    }
+
+    // Snag-free waypoint walk from spawn to survivor across all 3 possible building hashes
+    for (let variant = 0; variant < 4; variant++) {
+      const sVar = createHouseInteriorSession(`house-var-${variant}`, 'female', variant, mapId);
+      const fpVar = buildHouseFloorplan(sVar.buildingKey, sVar.spots, mapId);
+      const destX = fpVar.survivorPos.x;
+      const destY = fpVar.survivorPos.y + 34;
+      const queue = computeHouseWaypoints(fpVar.playerSpawn.x, fpVar.playerSpawn.y, destX, destY, fpVar);
+
+      let px = fpVar.playerSpawn.x;
+      let py = fpVar.playerSpawn.y;
+      let steps = 0;
+      while (queue.length > 0 && steps < 420) {
+        steps++;
+        const wt = queue[0];
+        const dx = wt.x - px;
+        const dy = wt.y - py;
+        const dist = Math.hypot(dx, dy);
+        if (dist <= 8) {
+          queue.shift();
+          continue;
+        }
+        const step = Math.min(dist, 9);
+        const resolved = resolveHouseMovement(px + (dx / dist) * step, py + (dy / dist) * step, fpVar);
+        const moved = Math.hypot(resolved.x - px, resolved.y - py);
+        assert.ok(
+          moved > 1.5,
+          `${mapId} variant ${variant}: snagged at (${px.toFixed(1)}, ${py.toFixed(1)}) -> (${wt.x}, ${wt.y})`
+        );
+        px = resolved.x;
+        py = resolved.y;
+      }
+
+      assert.equal(queue.length, 0, `${mapId} variant ${variant}: did not finish waypoints`);
+      assert.ok(
+        Math.hypot(px - fpVar.survivorPos.x, py - fpVar.survivorPos.y) <= 68,
+        `${mapId} variant ${variant}: did not reach survivor`
+      );
+    }
+  }
+
+  assert.equal(geometrySignatures.size, 6, 'All 6 maps must have unique room proportions/geometry');
+  assert.equal(roomNameSignatures.size, 6, 'All 6 maps must have unique room names');
+  assert.equal(floorStyleSignatures.size, 6, 'All 6 maps must have unique floor style combinations');
+});
+

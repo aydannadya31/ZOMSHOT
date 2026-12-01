@@ -1,5 +1,5 @@
 import { getGameMapSpec, type GameMapId } from './maps';
-import type { CityChunk, CityProp, RectObstacle, UpgradeKey } from './types';
+import type { CityChunk, CityProp, ObstacleArchitecture, RectObstacle, UpgradeKey } from './types';
 
 export const CHUNK_SIZE = 640; // 10 tiles x 64px
 export const TILE_SIZE = 64;
@@ -29,10 +29,580 @@ export function worldToChunkCoord(value: number): number {
   return Math.floor(value / CHUNK_SIZE);
 }
 
+const CONTAINER_COLORS = ['#b83b2e', '#24668c', '#c98e27', '#2b7a59', '#7d4473', '#365878'];
+
+interface CornerLotParams {
+  mapId: GameMapId;
+  cornerX: number;
+  cornerY: number;
+  blockSize: number;
+  cornerIdx: number;
+  cx: number;
+  cy: number;
+  isSafeCorner: boolean;
+  buildingChance: number;
+  rand: () => number;
+  obstacles: RectObstacle[];
+  props: CityProp[];
+}
+
+function populateMapCorner(p: CornerLotParams): void {
+  const { mapId, cornerX, cornerY, blockSize, cornerIdx, cx, cy, isSafeCorner, buildingChance, rand, obstacles, props } = p;
+  const inset = mapId === 'frozen_outpost' ? 40 : mapId === 'toxic_harbor' ? 26 : 34;
+  const lotX = cornerX + inset;
+  const lotY = cornerY + inset;
+  const lotW = blockSize - inset * 2;
+  const lotH = blockSize - inset * 2;
+  const r = rand();
+
+  const towardCenterX = cornerIdx % 2 === 0 ? cornerX + blockSize - 16 : cornerX + 16;
+  const towardCenterY = cornerIdx < 2 ? cornerY + blockSize - 16 : cornerY + 16;
+
+  // 1. INDUSTRIAL FOUNDRY: Heavy asymmetric foundry halls + glowing smelter vats + forge furnaces
+  if (mapId === 'industrial_foundry') {
+    if (isSafeCorner) {
+      obstacles.push({
+        x: Math.round(lotX + 6),
+        y: Math.round(lotY + 8),
+        w: Math.round(lotW - 12),
+        h: Math.round(lotH - 16),
+        kind: 'building',
+        architecture: 'foundry_hall',
+        accentColor: '#e87f35',
+        variant: 0,
+        roofTone: 1,
+        floors: 2,
+        isSafeHouse: true,
+      });
+    } else if (r < buildingChance) {
+      if (rand() < 0.48) {
+        // Twin smelter vats with a narrow industrial catwalk alley between them
+        const vatSize = 62;
+        const horizontalPair = rand() < 0.5;
+        if (horizontalPair) {
+          obstacles.push({
+            x: Math.round(lotX + 4),
+            y: Math.round(lotY + (lotH - vatSize) * 0.5),
+            w: vatSize,
+            h: vatSize,
+            kind: 'building',
+            architecture: 'smelter_vat',
+            accentColor: '#ff7324',
+            variant: Math.floor(rand() * 4),
+            roofTone: 1,
+            floors: 1,
+          });
+          obstacles.push({
+            x: Math.round(lotX + lotW - vatSize - 4),
+            y: Math.round(lotY + (lotH - vatSize) * 0.5),
+            w: vatSize,
+            h: vatSize,
+            kind: 'building',
+            architecture: 'smelter_vat',
+            accentColor: '#ff9038',
+            variant: Math.floor(rand() * 4),
+            roofTone: 2,
+            floors: 1,
+          });
+        } else {
+          obstacles.push({
+            x: Math.round(lotX + (lotW - vatSize) * 0.5),
+            y: Math.round(lotY + 4),
+            w: vatSize,
+            h: vatSize,
+            kind: 'building',
+            architecture: 'smelter_vat',
+            accentColor: '#ff7324',
+            variant: Math.floor(rand() * 4),
+            roofTone: 1,
+            floors: 1,
+          });
+          obstacles.push({
+            x: Math.round(lotX + (lotW - vatSize) * 0.5),
+            y: Math.round(lotY + lotH - vatSize - 4),
+            w: vatSize,
+            h: vatSize,
+            kind: 'building',
+            architecture: 'smelter_vat',
+            accentColor: '#ff9038',
+            variant: Math.floor(rand() * 4),
+            roofTone: 2,
+            floors: 1,
+          });
+        }
+      } else {
+        // Elongated foundry hall (wide or tall steel mill shed)
+        const wide = rand() < 0.55;
+        const w = wide ? Math.round(lotW * 0.96) : Math.round(lotW * 0.66);
+        const h = wide ? Math.round(lotH * 0.68) : Math.round(lotH * 0.94);
+        obstacles.push({
+          x: Math.round(lotX + (lotW - w) * 0.5),
+          y: Math.round(lotY + (lotH - h) * 0.5),
+          w,
+          h,
+          kind: 'building',
+          architecture: 'foundry_hall',
+          accentColor: '#d96b27',
+          variant: Math.floor(rand() * 4),
+          roofTone: Math.floor(rand() * 4),
+          floors: 2 + Math.floor(rand() * 2),
+        });
+      }
+    } else {
+      // Slag scrapyard with steel crates & industrial barricade
+      props.push({
+        x: lotX + lotW * 0.5,
+        y: lotY + lotH * 0.5,
+        kind: 'crate_pile',
+        seed: hashCoords(cx, cy * 7 + cornerIdx, 211),
+      });
+      obstacles.push({
+        x: Math.round(lotX + 36),
+        y: Math.round(lotY + lotH - 48),
+        w: 68,
+        h: 30,
+        kind: 'barricade',
+        variant: 1,
+        roofTone: 0,
+        floors: 1,
+      });
+    }
+
+    if (rand() < 0.68) {
+      props.push({
+        x: towardCenterX,
+        y: towardCenterY,
+        kind: rand() < 0.72 ? 'barrel_fire' : 'lamp',
+        seed: hashCoords(cx * 4 + cornerIdx, cy, 99),
+      });
+    }
+    return;
+  }
+
+  // 2. TOXIC HARBOR: Shipping container terminal (2-3 staggered maritime containers per lot) + dock warehouses
+  if (mapId === 'toxic_harbor') {
+    if (isSafeCorner) {
+      obstacles.push({
+        x: Math.round(lotX + 10),
+        y: Math.round(lotY + 12),
+        w: Math.round(lotW - 20),
+        h: Math.round(lotH - 24),
+        kind: 'building',
+        architecture: 'harbor_warehouse',
+        accentColor: '#36c98e',
+        variant: 0,
+        roofTone: 2,
+        floors: 2,
+        isSafeHouse: true,
+      });
+    } else if (r < buildingChance) {
+      if (rand() < 0.76) {
+        // Staggered shipping container stacks with walkable dock alleys between them
+        const horiz = rand() < 0.55;
+        const count = rand() < 0.55 ? 2 : 3;
+        if (horiz) {
+          const cw = 128;
+          const ch = 40;
+          const spacing = count === 3 ? 56 : 78;
+          const startY = lotY + (lotH - (ch + spacing * (count - 1))) * 0.5;
+          for (let c = 0; c < count; c++) {
+            const staggerX = (c % 2 === 0 ? -10 : 12) + Math.round((rand() - 0.5) * 14);
+            const cxPos = Math.max(lotX, Math.min(lotX + lotW - cw, Math.round(lotX + (lotW - cw) * 0.5 + staggerX)));
+            obstacles.push({
+              x: cxPos,
+              y: Math.round(startY + c * spacing),
+              w: cw,
+              h: ch,
+              kind: 'building',
+              architecture: 'container',
+              accentColor: CONTAINER_COLORS[(hashCoords(cx, cy, cornerIdx * 13 + c) % CONTAINER_COLORS.length)],
+              variant: c % 4,
+              roofTone: c % 4,
+              floors: 1,
+            });
+          }
+        } else {
+          const cw = 42;
+          const ch = 126;
+          const spacing = count === 3 ? 56 : 78;
+          const startX = lotX + (lotW - (cw + spacing * (count - 1))) * 0.5;
+          for (let c = 0; c < count; c++) {
+            const staggerY = (c % 2 === 0 ? -10 : 12) + Math.round((rand() - 0.5) * 14);
+            const cyPos = Math.max(lotY, Math.min(lotY + lotH - ch, Math.round(lotY + (lotH - ch) * 0.5 + staggerY)));
+            obstacles.push({
+              x: Math.round(startX + c * spacing),
+              y: cyPos,
+              w: cw,
+              h: ch,
+              kind: 'building',
+              architecture: 'container',
+              accentColor: CONTAINER_COLORS[(hashCoords(cx, cy, cornerIdx * 17 + c) % CONTAINER_COLORS.length)],
+              variant: c % 4,
+              roofTone: c % 4,
+              floors: 1,
+            });
+          }
+        }
+      } else {
+        // Large cargo warehouse
+        obstacles.push({
+          x: Math.round(lotX + 12),
+          y: Math.round(lotY + 18),
+          w: Math.round(lotW - 24),
+          h: Math.round(lotH - 36),
+          kind: 'building',
+          architecture: 'harbor_warehouse',
+          accentColor: '#3db87a',
+          variant: Math.floor(rand() * 4),
+          roofTone: 2,
+          floors: 2,
+        });
+      }
+    } else {
+      // Open toxic spill bay with crates
+      props.push({
+        x: lotX + lotW * 0.45,
+        y: lotY + lotH * 0.5,
+        kind: 'puddle',
+        seed: hashCoords(cx, cy * 9 + cornerIdx, 505),
+      });
+      props.push({
+        x: lotX + lotW * 0.72,
+        y: lotY + lotH * 0.32,
+        kind: 'crate_pile',
+        seed: hashCoords(cx, cy * 5 + cornerIdx, 211),
+      });
+    }
+
+    if (rand() < 0.52) {
+      props.push({
+        x: towardCenterX,
+        y: towardCenterY,
+        kind: rand() < 0.65 ? 'lamp' : 'barrel_fire',
+        seed: hashCoords(cx * 4 + cornerIdx, cy, 99),
+      });
+    }
+    return;
+  }
+
+  // 3. FROZEN OUTPOST: Wide arctic snowfields, polar geodesic domes & frost-crusted ice bunkers
+  if (mapId === 'frozen_outpost') {
+    if (isSafeCorner) {
+      const side = Math.round(Math.min(lotW, lotH) * 0.88);
+      obstacles.push({
+        x: Math.round(lotX + (lotW - side) * 0.5),
+        y: Math.round(lotY + (lotH - side) * 0.5),
+        w: side,
+        h: side,
+        kind: 'building',
+        architecture: 'arctic_dome',
+        accentColor: '#5ec9f2',
+        variant: 0,
+        roofTone: 0,
+        floors: 2,
+        isSafeHouse: true,
+      });
+    } else if (r < buildingChance) {
+      const isDome = rand() < 0.56;
+      if (isDome) {
+        const side = Math.round(lotW * (0.72 + rand() * 0.16));
+        obstacles.push({
+          x: Math.round(lotX + (lotW - side) * 0.5),
+          y: Math.round(lotY + (lotH - side) * 0.5),
+          w: side,
+          h: side,
+          kind: 'building',
+          architecture: 'arctic_dome',
+          accentColor: '#66d4ff',
+          variant: Math.floor(rand() * 4),
+          roofTone: 0,
+          floors: 1 + Math.floor(rand() * 2),
+        });
+      } else {
+        const wide = rand() < 0.5;
+        const w = wide ? Math.round(lotW * 0.88) : Math.round(lotW * 0.62);
+        const h = wide ? Math.round(lotH * 0.62) : Math.round(lotH * 0.88);
+        obstacles.push({
+          x: Math.round(lotX + (lotW - w) * 0.5),
+          y: Math.round(lotY + (lotH - h) * 0.5),
+          w,
+          h,
+          kind: 'building',
+          architecture: 'ice_bunker',
+          accentColor: '#88c9e8',
+          variant: Math.floor(rand() * 4),
+          roofTone: 1,
+          floors: 1,
+        });
+      }
+    } else {
+      // Snowy pine grove & supply crates
+      props.push({
+        x: lotX + lotW * (0.28 + rand() * 0.44),
+        y: lotY + lotH * (0.28 + rand() * 0.44),
+        kind: 'tree',
+        seed: hashCoords(cx, cy * 5 + cornerIdx, 211),
+      });
+      if (rand() < 0.45) {
+        props.push({
+          x: lotX + lotW * 0.72,
+          y: lotY + lotH * 0.7,
+          kind: 'crate_pile',
+          seed: hashCoords(cx + 3, cy * 5 + cornerIdx, 233),
+        });
+      }
+    }
+
+    if (rand() < 0.54) {
+      props.push({
+        x: towardCenterX,
+        y: towardCenterY,
+        kind: rand() < 0.78 ? 'lamp' : 'barrel_fire',
+        seed: hashCoords(cx * 4 + cornerIdx, cy, 99),
+      });
+    }
+    return;
+  }
+
+  // 4. CRIMSON DESERT: Fragmented L-shaped sandstone canyon ruins & fortified sandbag bunkers
+  if (mapId === 'crimson_desert') {
+    if (isSafeCorner) {
+      obstacles.push({
+        x: Math.round(lotX + 10),
+        y: Math.round(lotY + 14),
+        w: Math.round(lotW - 20),
+        h: Math.round(lotH - 28),
+        kind: 'building',
+        architecture: 'sand_bunker',
+        accentColor: '#e08b44',
+        variant: 0,
+        roofTone: 1,
+        floors: 2,
+        isSafeHouse: true,
+      });
+    } else if (r < buildingChance) {
+      if (rand() < 0.62) {
+        // Split L-shaped sandstone ruin compound with open courtyard path through the corner
+        const wingA = {
+          x: Math.round(lotX + 4),
+          y: Math.round(lotY + 4),
+          w: Math.round(lotW * 0.64),
+          h: 52,
+        };
+        const wingB = {
+          x: Math.round(lotX + lotW - 56),
+          y: Math.round(lotY + 66),
+          w: 52,
+          h: Math.round(lotH - 70),
+        };
+        obstacles.push({
+          ...wingA,
+          kind: 'building',
+          architecture: 'desert_ruin',
+          accentColor: '#d97a3a',
+          variant: Math.floor(rand() * 4),
+          roofTone: 1,
+          floors: 1,
+        });
+        obstacles.push({
+          ...wingB,
+          kind: 'building',
+          architecture: 'desert_ruin',
+          accentColor: '#c96b30',
+          variant: Math.floor(rand() * 4),
+          roofTone: 3,
+          floors: 1 + (rand() < 0.4 ? 1 : 0),
+        });
+      } else {
+        const w = Math.round(lotW * 0.8);
+        const h = Math.round(lotH * 0.72);
+        obstacles.push({
+          x: Math.round(lotX + (lotW - w) * 0.5),
+          y: Math.round(lotY + (lotH - h) * 0.5),
+          w,
+          h,
+          kind: 'building',
+          architecture: 'sand_bunker',
+          accentColor: '#d98a4a',
+          variant: Math.floor(rand() * 4),
+          roofTone: 1,
+          floors: 1 + Math.floor(rand() * 2),
+        });
+      }
+    } else {
+      // Open desert canyon scrub with cacti & sandbag cover
+      props.push({
+        x: lotX + lotW * (0.25 + rand() * 0.5),
+        y: lotY + lotH * (0.25 + rand() * 0.5),
+        kind: 'tree',
+        seed: hashCoords(cx, cy * 5 + cornerIdx, 211),
+      });
+      if (rand() < 0.55) {
+        obstacles.push({
+          x: Math.round(lotX + 28 + rand() * 34),
+          y: Math.round(lotY + 32 + rand() * 34),
+          w: 62,
+          h: 30,
+          kind: 'barricade',
+          variant: 0,
+          roofTone: 0,
+          floors: 1,
+        });
+      }
+    }
+
+    if (rand() < 0.45) {
+      props.push({
+        x: towardCenterX,
+        y: towardCenterY,
+        kind: rand() < 0.65 ? 'barrel_fire' : 'lamp',
+        seed: hashCoords(cx * 4 + cornerIdx, cy, 99),
+      });
+    }
+    return;
+  }
+
+  // 5. OBSIDIAN CITADEL: Towering volcanic obsidian bastions + flanking twin lava watchtowers
+  if (mapId === 'obsidian_citadel') {
+    if (isSafeCorner) {
+      obstacles.push({
+        x: Math.round(lotX + 8),
+        y: Math.round(lotY + 8),
+        w: Math.round(lotW - 16),
+        h: Math.round(lotH - 16),
+        kind: 'building',
+        architecture: 'obsidian_bastion',
+        accentColor: '#ff4f38',
+        variant: 0,
+        roofTone: 0,
+        floors: 2,
+        isSafeHouse: true,
+      });
+    } else if (r < buildingChance) {
+      if (rand() < 0.52) {
+        // Flanking twin lava watchtowers forming a dramatic fortress gauntlet
+        const tw = 56;
+        const th = 56;
+        const diag = rand() < 0.5;
+        obstacles.push({
+          x: Math.round(lotX + 6),
+          y: Math.round(diag ? lotY + 6 : lotY + (lotH - th) * 0.5),
+          w: tw,
+          h: th,
+          kind: 'building',
+          architecture: 'lava_tower',
+          accentColor: '#ff5232',
+          variant: Math.floor(rand() * 4),
+          roofTone: 0,
+          floors: 3,
+        });
+        obstacles.push({
+          x: Math.round(lotX + lotW - tw - 6),
+          y: Math.round(diag ? lotY + lotH - th - 6 : lotY + (lotH - th) * 0.5),
+          w: tw,
+          h: th,
+          kind: 'building',
+          architecture: 'lava_tower',
+          accentColor: '#ff6a38',
+          variant: Math.floor(rand() * 4),
+          roofTone: 3,
+          floors: 3,
+        });
+      } else {
+        const w = Math.round(lotW * 0.88);
+        const h = Math.round(lotH * 0.86);
+        obstacles.push({
+          x: Math.round(lotX + (lotW - w) * 0.5),
+          y: Math.round(lotY + (lotH - h) * 0.5),
+          w,
+          h,
+          kind: 'building',
+          architecture: 'obsidian_bastion',
+          accentColor: '#ff4232',
+          variant: Math.floor(rand() * 4),
+          roofTone: 0,
+          floors: 3,
+        });
+      }
+    } else {
+      // Charred volcanic shrine courtyard with obsidian crystal spire
+      props.push({
+        x: lotX + lotW * 0.5,
+        y: lotY + lotH * 0.5,
+        kind: 'tree',
+        seed: hashCoords(cx, cy * 5 + cornerIdx, 211),
+      });
+    }
+
+    if (rand() < 0.72) {
+      props.push({
+        x: towardCenterX,
+        y: towardCenterY,
+        kind: rand() < 0.8 ? 'barrel_fire' : 'lamp',
+        seed: hashCoords(cx * 4 + cornerIdx, cy, 99),
+      });
+    }
+    return;
+  }
+
+  // 6. STANDARD CITY: Classic urban apartment blocks & overgrown residential courtyards
+  if (isSafeCorner || r < buildingChance) {
+    const w = isSafeCorner ? Math.round(lotW * 0.9) : Math.round(lotW * (0.78 + rand() * 0.22));
+    const h = isSafeCorner ? Math.round(lotH * 0.86) : Math.round(lotH * (0.76 + rand() * 0.24));
+    const bx = Math.round(lotX + (lotW - w) * 0.5);
+    const by = Math.round(lotY + (lotH - h) * 0.5);
+
+    const architecture: ObstacleArchitecture = 'apartment';
+    obstacles.push({
+      x: bx,
+      y: by,
+      w,
+      h,
+      kind: 'building',
+      architecture,
+      variant: Math.floor(rand() * 4),
+      roofTone: Math.floor(rand() * 4),
+      floors: isSafeCorner ? 2 : 1 + Math.floor(rand() * 3),
+      isSafeHouse: isSafeCorner,
+    });
+
+    if (rand() < 0.42) {
+      props.push({
+        x: towardCenterX,
+        y: towardCenterY,
+        kind: rand() < 0.55 ? 'barrel_fire' : 'lamp',
+        seed: hashCoords(cx * 4 + cornerIdx, cy, 99),
+      });
+    }
+  } else {
+    if (rand() < 0.65) {
+      props.push({
+        x: lotX + lotW * (0.25 + rand() * 0.5),
+        y: lotY + lotH * (0.25 + rand() * 0.5),
+        kind: rand() < 0.5 ? 'tree' : 'crate_pile',
+        seed: hashCoords(cx, cy * 5 + cornerIdx, 211),
+      });
+    }
+    if (rand() < 0.5) {
+      obstacles.push({
+        x: Math.round(lotX + 26 + rand() * 36),
+        y: Math.round(lotY + 26 + rand() * 36),
+        w: 58,
+        h: 34,
+        kind: 'barricade',
+        variant: Math.floor(rand() * 2),
+        roofTone: 0,
+        floors: 1,
+      });
+    }
+  }
+}
+
 /**
- * Generates a deterministic post-apocalyptic city chunk at any (cx, cy) coordinate.
+ * Generates a deterministic city/biome chunk at any (cx, cy) coordinate.
  * Every chunk has guaranteed open avenues along its center cross (horizontal + vertical)
- * so the player can seamlessly travel in any direction infinitely without dead ends.
+ * so the player can seamlessly travel in any direction infinitely without dead ends,
+ * while each map generates completely distinct building structures, lot layouts, and props.
  */
 export function generateCityChunk(
   cx: number,
@@ -47,7 +617,6 @@ export function generateCityChunk(
   const ox = cx * CHUNK_SIZE;
   const oy = cy * CHUNK_SIZE;
 
-  // Every chunk has an avenue running through the middle so adjoining chunks always connect cleanly.
   const roadHorizontal = true;
   const roadVertical = true;
 
@@ -79,11 +648,7 @@ export function generateCityChunk(
   const obstacles: RectObstacle[] = [];
   const props: CityProp[] = [];
 
-  // The central road band occupies [roadMin, roadMax] in local chunk coordinates:
-  // CHUNK_SIZE = 640, ROAD_WIDTH = 192 -> road sits at [224, 416]
-  // That leaves 4 corner building blocks per chunk: [0..224] and [416..640]
   const blockSize = (CHUNK_SIZE - ROAD_WIDTH) / 2; // 224px
-  const sidewalkInset = 34; // sidewalk strip around each block
 
   const corners = [
     { x: ox, y: oy },
@@ -96,88 +661,40 @@ export function generateCityChunk(
   const chunkHasSafeHouse = isSpawnChunk || hashCoords(cx, cy, worldSeed + 4123) % 3 === 0;
   const safeHouseCorner = isSpawnChunk ? 0 : hashCoords(cx, cy, worldSeed + 7121) % 4;
 
+  const baseBuildingChance =
+    district === 'courtyard' ? 0.38 : district === 'avenue' ? 0.68 : 0.84;
+  const buildingChance = Math.max(0.28, Math.min(0.94, baseBuildingChance + mapSpec.buildingDensityBias));
+
   for (let i = 0; i < corners.length; i++) {
     const corner = corners[i];
-    const r = rand();
-
-    // Inner buildable lot inside the sidewalk
-    const lotX = corner.x + sidewalkInset;
-    const lotY = corner.y + sidewalkInset;
-    const lotW = blockSize - sidewalkInset * 2; // 156px
-    const lotH = blockSize - sidewalkInset * 2; // 156px
-
     const isSafeCorner = chunkHasSafeHouse && i === safeHouseCorner;
-
-    // Keep spawn crossroads slightly roomier while still framing it with atmospheric ruined buildings
-    const baseBuildingChance =
-      district === 'courtyard' ? 0.38 : district === 'avenue' ? 0.68 : 0.84;
-    const buildingChance = Math.max(0.24, Math.min(0.94, baseBuildingChance + mapSpec.buildingDensityBias));
-
-    if (isSafeCorner || r < buildingChance) {
-      const w = isSafeCorner ? Math.round(lotW * 0.9) : Math.round(lotW * (0.78 + rand() * 0.22));
-      const h = isSafeCorner ? Math.round(lotH * 0.86) : Math.round(lotH * (0.76 + rand() * 0.24));
-      const bx = Math.round(lotX + (lotW - w) * 0.5);
-      const by = Math.round(lotY + (lotH - h) * 0.5);
-
-      obstacles.push({
-        x: bx,
-        y: by,
-        w,
-        h,
-        kind: 'building',
-        variant: Math.floor(rand() * 4),
-        roofTone: Math.floor(rand() * 4),
-        floors: isSafeCorner ? 2 : 1 + Math.floor(rand() * 3),
-        isSafeHouse: isSafeCorner,
-      });
-
-      // Occasional sidewalk barrel fire or lamp near building corner
-      if (rand() < 0.42) {
-        const towardCenterX = i % 2 === 0 ? corner.x + blockSize - 16 : corner.x + 16;
-        const towardCenterY = i < 2 ? corner.y + blockSize - 16 : corner.y + 16;
-        props.push({
-          x: towardCenterX,
-          y: towardCenterY,
-          kind: rand() < 0.55 ? 'barrel_fire' : 'lamp',
-          seed: hashCoords(cx * 4 + i, cy, 99),
-        });
-      }
-    } else {
-      // Open courtyard / overgrown lot with crates, dead trees, or barricade
-      if (rand() < 0.65) {
-        props.push({
-          x: lotX + lotW * (0.25 + rand() * 0.5),
-          y: lotY + lotH * (0.25 + rand() * 0.5),
-          kind: rand() < 0.5 ? 'tree' : 'crate_pile',
-          seed: hashCoords(cx, cy * 5 + i, 211),
-        });
-      }
-      if (rand() < 0.5) {
-        obstacles.push({
-          x: Math.round(lotX + 26 + rand() * 36),
-          y: Math.round(lotY + 26 + rand() * 36),
-          w: 58,
-          h: 34,
-          kind: 'barricade',
-          variant: Math.floor(rand() * 2),
-          roofTone: 0,
-          floors: 1,
-        });
-      }
-    }
+    populateMapCorner({
+      mapId,
+      cornerX: corner.x,
+      cornerY: corner.y,
+      blockSize,
+      cornerIdx: i,
+      cx,
+      cy,
+      isSafeCorner,
+      buildingChance,
+      rand,
+      obstacles,
+      props,
+    });
   }
 
-  // Street cars are spawned dynamically as interactive drivable vehicles via getChunkVehicleSpecs().
+  // Atmospheric ground details on streets (manholes/vents, puddles/hazards, rubble)
+  if (mapId !== 'crimson_desert') {
+    props.push({
+      x: ox + CHUNK_SIZE * 0.5 + (rand() - 0.5) * 44,
+      y: oy + CHUNK_SIZE * 0.5 + (rand() - 0.5) * 44,
+      kind: 'manhole',
+      seed: hashCoords(cx, cy, 303),
+    });
+  }
 
-  // Atmospheric ground details on streets (manholes, puddles, rubble)
-  props.push({
-    x: ox + CHUNK_SIZE * 0.5 + (rand() - 0.5) * 44,
-    y: oy + CHUNK_SIZE * 0.5 + (rand() - 0.5) * 44,
-    kind: 'manhole',
-    seed: hashCoords(cx, cy, 303),
-  });
-
-  const detailCount = 3 + Math.floor(rand() * 4);
+  const detailCount = mapId === 'toxic_harbor' || mapId === 'obsidian_citadel' ? 5 + Math.floor(rand() * 3) : 3 + Math.floor(rand() * 4);
   for (let d = 0; d < detailCount; d++) {
     const onHoriz = rand() < 0.5;
     const px = onHoriz
@@ -187,10 +704,19 @@ export function generateCityChunk(
       ? oy + blockSize + 24 + rand() * (ROAD_WIDTH - 48)
       : oy + 32 + rand() * (CHUNK_SIZE - 64);
 
+    const puddleBias =
+      mapId === 'toxic_harbor'
+        ? 0.72
+        : mapId === 'obsidian_citadel'
+          ? 0.62
+          : mapId === 'crimson_desert'
+            ? 0.15
+            : 0.45;
+
     props.push({
       x: px,
       y: py,
-      kind: rand() < 0.45 ? 'puddle' : 'rubble',
+      kind: rand() < puddleBias ? 'puddle' : 'rubble',
       seed: hashCoords(cx + d, cy - d, 409),
     });
   }
@@ -199,6 +725,7 @@ export function generateCityChunk(
     cx,
     cy,
     key,
+    mapId,
     district,
     obstacles,
     props,
@@ -518,3 +1045,83 @@ export function resolveCircleObstacles(
 
   return { x: rx, y: ry, collided };
 }
+
+/**
+ * Exact Liang-Barsky / slab intersection test between a 2D line segment (x1,y1)->(x2,y2)
+ * and an axis-aligned rectangle expanded by `padding`.
+ */
+export function segmentIntersectsRect(
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  rect: { x: number; y: number; w: number; h: number },
+  padding = 0
+): boolean {
+  const minX = rect.x - padding;
+  const maxX = rect.x + rect.w + padding;
+  const minY = rect.y - padding;
+  const maxY = rect.y + rect.h + padding;
+
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+
+  let tMin = 0;
+  let tMax = 1;
+
+  if (Math.abs(dx) < 1e-8) {
+    if (x1 < minX || x1 > maxX) return false;
+  } else {
+    const invD = 1 / dx;
+    let t1 = (minX - x1) * invD;
+    let t2 = (maxX - x1) * invD;
+    if (t1 > t2) {
+      const tmp = t1;
+      t1 = t2;
+      t2 = tmp;
+    }
+    tMin = Math.max(tMin, t1);
+    tMax = Math.min(tMax, t2);
+    if (tMin > tMax) return false;
+  }
+
+  if (Math.abs(dy) < 1e-8) {
+    if (y1 < minY || y1 > maxY) return false;
+  } else {
+    const invD = 1 / dy;
+    let t1 = (minY - y1) * invD;
+    let t2 = (maxY - y1) * invD;
+    if (t1 > t2) {
+      const tmp = t1;
+      t1 = t2;
+      t2 = tmp;
+    }
+    tMin = Math.max(tMin, t1);
+    tMax = Math.min(tMax, t2);
+    if (tMin > tMax) return false;
+  }
+
+  return tMax >= tMin && tMax >= 0 && tMin <= 1;
+}
+
+/**
+ * Returns true only if a bullet traveling from (x1, y1) to (x2, y2) is NOT blocked
+ * by any solid building or map obstacle along the path.
+ */
+export function hasClearLineOfSight(
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  obstacles: RectObstacle[],
+  padding = 2
+): boolean {
+  for (let i = 0; i < obstacles.length; i++) {
+    const o = obstacles[i];
+    if (segmentIntersectsRect(x1, y1, x2, y2, o, padding)) {
+      return false;
+    }
+  }
+  return true;
+}
+

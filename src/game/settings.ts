@@ -12,10 +12,16 @@ export const SUPPORTED_LANGUAGES: ReadonlyArray<{
   { code: 'es', nativeName: 'Español', shortCode: 'ES' },
 ];
 
+export type HordeFrequency = 'low' | 'medium' | 'high';
+
+export const HORDE_FREQUENCIES: ReadonlyArray<HordeFrequency> = ['low', 'medium', 'high'];
+
 export interface GameSettings {
   vibrationEnabled: boolean;
   musicEnabled: boolean;
   sfxEnabled: boolean;
+  bloodFilterEnabled: boolean;
+  hordeFrequency: HordeFrequency;
   language: GameLanguage;
 }
 
@@ -23,6 +29,8 @@ export const DEFAULT_GAME_SETTINGS: GameSettings = {
   vibrationEnabled: true,
   musicEnabled: true,
   sfxEnabled: true,
+  bloodFilterEnabled: true,
+  hordeFrequency: 'medium',
   language: 'tr',
 };
 
@@ -30,6 +38,10 @@ const SETTINGS_STORAGE_KEY = 'zomshot_settings_v1';
 
 export function isValidGameLanguage(value: unknown): value is GameLanguage {
   return value === 'tr' || value === 'en' || value === 'de' || value === 'fr' || value === 'es';
+}
+
+export function isValidHordeFrequency(value: unknown): value is HordeFrequency {
+  return value === 'low' || value === 'medium' || value === 'high';
 }
 
 export function sanitizeGameSettings(raw: Partial<GameSettings> | null | undefined): GameSettings {
@@ -45,6 +57,13 @@ export function sanitizeGameSettings(raw: Partial<GameSettings> | null | undefin
       typeof raw.musicEnabled === 'boolean' ? raw.musicEnabled : DEFAULT_GAME_SETTINGS.musicEnabled,
     sfxEnabled:
       typeof raw.sfxEnabled === 'boolean' ? raw.sfxEnabled : DEFAULT_GAME_SETTINGS.sfxEnabled,
+    bloodFilterEnabled:
+      typeof raw.bloodFilterEnabled === 'boolean'
+        ? raw.bloodFilterEnabled
+        : DEFAULT_GAME_SETTINGS.bloodFilterEnabled,
+    hordeFrequency: isValidHordeFrequency(raw.hordeFrequency)
+      ? raw.hordeFrequency
+      : DEFAULT_GAME_SETTINGS.hordeFrequency,
     language: isValidGameLanguage(raw.language) ? raw.language : DEFAULT_GAME_SETTINGS.language,
   };
 }
