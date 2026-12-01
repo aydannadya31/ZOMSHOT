@@ -20,15 +20,29 @@ import {
   consumeOwnedExtraLife,
   createInitialMarketProfile,
   creditTurkishLira,
+  getMarketOutfitUpgradePriceTl,
+  getMarketWeaponUpgradePriceTl,
+  LV_CRYSTAL_PRICE_TL,
   MARKET_PRODUCT_BY_ID,
   mergeMarketProfiles,
+  purchaseLevelCrystal,
   purchaseMapLicense,
+  purchaseMarketOutfitUpgrade,
   purchaseMarketProduct,
+  purchaseMarketWeaponUpgrade,
+  sanitizeMarketProfile,
   selectUnlockedMap,
 } from './market';
+import { createInitialAccountProgression, MAX_ACCOUNT_LEVEL } from './accountLevel';
 import { computeWaveDifficulty, createInitialUpgrades } from './rules';
 import { sanitizeSavedRunSnapshot } from './savedRun';
-import { createInitialWeaponLevels } from './arsenal';
+import {
+  createInitialOutfitLevels,
+  createInitialWeaponLevels,
+  isOutfitUnlocked,
+  MAX_OUTFIT_UPGRADE_LEVEL,
+  MAX_WEAPON_UPGRADE_LEVEL,
+} from './arsenal';
 
 test('all 5 paid arenas are strictly harder than Standard across swarm, spawn, HP, speed, and damage', () => {
   const std = getGameMapSpec('standard');
@@ -232,24 +246,115 @@ test('no_damage_streak replaces flawless round with 15s tier-1 base scaling by l
   assert.equal(completed.state.missionIndex, streakIdx + 1);
 });
 
-test('mergeMarketProfiles unions unlocked maps and preserves highest balance/stock', () => {
+test('mergeMarketProfiles unions unlocked maps and preserves highest balance/stock/arsenal levels', () => {
   const local = {
+    ...createInitialMarketProfile(),
     tlBalance: 120,
     ownedExtraLives: 2,
     unlockedMapIds: ['standard', 'industrial_foundry'] as GameMapId[],
     selectedMapId: 'industrial_foundry' as GameMapId,
+    weaponLevels: { ...createInitialWeaponLevels(), pipe_pistol: 4, rust_revolver: 2 },
+    outfitLevels: { ...createInitialOutfitLevels(), street_leather: 3 },
   };
   const cloud = {
+    ...createInitialMarketProfile(),
     tlBalance: 240,
     ownedExtraLives: 1,
     unlockedMapIds: ['standard', 'toxic_harbor'] as GameMapId[],
     selectedMapId: 'toxic_harbor' as GameMapId,
+    weaponLevels: { ...createInitialWeaponLevels(), pipe_pistol: 2, scope_sniper: 1 },
+    outfitLevels: { ...createInitialOutfitLevels(), plate_hoodie: 5 },
   };
   const merged = mergeMarketProfiles(local, cloud);
   assert.equal(merged.tlBalance, 240);
   assert.equal(merged.ownedExtraLives, 2);
   assert.equal(isMapUnlocked('industrial_foundry', merged.unlockedMapIds), true);
   assert.equal(isMapUnlocked('toxic_harbor', merged.unlockedMapIds), true);
+  assert.equal(merged.weaponLevels.pipe_pistol, 4);
+  assert.equal(merged.weaponLevels.rust_revolver, 2);
+  assert.equal(merged.weaponLevels.scope_sniper, 1);
+  assert.equal(merged.outfitLevels.street_leather, 3);
+  assert.equal(merged.outfitLevels.plate_hoodie, 5);
+});
+
+test('Market sells individual weapon and outfit upgrades permanently in TL', () => {
+  let profile = createInitialMarketProfile();
+
+  // Insufficient TL blocks weapon unlock/upgrade
+  assert.equal(purchaseMarketWeaponUpgrade(profile, 'rust_revolver').reason, 'insufficient_tl');
+  assert.equal(purchaseMarketOutfitUpgrade(profile, 'juggernaut_steel').reason, 'insufficient_tl');
+
+  // Unlock locked weapon (Lv 0 -> Lv 1) then upgrade it (Lv 1 -> Lv 2)
+  const unlockPrice = getMarketWeaponUpgradePriceTl('rust_revolver', 0);
+  const upgPrice = getMarketWeaponUpgradePriceTl('rust_revolver', 1);
+  profile = creditTurkishLira(profile, unlockPrice + upgPrice);
+
+  const unlocked = purchaseMarketWeaponUpgrade(profile, 'rust_revolver');
+  assert.equal(unlocked.ok, true);
+  assert.equal(unlocked.action, 'unlock');
+  assert.equal(unlocked.newLevel, 1);
+  assert.equal(unlocked.profile.weaponLevels.rust_revolver, 1);
+  assert.equal(unlocked.profile.weaponLevels.pipe_pistol, 1); // other weapons untouched
+
+  const upgraded = purchaseMarketWeaponUpgrade(unlocked.profile, 'rust_revolver');
+  assert.equal(upgraded.ok, true);
+  assert.equal(upgraded.action, 'upgrade');
+  assert.equal(upgraded.newLevel, 2);
+  assert.equal(upgraded.profile.tlBalance, 0);
+
+  // Max weapon level blocks further purchases
+  const maxedProfile = {
+    ...creditTurkishLira(upgraded.profile, 5000),
+    weaponLevels: { ...upgraded.profile.weaponLevels, pipe_pistol: MAX_WEAPON_UPGRADE_LEVEL },
+  };
+  assert.equal(purchaseMarketWeaponUpgrade(maxedProfile, 'pipe_pistol').reason, 'max_level');
+
+  // Outfit upgrade increments target outfit permanently and unlocks it even at Lv 1
+  const outfitPrice = getMarketOutfitUpgradePriceTl('juggernaut_steel', 1);
+  const outfitRes = purchaseMarketOutfitUpgrade(creditTurkishLira(profile, outfitPrice), 'juggernaut_steel');
+  assert.equal(outfitRes.ok, true);
+  assert.equal(outfitRes.newLevel, 2);
+  assert.equal(outfitRes.profile.outfitLevels.juggernaut_steel, 2);
+  assert.equal(outfitRes.profile.outfitLevels.street_leather, 1);
+  assert.equal(isOutfitUnlocked('juggernaut_steel', 1, outfitRes.profile.outfitLevels), true);
+
+  // Sanitization clamps and preserves permanent weapon & outfit levels
+  const sanitized = sanitizeMarketProfile({
+    ...outfitRes.profile,
+    weaponLevels: { pipe_pistol: 99, rust_revolver: 3 },
+    outfitLevels: { juggernaut_steel: 99, street_leather: 0 },
+  });
+  assert.equal(sanitized.weaponLevels.pipe_pistol, MAX_WEAPON_UPGRADE_LEVEL);
+  assert.equal(sanitized.weaponLevels.rust_revolver, 3);
+  assert.equal(sanitized.outfitLevels.juggernaut_steel, MAX_OUTFIT_UPGRADE_LEVEL);
+  assert.equal(sanitized.outfitLevels.street_leather, 1);
+});
+
+test('+LV Crystal in Market grants permanent +1 Account Level without spending scorePoints', () => {
+  const initialProg = { ...createInitialAccountProgression(), scorePoints: 320, accountLevel: 2 };
+  let profile = createInitialMarketProfile();
+
+  // Blocked without enough TL
+  const denied = purchaseLevelCrystal(profile, initialProg);
+  assert.equal(denied.ok, false);
+  assert.equal(denied.reason, 'insufficient_tl');
+  assert.equal(denied.progression.accountLevel, 2);
+
+  // Purchase with exact TL raises accountLevel by +1 and keeps scorePoints intact
+  profile = creditTurkishLira(profile, LV_CRYSTAL_PRICE_TL);
+  const bought = purchaseLevelCrystal(profile, initialProg);
+  assert.equal(bought.ok, true);
+  assert.equal(bought.profile.tlBalance, 0);
+  assert.equal(bought.progression.accountLevel, 3);
+  assert.equal(bought.progression.scorePoints, 320);
+
+  // Blocked at MAX_ACCOUNT_LEVEL
+  const atMax = purchaseLevelCrystal(creditTurkishLira(profile, 500), {
+    ...bought.progression,
+    accountLevel: MAX_ACCOUNT_LEVEL,
+  });
+  assert.equal(atMax.ok, false);
+  assert.equal(atMax.reason, 'max_level');
 });
 
 test('sanitizeSavedRunSnapshot preserves valid snapshots and rejects corrupted input', () => {

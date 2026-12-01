@@ -942,6 +942,7 @@ export const HouseInteriorModal: React.FC<HouseInteriorModalProps> = ({
   });
   const walkQueueRef = useRef<{ waypoints: Array<{ x: number; y: number }>; pendingKiss?: boolean } | null>(null);
   const keysRef = useRef<Set<string>>(new Set());
+  const joystickRef = useRef<{ dx: number; dy: number }>({ dx: 0, dy: 0 });
   const sessionRef = useRef(session);
   sessionRef.current = session;
   const discoveredIdsRef = useRef<Set<string>>(new Set(session.spots.filter((s) => s.searched).map((s) => s.id)));
@@ -1092,15 +1093,23 @@ export const HouseInteriorModal: React.FC<HouseInteriorModalProps> = ({
       if (keys.has('KeyW') || keys.has('ArrowUp')) vy -= 1;
       if (keys.has('KeyS') || keys.has('ArrowDown')) vy += 1;
 
+      const joy = joystickRef.current;
+      const joyMag = Math.hypot(joy.dx, joy.dy);
+      if (joyMag > 0.08) {
+        vx += joy.dx;
+        vy += joy.dy;
+      }
+
       let moving = false;
       const speedPx = 198;
 
       if (!kissSceneRef.current) {
-        if (vx !== 0 || vy !== 0) {
+        const inputLen = Math.hypot(vx, vy);
+        if (inputLen > 0.08) {
           walkQueueRef.current = null;
-          const len = Math.hypot(vx, vy);
-          const desiredX = p.x + (vx / len) * speedPx * dt;
-          const desiredY = p.y + (vy / len) * speedPx * dt;
+          const scale = inputLen > 1 ? 1 / inputLen : 1;
+          const desiredX = p.x + vx * scale * speedPx * dt;
+          const desiredY = p.y + vy * scale * speedPx * dt;
           const resolved = resolveHouseMovement(desiredX, desiredY, floorplan);
           p.x = resolved.x;
           p.y = resolved.y;
@@ -1330,35 +1339,48 @@ export const HouseInteriorModal: React.FC<HouseInteriorModalProps> = ({
     };
   }, [signalState.tier]);
 
+  const handleJoystickMove = useCallback((dx: number, dy: number) => {
+    joystickRef.current = { dx, dy };
+    if (Math.hypot(dx, dy) > 0.08) {
+      walkQueueRef.current = null;
+    }
+  }, []);
+
   return (
     <div
-      className="fixed inset-0 z-40 flex items-center justify-center bg-black/88 p-2 sm:p-4 overflow-y-auto"
+      className="fixed inset-0 z-40 flex items-center justify-center bg-black/88 p-1.5 sm:p-4 short:p-1.5 overflow-y-auto"
+      style={{
+        paddingTop: 'max(0.375rem, env(safe-area-inset-top))',
+        paddingBottom: 'max(0.375rem, env(safe-area-inset-bottom))',
+        paddingLeft: 'max(0.375rem, env(safe-area-inset-left))',
+        paddingRight: 'max(0.375rem, env(safe-area-inset-right))',
+      }}
       role="dialog"
       aria-modal="true"
       aria-label={session.roomTitle}
       data-testid="house-interior-modal"
     >
-      <div className="w-full max-w-6xl bg-[#111214] border border-[#3a332a] rounded-xl shadow-[0_24px_80px_rgba(0,0,0,0.88)] overflow-hidden flex flex-col max-h-[95vh]">
+      <div className="w-full max-w-6xl bg-[#111214] border border-[#3a332a] rounded-xl shadow-[0_24px_80px_rgba(0,0,0,0.88)] overflow-hidden flex flex-col max-h-[96vh]">
         {/* Top Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-3 px-4 sm:px-5 py-2.5 bg-[#171512] border-b border-[#2d2720] shrink-0">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-8 h-8 rounded-lg bg-[#272017] border border-[#5c4830] flex items-center justify-center text-[#f2c14e] shrink-0">
-              <Home className="w-4 h-4" />
+        <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3 px-3 sm:px-5 py-2 sm:py-2.5 bg-[#171512] border-b border-[#2d2720] shrink-0">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+            <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-[#272017] border border-[#5c4830] flex items-center justify-center text-[#f2c14e] shrink-0">
+              <Home className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
             </div>
             <div className="min-w-0">
-              <h2 className="font-display text-lg font-bold tracking-wide uppercase text-[#f7eee0] leading-tight truncate">
+              <h2 className="font-display text-base sm:text-lg font-bold tracking-wide uppercase text-[#f7eee0] leading-tight truncate">
                 {session.roomTitle} · <span className="text-[#f2c14e]">{currentRoomName}</span>
               </h2>
-              <p className="text-xs text-[#b7aa96] truncate">
-                Odaları gez (WASD / Tıkla) · Sinyal Takip Cihazı ile gizli eşyaları yaklaşınca bul
+              <p className="hidden sm:block short:hidden text-xs text-[#b7aa96] truncate">
+                Odaları gez (Joystick / WASD / Tıkla) · Sinyal Takip Cihazı ile gizli eşyaları yaklaşınca bul
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-3 text-xs">
-            <div className="flex items-center gap-1.5 text-[#8affdc] font-semibold">
-              <ShieldCheck className="w-4 h-4 shrink-0" />
-              <span>{t.safeHousePaused}</span>
+          <div className="flex items-center gap-2 sm:gap-3 text-[11px] sm:text-xs">
+            <div className="flex items-center gap-1 text-[#8affdc] font-semibold">
+              <ShieldCheck className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+              <span className="truncate max-w-[130px] sm:max-w-none">{t.safeHousePaused}</span>
             </div>
             <div className="hidden sm:flex items-center gap-1.5 text-[#f2c14e] font-bold tabular-nums bg-[#201b14] border border-[#3d3223] px-2.5 py-1 rounded-md">
               <span>{coins}</span>
@@ -1544,10 +1566,17 @@ export const HouseInteriorModal: React.FC<HouseInteriorModalProps> = ({
                 </div>
               )}
 
+              {/* Touch Virtual Movement Joystick for Android / Mobile / Tablet inside the house */}
+              {!kissSceneOpen && (
+                <div className="flex lg:hidden short:flex [@media(pointer:coarse)]:flex absolute bottom-2.5 left-2.5 sm:bottom-3.5 sm:left-3.5 z-30 pointer-events-none">
+                  <HouseVirtualJoystick onMove={handleJoystickMove} />
+                </div>
+              )}
+
               {/* Bottom overlay reward log inside house */}
               {session.lastEventText && !kissSceneOpen && (
                 <div
-                  className={`absolute bottom-3 left-3 right-3 z-30 px-3.5 py-2 rounded-lg border flex items-center gap-2.5 shadow-lg ${
+                  className={`absolute bottom-2.5 left-[96px] sm:left-[114px] lg:left-3 right-2.5 sm:right-3 z-30 px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-lg border flex items-center gap-2 shadow-lg ${
                     session.lastEventKind === 'kiss'
                       ? 'bg-[#2a1320]/95 border-[#e86b99] text-[#ffe4ee]'
                       : 'bg-[#161a14]/95 border-[#7dc95e] text-[#e9f8e1]'
@@ -1559,7 +1588,7 @@ export const HouseInteriorModal: React.FC<HouseInteriorModalProps> = ({
                   ) : (
                     <Sparkles className="w-4 h-4 text-[#f2c14e] shrink-0" />
                   )}
-                  <span className="text-xs sm:text-sm font-semibold">{session.lastEventText}</span>
+                  <span className="text-[11px] sm:text-sm font-semibold leading-snug">{session.lastEventText}</span>
                 </div>
               )}
             </div>
@@ -1724,3 +1753,100 @@ export const HouseInteriorModal: React.FC<HouseInteriorModalProps> = ({
     </div>
   );
 };
+
+function HouseVirtualJoystick({ onMove }: { onMove: (dx: number, dy: number) => void }) {
+  const padRef = useRef<HTMLDivElement | null>(null);
+  const pointerIdRef = useRef<number | null>(null);
+  const [knob, setKnob] = useState({ x: 0, y: 0, active: false });
+
+  useEffect(() => {
+    return () => {
+      onMove(0, 0);
+    };
+  }, [onMove]);
+
+  const updateFromClient = (clientX: number, clientY: number) => {
+    const el = padRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const maxRadius = Math.max(24, rect.width * 0.34);
+    const cx = rect.left + rect.width * 0.5;
+    const cy = rect.top + rect.height * 0.5;
+    const dx = clientX - cx;
+    const dy = clientY - cy;
+    const dist = Math.hypot(dx, dy);
+    const clampedDist = Math.min(maxRadius, dist);
+    const angle = Math.atan2(dy, dx);
+    const kx = dist > 2 ? Math.cos(angle) * clampedDist : 0;
+    const ky = dist > 2 ? Math.sin(angle) * clampedDist : 0;
+    setKnob({ x: kx, y: ky, active: true });
+    onMove(kx / maxRadius, ky / maxRadius);
+  };
+
+  const reset = () => {
+    pointerIdRef.current = null;
+    setKnob({ x: 0, y: 0, active: false });
+    onMove(0, 0);
+  };
+
+  return (
+    <div
+      ref={padRef}
+      role="application"
+      aria-label="Ev İçi Yönlendirme Joystiği"
+      data-testid="house-touch-joystick"
+      onClick={(e) => e.stopPropagation()}
+      onPointerDown={(e) => {
+        e.stopPropagation();
+        if (pointerIdRef.current !== null) return;
+        pointerIdRef.current = e.pointerId;
+        e.currentTarget.setPointerCapture(e.pointerId);
+        updateFromClient(e.clientX, e.clientY);
+      }}
+      onPointerMove={(e) => {
+        e.stopPropagation();
+        if (pointerIdRef.current !== e.pointerId) return;
+        updateFromClient(e.clientX, e.clientY);
+      }}
+      onPointerUp={(e) => {
+        e.stopPropagation();
+        if (pointerIdRef.current !== e.pointerId) return;
+        reset();
+      }}
+      onPointerCancel={(e) => {
+        e.stopPropagation();
+        if (pointerIdRef.current !== e.pointerId) return;
+        reset();
+      }}
+      onLostPointerCapture={() => {
+        if (pointerIdRef.current !== null) {
+          reset();
+        }
+      }}
+      className="pointer-events-auto relative w-[80px] h-[80px] sm:w-[94px] sm:h-[94px] short:w-[74px] short:h-[74px] rounded-full bg-[#121618]/68 border-2 border-[#6be8c3]/55 flex items-center justify-center touch-none select-none shadow-[0_6px_18px_rgba(0,0,0,0.62)] backdrop-blur-[2px]"
+    >
+      {/* Subtle cardinal direction ticks */}
+      <span aria-hidden="true" className="absolute top-1.5 text-[8px] leading-none text-[#8ef0d2]/70 font-bold">
+        ▲
+      </span>
+      <span aria-hidden="true" className="absolute bottom-1.5 text-[8px] leading-none text-[#8ef0d2]/70 font-bold">
+        ▼
+      </span>
+      <span aria-hidden="true" className="absolute left-1.5 text-[8px] leading-none text-[#8ef0d2]/70 font-bold">
+        ◀
+      </span>
+      <span aria-hidden="true" className="absolute right-1.5 text-[8px] leading-none text-[#8ef0d2]/70 font-bold">
+        ▶
+      </span>
+      <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-full border border-[#3d574f]/75" />
+      <div
+        className={`absolute w-8 h-8 sm:w-10 sm:h-10 rounded-full border-2 shadow-md transition-colors ${
+          knob.active
+            ? 'bg-[#c98b34]/95 border-[#f7cf6a]'
+            : 'bg-[#21332d]/90 border-[#6be8c3]/80'
+        }`}
+        style={{ transform: `translate(${knob.x}px, ${knob.y}px)` }}
+      />
+    </div>
+  );
+}

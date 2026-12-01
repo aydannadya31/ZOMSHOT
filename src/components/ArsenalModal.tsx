@@ -63,7 +63,9 @@ export function ArsenalModal({
   const isTr = language === 'tr';
 
   const unlockedWeaponCount = WEAPONS_CATALOG.filter((w) => isWeaponUnlocked(weaponLevels, w.id)).length;
-  const unlockedOutfitCount = OUTFITS_CATALOG.filter((o) => isOutfitUnlocked(o.id, highestLevelReached)).length;
+  const unlockedOutfitCount = OUTFITS_CATALOG.filter((o) =>
+    isOutfitUnlocked(o.id, highestLevelReached, outfitLevels)
+  ).length;
 
   return (
     <div
@@ -344,7 +346,7 @@ export function ArsenalModal({
 
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3" data-testid="arsenal-outfits-grid">
                 {OUTFITS_CATALOG.map((outfit) => {
-                  const unlocked = isOutfitUnlocked(outfit.id, highestLevelReached);
+                  const unlocked = isOutfitUnlocked(outfit.id, highestLevelReached, outfitLevels);
                   const equipped = equippedOutfitId === outfit.id;
                   const lv = Math.max(1, outfitLevels[outfit.id] ?? 1);
                   const isMax = lv >= MAX_OUTFIT_UPGRADE_LEVEL;

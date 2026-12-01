@@ -180,4 +180,28 @@ test('buildUserCloudSavePayload produces only keys permitted by isValidUserProfi
       `updateDoc payload key "${key}" is NOT in users update changedKeys allowlist in firestore.rules`
     );
   }
+
+  const compatPayload = buildUserCloudUpdatePayload(
+    {
+      uid: 'UpR0jYKsyeOzazUHtEHrv3VNINn2',
+      displayName: 'A G',
+      email: 'aydannadya31@gmail.com',
+      photoURL: 'https://lh3.googleusercontent.com/a/example=s96-c',
+    },
+    {
+      bestScore: 1200,
+      highestRound: 3,
+      totalKills: 85,
+      savedCoins: 140,
+      selectedHunter: 'male',
+      characterSkinId: 'default',
+      settings: { ...DEFAULT_GAME_SETTINGS, bloodFilterEnabled: false, hordeFrequency: 'high' },
+    },
+    'TS_UPDATE',
+    { omitHordeFrequency: true, omitBloodFilter: true }
+  );
+  assert.equal('hordeFrequency' in compatPayload, false, 'compat fallback must omit hordeFrequency');
+  assert.equal('bloodFilterEnabled' in compatPayload, false, 'compat fallback must omit bloodFilterEnabled');
+  assert.equal('uid' in compatPayload, false, 'compat fallback must omit immutable uid');
+  assert.equal('createdAt' in compatPayload, false, 'compat fallback must omit immutable createdAt');
 });

@@ -1,4 +1,23 @@
 import {
+  applyLevelCrystalBoost,
+  MAX_ACCOUNT_LEVEL,
+  type AccountProgressionState,
+} from './accountLevel';
+import {
+  createInitialOutfitLevels,
+  createInitialWeaponLevels,
+  MAX_OUTFIT_UPGRADE_LEVEL,
+  MAX_WEAPON_UPGRADE_LEVEL,
+  OUTFIT_MAP,
+  OUTFITS_CATALOG,
+  WEAPON_MAP,
+  WEAPONS_CATALOG,
+  type OutfitId,
+  type OutfitLevelsMap,
+  type WeaponId,
+  type WeaponLevelsMap,
+} from './arsenal';
+import {
   ALL_GAME_MAP_IDS,
   GAME_MAP_BY_ID,
   isMapUnlocked,
@@ -6,7 +25,7 @@ import {
   type GameMapId,
 } from './maps';
 
-export type MarketProductId = 'extra_life';
+export type MarketProductId = 'extra_life' | 'lv_crystal';
 
 export interface MarketProductSpec {
   id: MarketProductId;
@@ -18,10 +37,26 @@ export interface MarketProductSpec {
   detailEn: string;
   priceTl: number;
   maxStock: number;
-  category: 'survival';
+  category: 'survival' | 'progression';
 }
 
+export const LV_CRYSTAL_PRICE_TL = 150;
+
 export const MARKET_PRODUCTS: readonly MarketProductSpec[] = [
+  {
+    id: 'lv_crystal',
+    nameTr: '+LV Kristali (+1 Seviye)',
+    nameEn: '+LV Crystal (+1 Level)',
+    shortDescTr: 'Kalıcı Avcı Seviyeni puan harcamadan anında +1 artırır.',
+    shortDescEn: 'Instantly raises your permanent Hunter Level by +1 without spending points.',
+    detailTr:
+      'Her +LV Kristali hesabına kalıcı +1 Seviye ekler (+12 Can, +8 Kalkan, +%4 Hasar, +%1.5 Hız, +15 Başlangıç Altını ve yeni kıyafet kilitleri).',
+    detailEn:
+      'Each +LV Crystal grants +1 permanent Level (+12 HP, +8 Shield, +4% Damage, +1.5% Speed, +15 Starting Gold, and higher outfit unlocks).',
+    priceTl: LV_CRYSTAL_PRICE_TL,
+    maxStock: MAX_ACCOUNT_LEVEL,
+    category: 'progression',
+  },
   {
     id: 'extra_life',
     nameTr: 'Ekstra Can Hakkı (+1 Can)',
@@ -51,6 +86,8 @@ export interface MarketProfileState {
   ownedExtraLives: number; // Extra life stock (0..10)
   unlockedMapIds: GameMapId[]; // Always includes 'standard'
   selectedMapId: GameMapId; // Always one of unlockedMapIds
+  weaponLevels: WeaponLevelsMap; // Permanent weapon levels purchased in Market
+  outfitLevels: OutfitLevelsMap; // Permanent outfit levels purchased in Market
 }
 
 export const MARKET_PROFILE_STORAGE_KEY = 'zomshot_market_profile_v1';
@@ -61,7 +98,36 @@ export function createInitialMarketProfile(): MarketProfileState {
     ownedExtraLives: 0,
     unlockedMapIds: ['standard'],
     selectedMapId: 'standard',
+    weaponLevels: createInitialWeaponLevels(),
+    outfitLevels: createInitialOutfitLevels(),
   };
+}
+
+function sanitizeWeaponLevelsMap(raw: unknown): WeaponLevelsMap {
+  const base = createInitialWeaponLevels();
+  if (!raw || typeof raw !== 'object') return base;
+  const r = raw as Record<string, unknown>;
+  for (const spec of WEAPONS_CATALOG) {
+    const val = Number(r[spec.id]);
+    const minLv = spec.unlockCost === 0 ? 1 : 0;
+    if (Number.isFinite(val)) {
+      base[spec.id] = Math.max(minLv, Math.min(MAX_WEAPON_UPGRADE_LEVEL, Math.floor(val)));
+    }
+  }
+  return base;
+}
+
+function sanitizeOutfitLevelsMap(raw: unknown): OutfitLevelsMap {
+  const base = createInitialOutfitLevels();
+  if (!raw || typeof raw !== 'object') return base;
+  const r = raw as Record<string, unknown>;
+  for (const spec of OUTFITS_CATALOG) {
+    const val = Number(r[spec.id]);
+    if (Number.isFinite(val)) {
+      base[spec.id] = Math.max(1, Math.min(MAX_OUTFIT_UPGRADE_LEVEL, Math.floor(val)));
+    }
+  }
+  return base;
 }
 
 export function sanitizeMarketProfile(raw: unknown): MarketProfileState {
@@ -95,6 +161,8 @@ export function sanitizeMarketProfile(raw: unknown): MarketProfileState {
     ownedExtraLives,
     unlockedMapIds,
     selectedMapId,
+    weaponLevels: sanitizeWeaponLevelsMap(r.weaponLevels),
+    outfitLevels: sanitizeOutfitLevelsMap(r.outfitLevels),
   };
 }
 
@@ -132,6 +200,164 @@ export function creditTurkishLira(
   return {
     ...profile,
     tlBalance: Math.min(10_000_000, profile.tlBalance + add),
+  };
+}
+
+/**
+ * TL price to unlock (Lv.0 -> Lv.1) or permanently upgrade (Lv.N -> Lv.N+1) an individual weapon in the Market.
+ */
+export function getMarketWeaponUpgradePriceTl(weaponId: WeaponId, currentLevel: number): number {
+  const spec = WEAPON_MAP[weaponId];
+  if (!spec) return 0;
+  const lv = Math.max(0, Math.floor(currentLevel));
+  if (lv >= MAX_WEAPON_UPGRADE_LEVEL) return 0;
+  if (lv === 0) {
+    // Unlocking a higher-tier weapon permanently in TL
+    return Math.max(60, Math.round((spec.unlockCost * 0.45) / 5) * 5);
+  }
+  const base = 35 + spec.index * 15;
+  const step = 20 + spec.index * 5;
+  return Math.round((base + (lv - 1) * step) / 5) * 5;
+}
+
+/**
+ * TL price to permanently upgrade (Lv.N -> Lv.N+1) an individual outfit in the Market.
+ */
+export function getMarketOutfitUpgradePriceTl(outfitId: OutfitId, currentLevel: number): number {
+  const spec = OUTFIT_MAP[outfitId];
+  if (!spec) return 0;
+  const lv = Math.max(1, Math.floor(currentLevel));
+  if (lv >= MAX_OUTFIT_UPGRADE_LEVEL) return 0;
+  const base = 35 + spec.index * 14;
+  const step = 18 + spec.index * 5;
+  return Math.round((base + (lv - 1) * step) / 5) * 5;
+}
+
+export function purchaseMarketWeaponUpgrade(
+  profile: MarketProfileState,
+  weaponId: WeaponId
+): {
+  ok: boolean;
+  profile: MarketProfileState;
+  newLevel: number;
+  priceTl: number;
+  action: 'unlock' | 'upgrade' | 'none';
+  reason?: 'insufficient_tl' | 'max_level';
+} {
+  const currentLv = Math.max(0, Math.floor(profile.weaponLevels[weaponId] ?? 0));
+  if (currentLv >= MAX_WEAPON_UPGRADE_LEVEL) {
+    return {
+      ok: false,
+      profile,
+      newLevel: currentLv,
+      priceTl: 0,
+      action: 'none',
+      reason: 'max_level',
+    };
+  }
+  const priceTl = getMarketWeaponUpgradePriceTl(weaponId, currentLv);
+  if (priceTl <= 0 || profile.tlBalance < priceTl) {
+    return {
+      ok: false,
+      profile,
+      newLevel: currentLv,
+      priceTl,
+      action: 'none',
+      reason: 'insufficient_tl',
+    };
+  }
+  const nextLv = Math.min(MAX_WEAPON_UPGRADE_LEVEL, currentLv + 1);
+  return {
+    ok: true,
+    priceTl,
+    newLevel: nextLv,
+    action: currentLv === 0 ? 'unlock' : 'upgrade',
+    profile: {
+      ...profile,
+      tlBalance: profile.tlBalance - priceTl,
+      weaponLevels: {
+        ...profile.weaponLevels,
+        [weaponId]: nextLv,
+      },
+    },
+  };
+}
+
+export function purchaseMarketOutfitUpgrade(
+  profile: MarketProfileState,
+  outfitId: OutfitId
+): {
+  ok: boolean;
+  profile: MarketProfileState;
+  newLevel: number;
+  priceTl: number;
+  reason?: 'insufficient_tl' | 'max_level';
+} {
+  const currentLv = Math.max(1, Math.floor(profile.outfitLevels[outfitId] ?? 1));
+  if (currentLv >= MAX_OUTFIT_UPGRADE_LEVEL) {
+    return {
+      ok: false,
+      profile,
+      newLevel: currentLv,
+      priceTl: 0,
+      reason: 'max_level',
+    };
+  }
+  const priceTl = getMarketOutfitUpgradePriceTl(outfitId, currentLv);
+  if (priceTl <= 0 || profile.tlBalance < priceTl) {
+    return {
+      ok: false,
+      profile,
+      newLevel: currentLv,
+      priceTl,
+      reason: 'insufficient_tl',
+    };
+  }
+  const nextLv = Math.min(MAX_OUTFIT_UPGRADE_LEVEL, currentLv + 1);
+  return {
+    ok: true,
+    priceTl,
+    newLevel: nextLv,
+    profile: {
+      ...profile,
+      tlBalance: profile.tlBalance - priceTl,
+      outfitLevels: {
+        ...profile.outfitLevels,
+        [outfitId]: nextLv,
+      },
+    },
+  };
+}
+
+export function purchaseLevelCrystal(
+  profile: MarketProfileState,
+  progression: AccountProgressionState
+): {
+  ok: boolean;
+  profile: MarketProfileState;
+  progression: AccountProgressionState;
+  priceTl: number;
+  reason?: 'insufficient_tl' | 'max_level';
+} {
+  const priceTl = MARKET_PRODUCT_BY_ID.lv_crystal.priceTl;
+  if (progression.accountLevel >= MAX_ACCOUNT_LEVEL) {
+    return { ok: false, profile, progression, priceTl, reason: 'max_level' };
+  }
+  if (profile.tlBalance < priceTl) {
+    return { ok: false, profile, progression, priceTl, reason: 'insufficient_tl' };
+  }
+  const boosted = applyLevelCrystalBoost(progression);
+  if (!boosted.ok) {
+    return { ok: false, profile, progression, priceTl, reason: 'max_level' };
+  }
+  return {
+    ok: true,
+    priceTl,
+    profile: {
+      ...profile,
+      tlBalance: profile.tlBalance - priceTl,
+    },
+    progression: boosted.state,
   };
 }
 
@@ -235,10 +461,27 @@ export function mergeMarketProfiles(
       ? localProfile.selectedMapId
       : 'standard';
 
+  const weaponLevels = createInitialWeaponLevels();
+  for (const spec of WEAPONS_CATALOG) {
+    weaponLevels[spec.id] = Math.max(
+      localProfile.weaponLevels?.[spec.id] ?? weaponLevels[spec.id],
+      cloudProfile.weaponLevels?.[spec.id] ?? weaponLevels[spec.id]
+    );
+  }
+  const outfitLevels = createInitialOutfitLevels();
+  for (const spec of OUTFITS_CATALOG) {
+    outfitLevels[spec.id] = Math.max(
+      localProfile.outfitLevels?.[spec.id] ?? 1,
+      cloudProfile.outfitLevels?.[spec.id] ?? 1
+    );
+  }
+
   return {
     tlBalance: Math.max(localProfile.tlBalance, cloudProfile.tlBalance),
     ownedExtraLives: Math.max(localProfile.ownedExtraLives, cloudProfile.ownedExtraLives),
     unlockedMapIds,
     selectedMapId,
+    weaponLevels,
+    outfitLevels,
   };
 }

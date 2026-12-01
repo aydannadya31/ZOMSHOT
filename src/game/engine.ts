@@ -14,6 +14,7 @@ import {
   type AchievementsProfileState,
 } from './achievements';
 import {
+  OUTFITS_CATALOG,
   OUTFIT_MAP,
   WEAPONS_CATALOG,
   applyOutfitUpgrade,
@@ -267,8 +268,10 @@ export class GameEngine {
   private upgrades: UpgradeLevels = createInitialUpgrades();
   private equippedWeaponId: WeaponId = 'pipe_pistol';
   private weaponLevels: WeaponLevelsMap = createInitialWeaponLevels();
+  private marketWeaponLevels: WeaponLevelsMap = createInitialWeaponLevels();
   private equippedOutfitId: OutfitId = 'street_leather';
   private outfitLevels: OutfitLevelsMap = createInitialOutfitLevels();
+  private marketOutfitLevels: OutfitLevelsMap = createInitialOutfitLevels();
   private cachedNightVignette: CanvasGradient | null = null;
   private cachedVigW = 0;
   private cachedVigH = 0;
@@ -755,6 +758,52 @@ export class GameEngine {
     this.pushHudSnapshot();
   }
 
+  public setMarketArsenalLevels(
+    weaponLevels: WeaponLevelsMap,
+    outfitLevels: OutfitLevelsMap
+  ): void {
+    const prevMaxHp = Math.max(1, this.player.maxHp);
+    const prevMaxShield = Math.max(1, this.player.maxShield);
+
+    this.marketWeaponLevels = { ...weaponLevels };
+    this.marketOutfitLevels = { ...outfitLevels };
+
+    for (const w of WEAPONS_CATALOG) {
+      this.weaponLevels[w.id] = Math.max(
+        this.weaponLevels[w.id] ?? 0,
+        this.marketWeaponLevels[w.id] ?? 0
+      );
+    }
+    for (const o of OUTFITS_CATALOG) {
+      this.outfitLevels[o.id] = Math.max(
+        this.outfitLevels[o.id] ?? 1,
+        this.marketOutfitLevels[o.id] ?? 1
+      );
+    }
+
+    const stats = this.getEffectivePlayerStats(
+      this.player.weaponBoostTimer > 0,
+      this.player.speedBoostTimer > 0
+    );
+    if (this.phase === 'title') {
+      this.player.maxHp = stats.maxHp;
+      this.player.hp = stats.maxHp;
+      this.player.displayHp = stats.maxHp;
+      this.player.maxShield = stats.maxShield;
+      this.player.shield = stats.maxShield;
+      this.render();
+    } else {
+      const hpGain = Math.max(0, stats.maxHp - prevMaxHp);
+      const shieldGain = Math.max(0, stats.maxShield - prevMaxShield);
+      this.player.maxHp = stats.maxHp;
+      this.player.hp = Math.min(stats.maxHp, this.player.hp + hpGain);
+      this.player.displayHp = Math.max(this.player.displayHp, this.player.hp);
+      this.player.maxShield = stats.maxShield;
+      this.player.shield = Math.min(stats.maxShield, this.player.shield + shieldGain);
+    }
+    this.pushHudSnapshot();
+  }
+
   private flushEarnedScorePoints(): void {
     const current = Math.max(0, Math.round(this.score));
     const delta = current - this.bankedRunScore;
@@ -847,7 +896,8 @@ export class GameEngine {
   }
 
   public equipOutfit(outfitId: OutfitId): boolean {
-    if (!isOutfitUnlocked(outfitId, this.highestLevelReached)) return false;
+    const unlockedByMarket = (this.marketOutfitLevels[outfitId] ?? 1) > 1;
+    if (!unlockedByMarket && !isOutfitUnlocked(outfitId, this.highestLevelReached)) return false;
     if (this.equippedOutfitId === outfitId) return true;
     const prevMaxHp = Math.max(1, this.player.maxHp);
     const prevMaxShield = Math.max(1, this.player.maxShield);
@@ -1106,8 +1156,8 @@ export class GameEngine {
     this.persistHighestLevel(Math.max(this.round, this.accountLevel));
     this.timeWatchCharges = this.startWatchOverride;
     this.zombieInspection = null;
-    this.weaponLevels = createInitialWeaponLevels();
-    this.outfitLevels = createInitialOutfitLevels();
+    this.weaponLevels = { ...this.marketWeaponLevels };
+    this.outfitLevels = { ...this.marketOutfitLevels };
     if (!isWeaponUnlocked(this.weaponLevels, this.equippedWeaponId)) {
       this.equippedWeaponId = 'pipe_pistol';
     }
@@ -1822,8 +1872,10 @@ export class GameEngine {
     this.characterSkinId = 'default';
     this.equippedWeaponId = 'pipe_pistol';
     this.weaponLevels = createInitialWeaponLevels();
+    this.marketWeaponLevels = createInitialWeaponLevels();
     this.equippedOutfitId = 'street_leather';
     this.outfitLevels = createInitialOutfitLevels();
+    this.marketOutfitLevels = createInitialOutfitLevels();
     this.upgrades = createInitialUpgrades();
     this.timeWatchCharges = 0;
     this.zombieInspection = null;

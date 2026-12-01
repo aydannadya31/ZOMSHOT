@@ -81,6 +81,13 @@ jobs:
             npx cap add android
           fi
           npx cap sync android
+      - name: Apply custom Zomshot Android launcher icons
+        run: |
+          if [ -d "android-icons" ]; then
+            cp -rf android-icons/mipmap-* android/app/src/main/res/
+            mkdir -p android/app/src/main/res/values
+            cp -f android-icons/values/ic_launcher_background.xml android/app/src/main/res/values/ic_launcher_background.xml
+          fi
       - name: Fix kotlin duplicate class exclusion
         run: |
           printf 'allprojects {\n    configurations.all {\n        exclude group: '\''org.jetbrains.kotlin'\'', module: '\''kotlin-stdlib-jdk7'\''\n        exclude group: '\''org.jetbrains.kotlin'\'', module: '\''kotlin-stdlib-jdk8'\''\n    }\n}\n' > android/init-excludes.gradle

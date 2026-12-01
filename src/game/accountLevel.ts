@@ -152,6 +152,27 @@ export function purchaseAccountLevel(state: AccountProgressionState): {
 }
 
 /**
+ * Grants +1 permanent Account Level immediately when a "+LV" Crystal is purchased from the Game Market.
+ * Does not deduct spendable scorePoints and respects MAX_ACCOUNT_LEVEL.
+ */
+export function applyLevelCrystalBoost(state: AccountProgressionState): {
+  ok: boolean;
+  state: AccountProgressionState;
+  reason?: 'max_level';
+} {
+  if (state.accountLevel >= MAX_ACCOUNT_LEVEL) {
+    return { ok: false, state, reason: 'max_level' };
+  }
+  return {
+    ok: true,
+    state: {
+      ...state,
+      accountLevel: Math.min(MAX_ACCOUNT_LEVEL, state.accountLevel + 1),
+    },
+  };
+}
+
+/**
  * Computes development score combining permanent purchased levels, highest round survived,
  * and unlocked arena maps.
  */

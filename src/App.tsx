@@ -8,7 +8,7 @@ import { ArsenalModal } from './components/ArsenalModal';
 import { GameHUD } from './components/GameHUD';
 import { HouseInteriorModal } from './components/HouseInteriorModal';
 import { MapsModal } from './components/MapsModal';
-import { MarketModal } from './components/MarketModal';
+import { MarketModal, type MarketModalTab } from './components/MarketModal';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { SettingsModal } from './components/SettingsModal';
 import { ShopModal } from './components/ShopModal';
@@ -72,8 +72,11 @@ import {
   creditTurkishLira,
   loadMarketProfile,
   mergeMarketProfiles,
+  purchaseLevelCrystal,
   purchaseMapLicense,
+  purchaseMarketOutfitUpgrade,
   purchaseMarketProduct,
+  purchaseMarketWeaponUpgrade,
   saveMarketProfile,
   selectUnlockedMap,
   type MarketProductId,
@@ -262,7 +265,7 @@ export default function App() {
     open: false,
     tab: 'weapons',
   });
-  const [marketModal, setMarketModal] = useState<{ open: boolean; tab: 'products' | 'maps' }>({
+  const [marketModal, setMarketModal] = useState<{ open: boolean; tab: MarketModalTab }>({
     open: false,
     tab: 'products',
   });
@@ -485,6 +488,10 @@ export default function App() {
             setMarketProfile(mergedMarket);
             engineRef.current?.setSelectedMap(mergedMarket.selectedMapId);
             engineRef.current?.setMarketExtraLives(mergedMarket.ownedExtraLives);
+            engineRef.current?.setMarketArsenalLevels(
+              mergedMarket.weaponLevels,
+              mergedMarket.outfitLevels
+            );
 
             // Sync continuous mission progress from cloud if ahead
             engineRef.current?.syncContinuousMissionFromCloud(saved.continuousMission);
@@ -684,6 +691,10 @@ export default function App() {
     engine.applySettings(settingsRef.current);
     engine.setSelectedMap(marketProfileRef.current.selectedMapId);
     engine.setMarketExtraLives(marketProfileRef.current.ownedExtraLives);
+    engine.setMarketArsenalLevels(
+      marketProfileRef.current.weaponLevels,
+      marketProfileRef.current.outfitLevels
+    );
     engine.syncAchievementsProfile(achievementsProfileRef.current);
     engine.setAccountLevel(accountProgressionRef.current.accountLevel);
     engine.startLoop();
@@ -835,7 +846,7 @@ export default function App() {
     }
   };
 
-  const handleOpenMarket = (tab: 'products' | 'maps' = 'products') => {
+  const handleOpenMarket = (tab: MarketModalTab = 'products') => {
     setMapsModalOpen(false);
     setMarketModal({ open: true, tab });
   };
@@ -850,6 +861,52 @@ export default function App() {
       void persistCloudProgress({ marketProfile: res.profile });
     }
     return { ok: res.ok, reason: res.reason };
+  };
+
+  const handleBuyLevelCrystal = () => {
+    const res = purchaseLevelCrystal(marketProfileRef.current, accountProgressionRef.current);
+    if (res.ok) {
+      marketProfileRef.current = res.profile;
+      saveMarketProfile(res.profile);
+      setMarketProfile(res.profile);
+
+      accountProgressionRef.current = res.progression;
+      saveAccountProgression(res.progression);
+      setAccountProgression(res.progression);
+      engineRef.current?.setAccountLevel(res.progression.accountLevel);
+
+      void persistCloudProgress({
+        marketProfile: res.profile,
+        accountProgression: res.progression,
+      });
+    }
+    return { ok: res.ok, reason: res.reason };
+  };
+
+  const handleBuyMarketWeaponUpgrade = (weaponId: WeaponId) => {
+    const res = purchaseMarketWeaponUpgrade(marketProfileRef.current, weaponId);
+    if (res.ok) {
+      marketProfileRef.current = res.profile;
+      saveMarketProfile(res.profile);
+      setMarketProfile(res.profile);
+      engineRef.current?.setMarketArsenalLevels(res.profile.weaponLevels, res.profile.outfitLevels);
+      engineRef.current?.equipWeapon(weaponId);
+      void persistCloudProgress({ marketProfile: res.profile });
+    }
+    return { ok: res.ok, newLevel: res.newLevel, action: res.action, reason: res.reason };
+  };
+
+  const handleBuyMarketOutfitUpgrade = (outfitId: OutfitId) => {
+    const res = purchaseMarketOutfitUpgrade(marketProfileRef.current, outfitId);
+    if (res.ok) {
+      marketProfileRef.current = res.profile;
+      saveMarketProfile(res.profile);
+      setMarketProfile(res.profile);
+      engineRef.current?.setMarketArsenalLevels(res.profile.weaponLevels, res.profile.outfitLevels);
+      engineRef.current?.equipOutfit(outfitId);
+      void persistCloudProgress({ marketProfile: res.profile });
+    }
+    return { ok: res.ok, newLevel: res.newLevel, reason: res.reason };
   };
 
   const handleBuyMapLicense = (mapId: GameMapId) => {
@@ -963,6 +1020,10 @@ export default function App() {
     engineRef.current?.setSelectedCharacter(selectedHunter, 'default');
     engineRef.current?.setSelectedMap(marketProfileRef.current.selectedMapId);
     engineRef.current?.setMarketExtraLives(marketProfileRef.current.ownedExtraLives);
+    engineRef.current?.setMarketArsenalLevels(
+      marketProfileRef.current.weaponLevels,
+      marketProfileRef.current.outfitLevels
+    );
     engineRef.current?.setAccountLevel(accountProgressionRef.current.accountLevel);
     engineRef.current?.applySettings(settings);
     engineRef.current?.startNewRun();
@@ -1300,9 +1361,13 @@ export default function App() {
       {marketModal.open && (
         <MarketModal
           profile={marketProfile}
+          accountProgression={accountProgression}
           language={settings.language}
           initialTab={marketModal.tab}
           onBuyProduct={handleBuyMarketProduct}
+          onBuyLevelCrystal={handleBuyLevelCrystal}
+          onBuyWeaponUpgrade={handleBuyMarketWeaponUpgrade}
+          onBuyOutfitUpgrade={handleBuyMarketOutfitUpgrade}
           onBuyMap={handleBuyMapLicense}
           onSelectMapAndClose={handleSelectMapAndCloseMarket}
           onClose={() => setMarketModal((prev) => ({ ...prev, open: false }))}

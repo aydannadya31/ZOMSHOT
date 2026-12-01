@@ -87,7 +87,7 @@ export function GameHUD({
 
   return (
     <div
-      className="fixed inset-0 pointer-events-none z-20 flex flex-col justify-between p-2.5 sm:p-4"
+      className="fixed inset-0 pointer-events-none z-20 flex flex-col justify-between p-1.5 sm:p-3 lg:p-4 short:p-1.5 pt-[max(0.375rem,env(safe-area-inset-top))] pb-[max(0.375rem,env(safe-area-inset-bottom))] pl-[max(0.375rem,env(safe-area-inset-left))] pr-[max(0.375rem,env(safe-area-inset-right))]"
       data-testid="game-hud"
     >
       {/* GPU-Optimized requestAnimationFrame Canvas Overlay for Horde Blood-Splatter & Peak Mist */}
@@ -98,14 +98,14 @@ export function GameHUD({
       />
 
       {/* Top Perimeter Clusters */}
-      <div className="relative z-10 flex items-start justify-between gap-2">
-        {/* Top-Left: Vitality, 3 Lives, Equipment Levels & Daily Mission */}
-        <div className="flex flex-col gap-1.5 min-w-[136px] sm:min-w-[228px] max-w-[162px] sm:max-w-[244px]">
-          <div className="bg-[#141719]/90 border border-[#3d372e] rounded-md px-2.5 py-2 sm:px-3.5 sm:py-2.5 shadow-[0_4px_14px_rgba(0,0,0,0.65)]">
+      <div className="relative z-10 flex items-start justify-between gap-1.5 sm:gap-2">
+        {/* Top-Left: Vitality, Lives, Equipment Levels & Compact Mission */}
+        <div className="flex flex-col gap-1 sm:gap-1.5 w-[124px] sm:w-[208px] lg:w-[238px] short:w-[148px] shrink-0">
+          <div className="bg-[#141719]/82 sm:bg-[#141719]/90 border border-[#3d372e]/90 rounded-md px-2 py-1 sm:px-3 sm:py-2 short:px-2 short:py-1 shadow-[0_4px_14px_rgba(0,0,0,0.6)]">
             {equippedTitle && (
               <div
                 data-testid="hud-equipped-title"
-                className="flex items-center gap-1.5 mb-1.5 pb-1 border-b border-[#2a2824] text-[10px] font-bold uppercase tracking-[0.12em]"
+                className="hidden md:flex short:hidden items-center gap-1.5 mb-1 pb-1 border-b border-[#2a2824] text-[10px] font-bold uppercase tracking-[0.12em]"
               >
                 <Crown className="w-3 h-3 text-[#f7cf6a] shrink-0" />
                 <span className={`truncate ${titleTierColor}`}>{equippedTitle.label}</span>
@@ -113,12 +113,12 @@ export function GameHUD({
             )}
 
             {/* Lives Row (overflow-safe for extra lives purchased in Market) */}
-            <div className="flex items-center justify-between gap-2 mb-1.5 pb-1 border-b border-[#2a2824]">
-              <span className="text-[10px] font-semibold tracking-wider text-[#b5aa98] uppercase">
+            <div className="flex items-center justify-between gap-1 mb-1 pb-0.5 sm:pb-1 border-b border-[#2a2824]">
+              <span className="hidden sm:inline short:hidden text-[10px] font-semibold tracking-wider text-[#b5aa98] uppercase">
                 {t.livesLabel}
               </span>
               <div
-                className="flex items-center gap-1"
+                className="flex items-center gap-0.5 sm:gap-1"
                 data-testid="hud-lives"
                 aria-label={`${t.livesLabel} ${hud.lives}/${hud.maxLives}`}
               >
@@ -128,7 +128,7 @@ export function GameHUD({
                     <svg
                       key={idx}
                       viewBox="0 0 24 24"
-                      className={`w-4 h-4 ${filled ? 'text-[#e84855]' : 'text-[#3a352f]'}`}
+                      className={`w-3 h-3 sm:w-4 sm:h-4 short:w-3 short:h-3 ${filled ? 'text-[#e84855]' : 'text-[#3a352f]'}`}
                       fill="currentColor"
                       aria-hidden="true"
                     >
@@ -137,20 +137,25 @@ export function GameHUD({
                   );
                 })}
                 {hud.maxLives > 5 && (
-                  <span className="font-mono-num text-[11px] font-bold text-[#ff8590] ml-0.5">
+                  <span className="font-mono-num text-[9px] sm:text-[11px] font-bold text-[#ff8590] ml-0.5">
                     ×{hud.lives}/{hud.maxLives}
                   </span>
                 )}
               </div>
+              {accountBonus.bonusLevels > 0 && (
+                <span className="sm:hidden short:inline font-mono-num text-[9px] font-bold text-[#ffd15c] shrink-0">
+                  Lv.{hud.accountLevel}
+                </span>
+              )}
             </div>
 
             {/* Health Bar */}
-            <div className="flex items-baseline justify-between gap-2 mb-1">
-              <span className="text-[11px] font-semibold tracking-wider text-[#b5aa98] uppercase">
+            <div className="flex items-baseline justify-between gap-1 mb-0.5">
+              <span className="text-[9px] sm:text-[11px] short:text-[9px] font-semibold tracking-wider text-[#b5aa98] uppercase">
                 {t.hpLabel}
               </span>
               <span
-                className={`font-mono-num text-xs sm:text-sm font-bold ${
+                className={`font-mono-num text-[10px] sm:text-xs short:text-[10px] font-bold leading-none ${
                   lowHp ? 'text-[#f25757]' : 'text-[#ede6d8]'
                 }`}
                 data-testid="hud-hp"
@@ -158,7 +163,7 @@ export function GameHUD({
                 {hud.hp}/{hud.maxHp}
               </span>
             </div>
-            <div className="relative h-2.5 sm:h-3 bg-[#241b1b] border border-[#0b0d0e] overflow-hidden mb-2">
+            <div className="relative h-1.5 sm:h-2.5 short:h-1.5 bg-[#241b1b] border border-[#0b0d0e] overflow-hidden mb-1 sm:mb-1.5">
               <div
                 className="absolute inset-y-0 left-0 bg-[#f0a254] transition-[width] duration-150"
                 style={{ width: `${ghostHpPct}%` }}
@@ -170,15 +175,18 @@ export function GameHUD({
             </div>
 
             {/* Shield Bar */}
-            <div className="flex items-baseline justify-between gap-2 mb-1">
-              <span className="text-[11px] font-semibold tracking-wider text-[#9db6cc] uppercase">
+            <div className="flex items-baseline justify-between gap-1 mb-0.5">
+              <span className="text-[9px] sm:text-[11px] short:text-[9px] font-semibold tracking-wider text-[#9db6cc] uppercase">
                 {t.shieldLabel}
               </span>
-              <span className="font-mono-num text-xs font-bold text-[#c7e1f7]" data-testid="hud-shield">
+              <span
+                className="font-mono-num text-[10px] sm:text-xs short:text-[10px] font-bold text-[#c7e1f7] leading-none"
+                data-testid="hud-shield"
+              >
                 {hud.shield}/{hud.maxShield}
               </span>
             </div>
-            <div className="relative h-2 bg-[#16202a] border border-[#0b0d0e] overflow-hidden mb-2">
+            <div className="relative h-1 sm:h-2 short:h-1 bg-[#16202a] border border-[#0b0d0e] overflow-hidden mb-1 sm:mb-1.5">
               <div
                 className="absolute inset-y-0 left-0 bg-[#4c94d8]"
                 style={{ width: `${shieldPct}%` }}
@@ -186,15 +194,22 @@ export function GameHUD({
             </div>
 
             {/* Active Weapon, Outfit & Compact Upgrade Levels */}
-            <div className="flex items-center justify-between gap-2 text-[11px] text-[#c7beae] border-t border-[#2a2824] pt-1.5">
-              <span className="font-semibold truncate max-w-[116px] sm:max-w-[152px] text-[#e8c682]">
-                {hud.weaponName} · Lv{hud.weaponLevels[hud.equippedWeaponId] ?? 1}
+            <div className="flex items-center justify-between gap-1 text-[9px] sm:text-[11px] short:text-[9px] text-[#c7beae] border-t border-[#2a2824] pt-1">
+              <span className="font-semibold truncate text-[#e8c682]">
+                {hud.weaponName}
+                <span className="hidden sm:inline short:hidden">
+                  {' '}
+                  · Lv{hud.weaponLevels[hud.equippedWeaponId] ?? 1}
+                </span>
               </span>
               <span className="font-mono-num text-[#9f9686] shrink-0">
-                W{hud.upgrades.weapon}·H{hud.upgrades.health}·S{hud.upgrades.speed}·A{hud.upgrades.shield}
+                W{hud.upgrades.weapon}·H{hud.upgrades.health}
+                <span className="hidden sm:inline short:hidden">
+                  ·S{hud.upgrades.speed}·A{hud.upgrades.shield}
+                </span>
               </span>
             </div>
-            <div className="mt-0.5 flex items-center justify-between gap-2 text-[10px] text-[#8fd9c2]">
+            <div className="hidden sm:flex short:hidden mt-0.5 items-center justify-between gap-2 text-[10px] text-[#8fd9c2]">
               <span className="truncate flex items-center gap-1">
                 <Shield className="w-3 h-3 shrink-0" />
                 {isTr ? activeOutfit.nameTr : activeOutfit.nameEn} · Lv{activeOutfitLevel}
@@ -206,7 +221,7 @@ export function GameHUD({
             {accountBonus.bonusLevels > 0 && (
               <div
                 data-testid="hud-account-level-bonus"
-                className="mt-1 pt-1 border-t border-[#2a2824] flex items-center justify-between gap-2 text-[10px] text-[#ffd15c]"
+                className="hidden sm:flex short:hidden mt-1 pt-1 border-t border-[#2a2824] items-center justify-between gap-2 text-[10px] text-[#ffd15c]"
               >
                 <span className="truncate flex items-center gap-1 font-bold">
                   <Sparkles className="w-3 h-3 shrink-0" />
@@ -219,7 +234,7 @@ export function GameHUD({
             )}
 
             {(hud.weaponBoostActive || hud.speedBoostActive || hud.protectionActive || hud.hasSuperOrb) && (
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-1 text-[11px] font-semibold">
+              <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 mt-0.5 sm:mt-1 text-[9px] sm:text-[11px] font-semibold">
                 {hud.protectionActive && (
                   <span className="text-[#6ef2ff]" data-testid="hud-protection">
                     {t.superProtection} (-60% · {hud.protectionRemaining}s)
@@ -239,32 +254,30 @@ export function GameHUD({
           {/* Compact Continuous Mission Live Tracker (Earns TL for Market) */}
           <div
             data-testid="hud-continuous-mission"
-            className="rounded-md px-2.5 py-1.5 border border-[#32614f] bg-[#111917]/90 shadow-[0_4px_12px_rgba(0,0,0,0.58)]"
+            className="rounded-md px-2 py-1 sm:px-2.5 sm:py-1.5 border border-[#32614f]/90 bg-[#111917]/82 sm:bg-[#111917]/90 shadow-[0_4px_12px_rgba(0,0,0,0.5)]"
           >
-            <div className="flex items-center justify-between gap-1.5 text-[10px] font-bold uppercase tracking-wider">
-              <span className="text-[#6ce8b7]">
-                {isTr
-                  ? `GÖREV #${hud.continuousMission.missionIndex + 1}`
-                  : `MISSION #${hud.continuousMission.missionIndex + 1}`}
+            <div className="flex items-center justify-between gap-1 text-[9px] sm:text-[10px] font-bold uppercase tracking-wider">
+              <span className="text-[#6ce8b7] shrink-0">
+                #{hud.continuousMission.missionIndex + 1}
               </span>
-              <span className="inline-flex items-center gap-1.5 font-mono-num text-[#f5edd8]">
+              <span className="inline-flex items-center gap-1 font-mono-num text-[#f5edd8] truncate">
                 <span data-testid="hud-mission-progress">
                   {hud.continuousMission.kind === 'no_damage_streak'
                     ? `${hud.continuousMission.progress}${isTr ? 'sn' : 's'}/${hud.continuousMission.target}${isTr ? 'sn' : 's'}`
                     : `${hud.continuousMission.progress}/${hud.continuousMission.target}`}
                 </span>
                 <span className="text-[#62f0b8] font-bold">
-                  +{hud.continuousMission.rewardTl} ₺
+                  +{hud.continuousMission.rewardTl}₺
                 </span>
               </span>
             </div>
             <div
-              className="mt-0.5 text-[11px] text-[#ded6c6] leading-tight truncate"
+              className="hidden sm:block short:hidden mt-0.5 text-[11px] text-[#ded6c6] leading-tight truncate"
               title={isTr ? hud.continuousMission.title : hud.continuousMission.titleEn}
             >
               {isTr ? hud.continuousMission.title : hud.continuousMission.titleEn}
             </div>
-            <div className="mt-1 h-1.5 bg-[#1c2623] border border-[#0b0d0e] overflow-hidden">
+            <div className="mt-0.5 sm:mt-1 h-1 sm:h-1.5 bg-[#1c2623] border border-[#0b0d0e] overflow-hidden">
               <div
                 className="h-full transition-[width] duration-150 bg-gradient-to-r from-[#289e74] to-[#62f0b8]"
                 style={{
@@ -283,7 +296,7 @@ export function GameHUD({
             {hud.continuousMission.kind === 'no_damage_streak' && (
               <div
                 data-testid="hud-nodamage-status"
-                className={`mt-0.5 text-[10px] font-medium ${
+                className={`hidden sm:block short:hidden mt-0.5 text-[10px] font-medium ${
                   hud.tookDamageThisRound && hud.continuousMission.progress === 0
                     ? 'text-[#e87a7a]'
                     : 'text-[#6ce0ad]'
@@ -306,29 +319,32 @@ export function GameHUD({
         </div>
 
         {/* Top-Center: Active Arena, Round Countdown & Boss Bar */}
-        <div className="flex flex-col items-center">
+        <div className="flex flex-col items-center min-w-0">
           <div
-            className={`bg-[#141719]/90 border px-3.5 py-1.5 sm:px-5 sm:py-2 rounded-md shadow-[0_4px_14px_rgba(0,0,0,0.65)] text-center ${
-              lowTime ? 'border-[#d97b29]' : 'border-[#3d372e]'
+            className={`bg-[#141719]/82 sm:bg-[#141719]/90 border px-2.5 py-1 sm:px-4 sm:py-1.5 short:px-2.5 short:py-0.5 rounded-md shadow-[0_4px_14px_rgba(0,0,0,0.6)] text-center ${
+              lowTime ? 'border-[#d97b29]' : 'border-[#3d372e]/90'
             }`}
           >
-            <div className="flex items-center justify-center gap-2 text-[10px] sm:text-[11px] font-semibold tracking-widest uppercase text-[#a89e8c]">
-              <span data-testid="hud-round">
+            <div className="flex items-center justify-center gap-1 sm:gap-2 text-[9px] sm:text-[11px] short:text-[9px] font-semibold tracking-wider sm:tracking-widest uppercase text-[#a89e8c]">
+              <span data-testid="hud-round" className="shrink-0">
                 {t.roundLabel} {hud.round}
               </span>
               <span aria-hidden="true">·</span>
-              <span data-testid="hud-map-name" className="text-[#f2c864] max-w-[160px] truncate">
+              <span
+                data-testid="hud-map-name"
+                className="text-[#f2c864] max-w-[74px] sm:max-w-[150px] short:max-w-[96px] truncate"
+              >
                 {isTr ? hud.mapName : hud.mapNameEn}
               </span>
-              <span aria-hidden="true" className="hidden sm:inline">
+              <span aria-hidden="true" className="hidden md:inline short:hidden">
                 ·
               </span>
-              <span className="hidden sm:inline">
+              <span className="hidden md:inline short:hidden">
                 {t.zoneLabel} {hud.chunksDiscovered}
               </span>
             </div>
             <div
-              className={`font-mono-num text-2xl sm:text-3xl font-bold leading-none mt-0.5 hud-text-shadow ${
+              className={`font-mono-num text-lg sm:text-2xl lg:text-3xl short:text-lg font-bold leading-none mt-0.5 hud-text-shadow ${
                 hud.isRestingOnRoof
                   ? 'text-[#6bf2c8]'
                   : lowTime
@@ -340,12 +356,12 @@ export function GameHUD({
               {formatTimer(hud.timeRemaining)}
             </div>
             {hud.isRestingOnRoof && (
-              <div className="text-[10px] font-bold uppercase tracking-wider text-[#6bf2c8] mt-0.5">
+              <div className="text-[9px] sm:text-[10px] font-bold uppercase tracking-wider text-[#6bf2c8] mt-0.5 leading-none">
                 {t.restingPaused}
               </div>
             )}
             {!hud.isRestingOnRoof && hud.lifestealActive && (
-              <div className="text-[10px] font-bold uppercase tracking-wider text-[#f26b6b] mt-0.5">
+              <div className="text-[9px] sm:text-[10px] font-bold uppercase tracking-wider text-[#f26b6b] mt-0.5 leading-none">
                 {t.lifestealWarning}
               </div>
             )}
@@ -356,7 +372,7 @@ export function GameHUD({
             <div
               data-testid="hud-horde-banner"
               data-horde-phase={hud.hordeEvent.phase}
-              className={`hidden sm:block mt-1.5 w-[248px] sm:w-[336px] rounded-md px-3 py-1.5 shadow-[0_8px_22px_rgba(0,0,0,0.82)] border-2 ${
+              className={`hidden md:block short:hidden mt-1.5 w-[280px] lg:w-[336px] rounded-md px-3 py-1.5 shadow-[0_8px_22px_rgba(0,0,0,0.82)] border-2 ${
                 hud.hordeEvent.phase === 'active'
                   ? 'bg-[#260e0d]/95 border-[#ff4d3d]'
                   : 'bg-[#24170c]/95 border-[#f29e38]'
@@ -430,31 +446,31 @@ export function GameHUD({
               data-alert-kind={hud.hordeAlertToast.kind}
               role="alert"
               aria-live="assertive"
-              className={`animate-horde-toast-in fixed left-1/2 -translate-x-1/2 top-[210px] z-30 sm:static sm:left-auto sm:translate-x-0 sm:top-auto sm:relative mt-0 sm:mt-2 w-[min(340px,calc(100vw-24px))] sm:w-[376px] overflow-hidden rounded-md border-2 px-3.5 py-2.5 ${
+              className={`animate-horde-toast-in fixed left-1/2 -translate-x-1/2 top-[60px] short:top-[50px] z-30 md:static md:left-auto md:translate-x-0 md:top-auto md:relative mt-0 md:mt-2 w-[min(276px,calc(100vw-24px))] sm:w-[340px] overflow-hidden rounded-md border px-2.5 py-1.5 sm:px-3.5 sm:py-2 ${
                 hud.hordeAlertToast.kind === 'started'
-                  ? 'bg-gradient-to-r from-[#2e0b0b]/96 via-[#230c0c]/96 to-[#2c120b]/96 border-[#ff4838]'
-                  : 'bg-gradient-to-r from-[#2b1708]/96 via-[#211309]/96 to-[#2b100b]/96 border-[#ff9d36]'
+                  ? 'bg-gradient-to-r from-[#2e0b0b]/94 via-[#230c0c]/94 to-[#2c120b]/94 border-[#ff4838]'
+                  : 'bg-gradient-to-r from-[#2b1708]/94 via-[#211309]/94 to-[#2b100b]/94 border-[#ff9d36]'
               }`}
             >
-              <div className="flex items-center gap-3">
+              <div className="flex items-center gap-2">
                 <div
-                  className={`w-9 h-9 rounded-md border flex items-center justify-center shrink-0 ${
+                  className={`w-7 h-7 sm:w-8 sm:h-8 rounded-md border flex items-center justify-center shrink-0 ${
                     hud.hordeAlertToast.kind === 'started'
                       ? 'bg-[#4a1210] border-[#ff6b5c] text-[#ff8475]'
                       : 'bg-[#45240b] border-[#ffb85c] text-[#ffc970]'
                   }`}
                 >
                   {hud.hordeAlertToast.kind === 'started' ? (
-                    <Flame className="w-5 h-5 animate-pulse" />
+                    <Flame className="w-4 h-4 animate-pulse" />
                   ) : (
-                    <AlertTriangle className="w-5 h-5 animate-pulse" />
+                    <AlertTriangle className="w-4 h-4 animate-pulse" />
                   )}
                 </div>
 
                 <div className="min-w-0 flex-1">
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center justify-between gap-1.5">
                     <span
-                      className={`font-display text-sm sm:text-base font-bold tracking-wider uppercase leading-tight ${
+                      className={`font-display text-xs sm:text-sm font-bold tracking-wider uppercase leading-tight truncate ${
                         hud.hordeAlertToast.kind === 'started'
                           ? 'text-[#ff7a6b]'
                           : 'text-[#ffc466]'
@@ -462,52 +478,30 @@ export function GameHUD({
                     >
                       {hud.hordeAlertToast.kind === 'started'
                         ? isTr
-                          ? `ZOMBİ SÜRÜSÜ #${hud.hordeAlertToast.waveNumber} BAŞLADI!`
-                          : `ZOMBIE HORDE #${hud.hordeAlertToast.waveNumber} STARTED!`
+                          ? `SÜRÜ #${hud.hordeAlertToast.waveNumber} BAŞLADI!`
+                          : `HORDE #${hud.hordeAlertToast.waveNumber} STARTED!`
                         : isTr
-                          ? `UYARI: ZOMBİ SÜRÜSÜ #${hud.hordeAlertToast.waveNumber} TETİKLENDİ!`
-                          : `ALERT: ZOMBIE HORDE #${hud.hordeAlertToast.waveNumber} TRIGGERED!`}
+                          ? `SÜRÜ #${hud.hordeAlertToast.waveNumber} GELİYOR!`
+                          : `HORDE #${hud.hordeAlertToast.waveNumber} INBOUND!`}
                     </span>
-                    <span
-                      className={`inline-flex items-center gap-1 text-[10px] font-mono-num font-bold uppercase px-1.5 py-0.5 rounded shrink-0 ${
-                        hud.hordeAlertToast.kind === 'started'
-                          ? 'bg-[#571412] text-[#ffd4cf]'
-                          : 'bg-[#4d280a] text-[#ffe1ad]'
-                      }`}
-                    >
-                      <span
-                        className={`w-1.5 h-1.5 rounded-full animate-ping ${
-                          hud.hordeAlertToast.kind === 'started'
-                            ? 'bg-[#ff5247]'
-                            : 'bg-[#ffb347]'
-                        }`}
-                      />
-                      {hud.hordeAlertToast.kind === 'started'
-                        ? isTr
-                          ? 'AKIN'
-                          : 'SURGE'
-                        : isTr
-                          ? 'ALARM'
-                          : 'ALERT'}
+                    <span className="font-mono-num text-[10px] font-bold text-[#ffd15c] shrink-0">
+                      +{hud.hordeAlertToast.rewardCoins} {isTr ? 'Altın' : 'Gold'}
                     </span>
                   </div>
-                  <div className="mt-0.5 text-[11px] sm:text-xs text-[#f2dfd6] leading-snug">
+                  <div className="hidden sm:block short:hidden mt-0.5 text-[11px] text-[#f2dfd6] leading-snug truncate">
                     {hud.hordeAlertToast.kind === 'started'
                       ? isTr
-                        ? `Anlık +${hud.hordeAlertToast.burstCount} zombi bastırdı · Hayatta kal: `
-                        : `Instant +${hud.hordeAlertToast.burstCount} swarm rush · Survive for `
+                        ? `Anlık +${hud.hordeAlertToast.burstCount} zombi bastırdı · Hayatta kal`
+                        : `Instant +${hud.hordeAlertToast.burstCount} swarm rush · Survive`
                       : isTr
-                        ? `Zombi yoğunluğu hızla artıyor · Ödül: `
-                        : `Zombie density surging fast · Reward: `}
-                    <strong className="font-mono-num text-[#ffd15c]">
-                      +{hud.hordeAlertToast.rewardCoins} {isTr ? 'Altın' : 'Gold'}
-                    </strong>
+                        ? 'Zombi yoğunluğu hızla artıyor'
+                        : 'Zombie density surging fast'}
                   </div>
                 </div>
               </div>
 
               {/* Draining dynamic urgency underline */}
-              <div className="absolute inset-x-0 bottom-0 h-[3px] bg-black/45">
+              <div className="absolute inset-x-0 bottom-0 h-[2px] bg-black/45">
                 <div
                   className={`h-full animate-horde-drain ${
                     hud.hordeAlertToast.kind === 'started'
@@ -529,26 +523,25 @@ export function GameHUD({
             <div
               key={hud.hordeToast.id}
               data-testid="hud-horde-reward-toast"
-              className="mt-2 bg-[#231b0e]/96 border-2 border-[#f2c14e] px-3.5 py-2 rounded-md shadow-[0_10px_28px_rgba(0,0,0,0.85)] flex items-center gap-2.5 max-w-[300px] sm:max-w-[370px]"
+              className="mt-1 sm:mt-2 bg-[#231b0e]/94 border border-[#f2c14e] px-2.5 py-1.5 sm:px-3.5 sm:py-2 rounded-md shadow-[0_8px_22px_rgba(0,0,0,0.82)] flex items-center gap-2 max-w-[230px] sm:max-w-[350px]"
               role="status"
             >
-              <div className="w-8 h-8 rounded bg-[#3b2c12] border border-[#ffd466] flex items-center justify-center text-[#ffd466] shrink-0">
-                <Coins className="w-4 h-4" />
+              <div className="w-6 h-6 sm:w-7 sm:h-7 rounded bg-[#3b2c12] border border-[#ffd466] flex items-center justify-center text-[#ffd466] shrink-0">
+                <Coins className="w-3.5 h-3.5" />
               </div>
               <div className="min-w-0">
-                <div className="font-display text-sm sm:text-base font-bold tracking-wide text-[#ffd966] leading-tight">
+                <div className="font-display text-xs sm:text-sm font-bold tracking-wide text-[#ffd966] leading-tight truncate">
                   {isTr
-                    ? `ZOMBİ SÜRÜSÜ #${hud.hordeToast.waveNumber} ATLATILDI!`
-                    : `ZOMBIE HORDE #${hud.hordeToast.waveNumber} SURVIVED!`}
+                    ? `SÜRÜ #${hud.hordeToast.waveNumber} ATLATILDI!`
+                    : `HORDE #${hud.hordeToast.waveNumber} SURVIVED!`}
                 </div>
-                <div className="text-xs text-[#f5ebd6] leading-snug">
-                  {isTr ? 'Hayatta Kalma Ödülü:' : 'Survival Bonus:'}{' '}
+                <div className="text-[10px] sm:text-xs text-[#f5ebd6] leading-tight truncate">
                   <strong className="font-mono-num text-[#ffd15c]">
                     +{hud.hordeToast.rewardCoins} {isTr ? 'Altın' : 'Gold'}
                   </strong>{' '}
                   ·{' '}
                   <span className="font-mono-num text-[#a8e8c8]">
-                    +{hud.hordeToast.bonusScore} P
+                    +{hud.hordeToast.bonusScore}P
                   </span>
                 </div>
               </div>
@@ -557,19 +550,19 @@ export function GameHUD({
 
           {hud.isBossRound && !hud.bossDefeated && hud.bossMaxHp > 0 && (
             <div
-              className="mt-1.5 w-[240px] sm:w-[330px] bg-[#1a1016]/92 border border-[#b8326a] rounded-md px-3 py-1.5 shadow-[0_6px_18px_rgba(0,0,0,0.75)]"
+              className="mt-1 sm:mt-1.5 w-[176px] sm:w-[296px] short:w-[204px] bg-[#1a1016]/90 border border-[#b8326a] rounded-md px-2 py-1 sm:px-3 sm:py-1.5 shadow-[0_6px_18px_rgba(0,0,0,0.72)]"
               data-testid="boss-health-bar"
             >
-              <div className="flex items-baseline justify-between gap-2">
-                <span className="font-display text-xs sm:text-sm font-bold tracking-wider uppercase text-[#ff70ab]">
-                  {t.bossMainLabel}
-                  {hud.bossTier > 0 ? ` S${hud.bossTier}` : ''} · {hud.bossName ?? 'Kıyamet Tiranı'}
+              <div className="flex items-baseline justify-between gap-1.5">
+                <span className="font-display text-[10px] sm:text-sm font-bold tracking-wider uppercase text-[#ff70ab] truncate">
+                  {hud.bossName ?? t.bossMainLabel}
+                  {hud.bossTier > 0 ? ` S${hud.bossTier}` : ''}
                 </span>
-                <span className="font-mono-num text-[11px] font-bold text-[#ffd7e7]">
+                <span className="font-mono-num text-[9px] sm:text-[11px] font-bold text-[#ffd7e7] shrink-0">
                   {hud.bossHp}/{hud.bossMaxHp}
                 </span>
               </div>
-              <div className="relative h-2.5 mt-1 bg-[#29121d] border border-[#0b0d0e] overflow-hidden">
+              <div className="relative h-1.5 sm:h-2.5 mt-0.5 sm:mt-1 bg-[#29121d] border border-[#0b0d0e] overflow-hidden">
                 <div
                   className="absolute inset-y-0 left-0 bg-gradient-to-r from-[#d92662] to-[#ff6b9e] transition-[width] duration-100"
                   style={{
@@ -577,7 +570,7 @@ export function GameHUD({
                   }}
                 />
               </div>
-              <div className="mt-0.5 flex items-center justify-between gap-2 text-[10px] text-[#e0b8c9]">
+              <div className="hidden sm:flex short:hidden mt-0.5 items-center justify-between gap-2 text-[10px] text-[#e0b8c9]">
                 <span>{t.bossObjective}</span>
                 {hud.bossArmorPct > 0 && (
                   <span className="font-mono-num font-bold text-[#ffb0d0]">
@@ -592,12 +585,12 @@ export function GameHUD({
             hud.nearestChestDist !== null &&
             hud.nearestChestDist > 180 &&
             hud.nearestChestDist < 950 && (
-              <div className="mt-1.5 flex items-center gap-1.5 bg-[#181611]/85 border border-[#614e2a] px-2.5 py-0.5 rounded text-[11px] font-semibold text-[#f2c864]">
-                <ChestIcon className="w-3.5 h-3.5 shrink-0" />
-                <span>{t.chestLabel}</span>
+              <div className="mt-1 flex items-center gap-1 bg-[#181611]/82 border border-[#614e2a] px-2 py-0.5 rounded text-[10px] sm:text-[11px] font-semibold text-[#f2c864]">
+                <ChestIcon className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
+                <span className="hidden sm:inline">{t.chestLabel}</span>
                 <span
                   aria-hidden="true"
-                  className="inline-block text-xs font-bold leading-none"
+                  className="inline-block text-[11px] font-bold leading-none"
                   style={{ transform: `rotate(${hud.nearestChestAngle}rad)` }}
                 >
                   →
@@ -611,15 +604,17 @@ export function GameHUD({
           {hud.chestToast && (
             <div
               key={hud.chestToast.id}
-              className="mt-2 bg-[#1a1711]/95 border border-[#c99738] px-3.5 py-2 rounded-md shadow-[0_6px_20px_rgba(0,0,0,0.75)] flex items-center gap-2.5 max-w-[260px] sm:max-w-[320px]"
+              className="mt-1 sm:mt-2 bg-[#1a1711]/94 border border-[#c99738] px-2.5 py-1.5 sm:px-3.5 sm:py-2 rounded-md shadow-[0_6px_18px_rgba(0,0,0,0.75)] flex items-center gap-2 max-w-[220px] sm:max-w-[310px]"
               role="status"
             >
-              <UpgradeIcon type={hud.chestToast.type} className="w-6 h-6 shrink-0" />
+              <UpgradeIcon type={hud.chestToast.type} className="w-5 h-5 sm:w-6 sm:h-6 shrink-0" />
               <div className="min-w-0">
-                <div className="font-display text-sm sm:text-base font-bold tracking-wide text-[#f7cf6a] leading-tight">
+                <div className="font-display text-xs sm:text-sm font-bold tracking-wide text-[#f7cf6a] leading-tight truncate">
                   {hud.chestToast.title}
                 </div>
-                <div className="text-xs text-[#dfd5c3] leading-snug">{hud.chestToast.detail}</div>
+                <div className="text-[10px] sm:text-xs text-[#dfd5c3] leading-tight truncate">
+                  {hud.chestToast.detail}
+                </div>
               </div>
             </div>
           )}
@@ -628,20 +623,20 @@ export function GameHUD({
             <div
               key={hud.missionToast.id}
               data-testid="continuous-mission-toast"
-              className="mt-2 bg-[#12241d]/96 border border-[#52d6a0] px-3.5 py-2 rounded-md shadow-[0_8px_24px_rgba(0,0,0,0.8)] flex items-center gap-2.5 max-w-[290px] sm:max-w-[350px]"
+              className="mt-1 sm:mt-2 bg-[#12241d]/94 border border-[#52d6a0] px-2.5 py-1.5 sm:px-3.5 sm:py-2 rounded-md shadow-[0_8px_22px_rgba(0,0,0,0.78)] flex items-center gap-2 max-w-[236px] sm:max-w-[340px]"
               role="status"
             >
-              <div className="w-7 h-7 rounded bg-[#183b2e] border border-[#62f0b8] flex items-center justify-center font-mono-num text-sm font-bold text-[#62f0b8] shrink-0">
+              <div className="w-6 h-6 sm:w-7 sm:h-7 rounded bg-[#183b2e] border border-[#62f0b8] flex items-center justify-center font-mono-num text-xs sm:text-sm font-bold text-[#62f0b8] shrink-0">
                 ₺
               </div>
               <div className="min-w-0">
-                <div className="font-display text-sm sm:text-base font-bold tracking-wide text-[#70f2bc] leading-tight">
-                  {isTr ? 'GÖREV TAMAMLANDI · YENİ GÖREV AKTİF!' : 'MISSION COMPLETE · NEXT ACTIVE!'}
+                <div className="font-display text-xs sm:text-sm font-bold tracking-wide text-[#70f2bc] leading-tight truncate">
+                  {isTr ? 'GÖREV TAMAMLANDI!' : 'MISSION COMPLETE!'}
                 </div>
-                <div className="text-xs text-[#e6f7ef] leading-snug">
+                <div className="text-[10px] sm:text-xs text-[#e6f7ef] leading-tight truncate">
                   {hud.missionToast.title} ·{' '}
                   <strong className="font-mono-num text-[#62f0b8]">
-                    +{hud.missionToast.rewardTl} ₺
+                    +{hud.missionToast.rewardTl}₺
                   </strong>
                 </div>
               </div>
@@ -652,23 +647,21 @@ export function GameHUD({
             <div
               key={hud.achievementToast.id}
               data-testid="achievement-unlock-toast"
-              className="mt-2 bg-[#1d1811]/96 border-2 border-[#e0ab43] px-3.5 py-2 rounded-md shadow-[0_10px_28px_rgba(0,0,0,0.85)] flex items-center gap-2.5 max-w-[310px] sm:max-w-[380px]"
+              className="mt-1 sm:mt-2 bg-[#1d1811]/94 border border-[#e0ab43] px-2.5 py-1.5 sm:px-3.5 sm:py-2 rounded-md shadow-[0_8px_24px_rgba(0,0,0,0.82)] flex items-center gap-2 max-w-[244px] sm:max-w-[360px]"
               role="status"
             >
-              <MedalEmblem tier={hud.achievementToast.tier} unlocked className="w-9 h-9 shrink-0" />
+              <MedalEmblem tier={hud.achievementToast.tier} unlocked className="w-7 h-7 sm:w-9 sm:h-9 shrink-0" />
               <div className="min-w-0">
-                <div className="font-display text-sm sm:text-base font-bold tracking-wide text-[#ffd966] leading-tight">
-                  {isTr ? 'BAŞARIM AÇILDI!' : 'ACHIEVEMENT UNLOCKED!'} ·{' '}
+                <div className="font-display text-xs sm:text-sm font-bold tracking-wide text-[#ffd966] leading-tight truncate">
                   {isTr ? hud.achievementToast.nameTr : hud.achievementToast.nameEn}
                 </div>
-                <div className="text-xs text-[#f0e5d1] leading-snug">
-                  {isTr ? 'Unvan:' : 'Title:'}{' '}
+                <div className="text-[10px] sm:text-xs text-[#f0e5d1] leading-tight truncate">
                   <strong className="text-[#ffe294]">
                     {isTr ? hud.achievementToast.titleTr : hud.achievementToast.titleEn}
                   </strong>{' '}
                   ·{' '}
                   <strong className="font-mono-num text-[#62f0b8]">
-                    +{hud.achievementToast.rewardTl} ₺
+                    +{hud.achievementToast.rewardTl}₺
                   </strong>
                 </div>
               </div>
@@ -677,37 +670,37 @@ export function GameHUD({
         </div>
 
         {/* Top-Right: Score, Coins, Utility Controls & Tactical Minimap */}
-        <div className="flex flex-col items-end gap-2">
-          <div className="flex items-start gap-1.5 sm:gap-2">
-            <div className="bg-[#141719]/90 border border-[#3d372e] rounded-md px-2.5 py-1.5 sm:px-3.5 sm:py-2 shadow-[0_4px_14px_rgba(0,0,0,0.65)] text-right">
-              <div className="flex items-baseline justify-end gap-2">
-                <span className="text-[10px] sm:text-[11px] font-semibold tracking-wider text-[#a89e8c] uppercase">
+        <div className="flex flex-col items-end gap-1.5 sm:gap-2 shrink-0">
+          <div className="flex items-start gap-1 sm:gap-2">
+            <div className="bg-[#141719]/82 sm:bg-[#141719]/90 border border-[#3d372e]/90 rounded-md px-2 py-1 sm:px-3 sm:py-1.5 short:px-2 short:py-0.5 shadow-[0_4px_14px_rgba(0,0,0,0.6)] text-right">
+              <div className="flex items-baseline justify-end gap-1.5">
+                <span className="hidden sm:inline short:hidden text-[10px] sm:text-[11px] font-semibold tracking-wider text-[#a89e8c] uppercase">
                   {t.scoreLabel}
                 </span>
                 <span
-                  className="font-mono-num text-base sm:text-xl font-bold text-[#f5edd8] leading-none"
+                  className="font-mono-num text-sm sm:text-lg lg:text-xl short:text-sm font-bold text-[#f5edd8] leading-none"
                   data-testid="hud-score"
                 >
                   {hud.score}
                 </span>
               </div>
-              <div className="flex items-center justify-end gap-1.5 mt-1">
-                <CoinIcon className="w-4 h-4 shrink-0" />
+              <div className="flex items-center justify-end gap-1 mt-0.5 sm:mt-1">
+                <CoinIcon className="w-3 h-3 sm:w-4 sm:h-4 short:w-3 short:h-3 shrink-0" />
                 <span
-                  className="font-mono-num text-sm sm:text-base font-bold text-[#f5c851] leading-none"
+                  className="font-mono-num text-xs sm:text-base short:text-xs font-bold text-[#f5c851] leading-none"
                   data-testid="hud-coins"
                 >
                   {hud.coins}
                 </span>
               </div>
               {hud.combo >= 2 && (
-                <div className="text-[11px] font-bold text-[#e88a3c] font-mono-num mt-0.5">
-                  {t.comboLabel} x{hud.combo}
+                <div className="text-[9px] sm:text-[11px] font-bold text-[#e88a3c] font-mono-num mt-0.5 leading-none">
+                  x{hud.combo}
                 </div>
               )}
             </div>
 
-            <div className="flex flex-col sm:flex-row gap-1.5 pointer-events-auto">
+            <div className="flex flex-row gap-1 sm:gap-1.5 pointer-events-auto">
               <button
                 type="button"
                 tabIndex={-1}
@@ -717,9 +710,9 @@ export function GameHUD({
                 }}
                 aria-label={hud.muted ? t.unmuteLabel : t.muteLabel}
                 title={hud.muted ? t.unmuteLabel : t.muteLabel}
-                className="w-11 h-11 sm:w-10 sm:h-10 flex items-center justify-center rounded-md bg-[#141719]/90 border border-[#3d372e] text-[#d6cbb8] hover:border-[#7d6c52] hover:text-white active:scale-95 transition-transform cursor-pointer"
+                className="w-9 h-9 sm:w-10 sm:h-10 short:w-8 short:h-8 flex items-center justify-center rounded-md bg-[#141719]/85 border border-[#3d372e] text-[#d6cbb8] hover:border-[#7d6c52] hover:text-white active:scale-95 transition-transform cursor-pointer"
               >
-                <SoundIcon muted={hud.muted} className="w-5 h-5" />
+                <SoundIcon muted={hud.muted} className="w-4 h-4 sm:w-5 sm:h-5" />
               </button>
               <button
                 type="button"
@@ -730,15 +723,15 @@ export function GameHUD({
                 }}
                 aria-label={t.pauseLabel}
                 title={t.pauseLabel}
-                className="w-11 h-11 sm:w-10 sm:h-10 flex items-center justify-center rounded-md bg-[#141719]/90 border border-[#3d372e] text-[#d6cbb8] hover:border-[#7d6c52] hover:text-white active:scale-95 transition-transform cursor-pointer"
+                className="w-9 h-9 sm:w-10 sm:h-10 short:w-8 short:h-8 flex items-center justify-center rounded-md bg-[#141719]/85 border border-[#3d372e] text-[#d6cbb8] hover:border-[#7d6c52] hover:text-white active:scale-95 transition-transform cursor-pointer"
               >
-                <PauseIcon className="w-5 h-5" />
+                <PauseIcon className="w-4 h-4 sm:w-5 sm:h-5" />
               </button>
             </div>
           </div>
 
           <div
-            className="hidden sm:block relative w-[86px] h-[86px] rounded-full bg-[#121517]/88 border border-[#453e34] overflow-hidden shadow-[0_4px_12px_rgba(0,0,0,0.6)]"
+            className="hidden md:block short:hidden relative w-[82px] h-[82px] rounded-full bg-[#121517]/88 border border-[#453e34] overflow-hidden shadow-[0_4px_12px_rgba(0,0,0,0.6)]"
             aria-hidden="true"
           >
             <div className="absolute inset-0 flex items-center justify-center">
@@ -832,49 +825,49 @@ export function GameHUD({
                     ? `Zombi Sürüsü #${hud.hordeEvent.waveNumber}, kalan süre ${remainingText} saniye, tahmini ekstra altın ödülü +${liveExtraGold} Altın`
                     : `Zombie Horde #${hud.hordeEvent.waveNumber}, remaining time ${remainingText} seconds, estimated extra gold reward +${liveExtraGold} Gold`
                 }
-                className={`animate-horde-panel-in fixed right-2.5 top-[112px] z-20 sm:static sm:right-auto sm:top-auto w-[166px] sm:w-[224px] rounded-md px-2.5 sm:px-3 py-2 border shadow-[0_8px_22px_rgba(0,0,0,0.78)] ${
+                className={`animate-horde-panel-in fixed right-1.5 top-[58px] short:top-[50px] z-20 md:static md:right-auto md:top-auto w-[124px] sm:w-[208px] short:w-[138px] rounded-md px-2 sm:px-3 py-1.5 sm:py-2 border shadow-[0_6px_18px_rgba(0,0,0,0.72)] ${
                   isActiveHorde
                     ? urgentCountdown
-                      ? 'bg-[#220e0d]/95 border-[#ff5f45]'
-                      : 'bg-[#1a1010]/94 border-[#e84b3c]'
-                    : 'bg-[#1b150e]/94 border-[#e59b38]'
+                      ? 'bg-[#220e0d]/92 border-[#ff5f45]'
+                      : 'bg-[#1a1010]/90 border-[#e84b3c]'
+                    : 'bg-[#1b150e]/90 border-[#e59b38]'
                 }`}
               >
                 {/* Header: Event Title + Explicit Text Phase */}
-                <div className="flex items-center justify-between gap-1.5 pb-1.5 border-b border-[#342320]">
+                <div className="flex items-center justify-between gap-1 pb-1 border-b border-[#342320]">
                   <span
-                    className={`font-display text-[11px] sm:text-xs font-bold tracking-wider uppercase inline-flex items-center gap-1 truncate ${
+                    className={`font-display text-[10px] sm:text-xs font-bold tracking-wider uppercase inline-flex items-center gap-1 truncate ${
                       isActiveHorde ? 'text-[#ff7e6b]' : 'text-[#ffc866]'
                     }`}
                   >
-                    <Flame className="w-3.5 h-3.5 shrink-0" />
+                    <Flame className="w-3 h-3 shrink-0" />
                     <span className="truncate">
                       {isTr
-                        ? `Zombi Sürüsü #${hud.hordeEvent.waveNumber}`
-                        : `Zombie Horde #${hud.hordeEvent.waveNumber}`}
+                        ? `Sürü #${hud.hordeEvent.waveNumber}`
+                        : `Horde #${hud.hordeEvent.waveNumber}`}
                     </span>
                   </span>
                   <span
-                    className={`text-[9px] font-mono-num font-bold uppercase tracking-wider shrink-0 ${
+                    className={`text-[8px] sm:text-[9px] font-mono-num font-bold uppercase tracking-wider shrink-0 ${
                       isActiveHorde ? 'text-[#ffd0c7]' : 'text-[#ffe1ad]'
                     }`}
                   >
                     {isActiveHorde
                       ? isTr
                         ? 'Aktif'
-                        : 'Active'
+                        : 'Live'
                       : isTr
-                        ? 'Yaklaşıyor'
-                        : 'Inbound'}
+                        ? 'Yakın'
+                        : 'Soon'}
                   </span>
                 </div>
 
                 {/* Primary Live Countdown: Remaining Time + Circular Draining Ring */}
-                <div className="mt-1.5 flex items-center gap-2.5">
-                  <div className="relative w-9 h-9 shrink-0 flex items-center justify-center">
+                <div className="mt-1 flex items-center gap-1.5 sm:gap-2.5">
+                  <div className="relative w-7 h-7 sm:w-9 sm:h-9 shrink-0 flex items-center justify-center">
                     <svg
                       viewBox="0 0 38 38"
-                      className="w-9 h-9 -rotate-90"
+                      className="w-7 h-7 sm:w-9 sm:h-9 -rotate-90"
                       aria-hidden="true"
                     >
                       <circle
@@ -897,13 +890,13 @@ export function GameHUD({
                         strokeDashoffset={ringOffset.toFixed(2)}
                       />
                     </svg>
-                    <span className="absolute font-mono-num tabular-nums text-[10px] font-bold text-[#fff2df] leading-none">
+                    <span className="absolute font-mono-num tabular-nums text-[9px] sm:text-[10px] font-bold text-[#fff2df] leading-none">
                       {Math.ceil(hud.hordeEvent.timeRemaining)}
                     </span>
                   </div>
 
                   <div className="min-w-0 flex-1">
-                    <div className="text-[10px] font-semibold text-[#c9b7ad] leading-none">
+                    <div className="hidden sm:block short:hidden text-[10px] font-semibold text-[#c9b7ad] leading-none">
                       {isActiveHorde
                         ? isTr
                           ? 'Kalan Süre'
@@ -914,7 +907,7 @@ export function GameHUD({
                     </div>
                     <div
                       data-testid="hud-horde-remaining-time"
-                      className={`mt-1 flex items-baseline gap-1 font-mono-num tabular-nums leading-none ${
+                      className={`sm:mt-1 flex items-baseline gap-0.5 font-mono-num tabular-nums leading-none ${
                         urgentCountdown
                           ? 'text-[#ffd06b]'
                           : isActiveHorde
@@ -922,15 +915,15 @@ export function GameHUD({
                             : 'text-[#ffd470]'
                       }`}
                     >
-                      <span className="text-base sm:text-lg font-bold">{remainingText}</span>
-                      <span className="text-[10px] font-semibold text-[#c4b1a6]">
+                      <span className="text-sm sm:text-lg font-bold">{remainingText}</span>
+                      <span className="text-[9px] sm:text-[10px] font-semibold text-[#c4b1a6]">
                         {isTr ? 'sn' : 's'}
                       </span>
                     </div>
                     {isActiveHorde && (
                       <div
                         data-testid="hud-horde-survival-time"
-                        className="mt-0.5 text-[10px] font-mono-num tabular-nums text-[#d8bfb5] leading-none truncate"
+                        className="hidden sm:block short:hidden mt-0.5 text-[10px] font-mono-num tabular-nums text-[#d8bfb5] leading-none truncate"
                       >
                         {isTr ? `Geçen ${survivedText}sn` : `Survived ${survivedText}s`}
                         {dangerPct > 0 ? ` · %${dangerPct}` : ''}
@@ -940,7 +933,7 @@ export function GameHUD({
                 </div>
 
                 {/* Compositor-Driven Draining Countdown Bar */}
-                <div className="mt-1.5 h-1.5 w-full bg-[#120b0b] border border-[#09090a] overflow-hidden">
+                <div className="mt-1 h-1 sm:h-1.5 w-full bg-[#120b0b] border border-[#09090a] overflow-hidden">
                   <div
                     className={`h-full w-full origin-left transition-transform duration-100 ${
                       isActiveHorde
@@ -954,26 +947,26 @@ export function GameHUD({
                 {/* Live Estimated Extra Gold Reward Section */}
                 <div
                   data-testid="hud-horde-live-reward"
-                  className="mt-2 pt-1.5 border-t border-[#342320]"
+                  className="mt-1 pt-1 border-t border-[#342320]"
                 >
-                  <div className="flex items-baseline justify-between gap-1.5">
-                    <span className="text-[10px] font-semibold text-[#c7bba8] leading-tight">
-                      {isTr ? 'Tahmini Ekstra Altın' : 'Est. Extra Gold'}
+                  <div className="flex items-baseline justify-between gap-1">
+                    <span className="text-[9px] sm:text-[10px] font-semibold text-[#c7bba8] leading-tight truncate">
+                      {isTr ? 'Ödül' : 'Reward'}
                     </span>
                     <span
                       data-testid="hud-horde-estimated-gold"
-                      className="inline-flex items-center gap-1 font-mono-num tabular-nums text-xs sm:text-sm font-bold text-[#ffd15c] leading-none whitespace-nowrap"
+                      className="inline-flex items-center gap-0.5 font-mono-num tabular-nums text-[11px] sm:text-sm font-bold text-[#ffd15c] leading-none whitespace-nowrap"
                     >
-                      <Coins className="w-3.5 h-3.5 text-[#ffd15c] shrink-0" />
+                      <Coins className="w-3 h-3 text-[#ffd15c] shrink-0" />
                       +{liveExtraGold}
                     </span>
                   </div>
-                  <div className="mt-0.5 flex items-center justify-between gap-1.5 text-[10px] font-mono-num tabular-nums text-[#a89b8d] leading-none">
+                  <div className="hidden sm:flex short:hidden mt-0.5 items-center justify-between gap-1.5 text-[10px] font-mono-num tabular-nums text-[#a89b8d] leading-none">
                     <span className="truncate">
                       {isActiveHorde && bonusDeltaGold > 0
                         ? isTr
-                          ? `+${bonusDeltaGold} canlı bonus · ${hud.hordeEvent.hordeKills} leş`
-                          : `+${bonusDeltaGold} live bonus · ${hud.hordeEvent.hordeKills} kills`
+                          ? `+${bonusDeltaGold} bonus · ${hud.hordeEvent.hordeKills} leş`
+                          : `+${bonusDeltaGold} bonus · ${hud.hordeEvent.hordeKills} kills`
                         : isTr
                           ? 'Hayatta kalınca kazanılır'
                           : 'Paid on survival'}
@@ -992,12 +985,12 @@ export function GameHUD({
       {/* Contextual Vehicle Driving Fuel Panel / Entry Prompt */}
       {(hud.inVehicle || (hud.nearVehicle && !hud.isRestingOnRoof)) && (
         <div
-          className="pointer-events-auto absolute bottom-[146px] md:bottom-5 left-1/2 -translate-x-1/2 flex flex-col items-center gap-1.5 z-20"
+          className="pointer-events-auto absolute bottom-[96px] md:bottom-5 short:bottom-[82px] left-1/2 -translate-x-1/2 flex flex-col items-center gap-1 z-20"
           data-testid="vehicle-hud"
         >
           {hud.inVehicle && (
-            <div className="w-[248px] sm:w-[290px] bg-[#161718]/94 border border-[#d69e3a] rounded-md px-3.5 py-2 shadow-[0_6px_20px_rgba(0,0,0,0.75)]">
-              <div className="flex items-baseline justify-between gap-2 text-[11px] font-bold uppercase tracking-wider">
+            <div className="w-[188px] sm:w-[270px] bg-[#161718]/90 border border-[#d69e3a] rounded-md px-2.5 py-1.5 sm:px-3.5 sm:py-2 shadow-[0_6px_18px_rgba(0,0,0,0.72)]">
+              <div className="flex items-baseline justify-between gap-2 text-[10px] sm:text-[11px] font-bold uppercase tracking-wider">
                 <span className="text-[#f7cf6a] truncate">
                   {hud.vehicleName ?? t.fuelRamMode}
                   {hud.vehicleHasTurret ? ' · TARET' : ''}
@@ -1011,7 +1004,7 @@ export function GameHUD({
                   %{Math.ceil((hud.vehicleFuel / Math.max(1, hud.vehicleMaxFuel)) * 100)}
                 </span>
               </div>
-              <div className="relative h-2.5 mt-1 bg-[#261f16] border border-[#0b0d0e] overflow-hidden">
+              <div className="relative h-2 mt-1 bg-[#261f16] border border-[#0b0d0e] overflow-hidden">
                 <div
                   className={`absolute inset-y-0 left-0 transition-[width] duration-100 ${
                     hud.vehicleFuel <= 25 ? 'bg-[#e64545]' : 'bg-gradient-to-r from-[#d98a2b] to-[#f7cf6a]'
@@ -1024,9 +1017,11 @@ export function GameHUD({
                   }}
                 />
               </div>
-              <div className="mt-1 flex items-center justify-between text-[10px] text-[#c7beae]">
-                <span>{t.driveHint}</span>
-                <span className="font-mono-num font-bold text-[#f2d08a]">{hud.vehicleSpeedKmh} km/h</span>
+              <div className="mt-0.5 sm:mt-1 flex items-center justify-between text-[9px] sm:text-[10px] text-[#c7beae]">
+                <span className="hidden sm:inline">{t.driveHint}</span>
+                <span className="font-mono-num font-bold text-[#f2d08a] ml-auto">
+                  {hud.vehicleSpeedKmh} km/h
+                </span>
               </div>
             </div>
           )}
@@ -1039,7 +1034,7 @@ export function GameHUD({
               e.currentTarget.blur();
               onToggleVehicle();
             }}
-            className="min-h-[44px] px-5 py-2 rounded-md bg-[#87591d] hover:bg-[#a16c24] active:scale-[0.98] border border-[#f5c851] text-[#fff6dd] font-display text-lg font-bold tracking-wider uppercase shadow-[0_6px_20px_rgba(0,0,0,0.72)] transition-all cursor-pointer whitespace-nowrap"
+            className="min-h-[36px] sm:min-h-[42px] px-3.5 sm:px-5 py-1 sm:py-2 rounded-md bg-[#87591d] hover:bg-[#a16c24] active:scale-[0.98] border border-[#f5c851] text-[#fff6dd] font-display text-sm sm:text-lg font-bold tracking-wider uppercase shadow-[0_6px_18px_rgba(0,0,0,0.7)] transition-all cursor-pointer whitespace-nowrap"
           >
             {hud.inVehicle ? t.exitVehicle : t.enterVehicle}
           </button>
@@ -1048,13 +1043,13 @@ export function GameHUD({
 
       {/* Contextual Safe-House Rooftop Rest Prompt */}
       {!hud.inVehicle && !hud.nearVehicle && !hud.houseInterior && (hud.nearSafeHouse || hud.isRestingOnRoof) && (
-        <div className="pointer-events-auto absolute bottom-[146px] md:bottom-5 left-1/2 -translate-x-1/2 flex flex-col items-center gap-2 z-20">
+        <div className="pointer-events-auto absolute bottom-[96px] md:bottom-5 short:bottom-[82px] left-1/2 -translate-x-1/2 flex flex-col items-center gap-1.5 z-20">
           {hud.isRestingOnRoof && (
-            <div className="bg-[#102922]/94 border border-[#45cca4] px-3.5 py-1.5 rounded-md text-xs font-semibold text-[#c4ffed] shadow-[0_6px_18px_rgba(0,0,0,0.7)] text-center whitespace-nowrap">
+            <div className="bg-[#102922]/92 border border-[#45cca4] px-2.5 py-1 sm:px-3.5 sm:py-1.5 rounded-md text-[10px] sm:text-xs font-semibold text-[#c4ffed] shadow-[0_6px_18px_rgba(0,0,0,0.68)] text-center max-w-[260px] sm:max-w-none truncate">
               {t.roofRestBanner}
             </div>
           )}
-          <div className="flex flex-wrap items-center justify-center gap-2.5">
+          <div className="flex flex-wrap items-center justify-center gap-2">
             {hud.isRestingOnRoof && (
               <button
                 type="button"
@@ -1064,7 +1059,7 @@ export function GameHUD({
                   e.currentTarget.blur();
                   onEnterHouse();
                 }}
-                className="min-h-[44px] px-5 py-2 rounded-md bg-gradient-to-r from-[#b87324] to-[#965818] hover:from-[#cc812b] hover:to-[#ab651c] active:scale-[0.98] border border-[#f5c85c] text-[#fff6e2] font-display text-lg font-bold tracking-wider uppercase shadow-[0_6px_20px_rgba(0,0,0,0.72)] transition-all cursor-pointer whitespace-nowrap"
+                className="min-h-[36px] sm:min-h-[42px] px-3.5 sm:px-5 py-1 sm:py-2 rounded-md bg-gradient-to-r from-[#b87324] to-[#965818] hover:from-[#cc812b] hover:to-[#ab651c] active:scale-[0.98] border border-[#f5c85c] text-[#fff6e2] font-display text-sm sm:text-lg font-bold tracking-wider uppercase shadow-[0_6px_18px_rgba(0,0,0,0.7)] transition-all cursor-pointer whitespace-nowrap"
               >
                 {t.enterHouse}
               </button>
@@ -1077,7 +1072,7 @@ export function GameHUD({
                 e.currentTarget.blur();
                 onToggleRoofRest();
               }}
-              className="min-h-[44px] px-5 py-2 rounded-md bg-[#1f755d] hover:bg-[#278f72] active:scale-[0.98] border border-[#6be8c3] text-[#f2fffb] font-display text-lg font-bold tracking-wider uppercase shadow-[0_6px_20px_rgba(0,0,0,0.72)] transition-all cursor-pointer whitespace-nowrap"
+              className="min-h-[36px] sm:min-h-[42px] px-3.5 sm:px-5 py-1 sm:py-2 rounded-md bg-[#1f755d] hover:bg-[#278f72] active:scale-[0.98] border border-[#6be8c3] text-[#f2fffb] font-display text-sm sm:text-lg font-bold tracking-wider uppercase shadow-[0_6px_18px_rgba(0,0,0,0.7)] transition-all cursor-pointer whitespace-nowrap"
             >
               {hud.isRestingOnRoof ? t.leaveRoof : t.climbRoof}
             </button>
@@ -1086,12 +1081,12 @@ export function GameHUD({
       )}
 
       {/* Bottom Controls: Touch Joystick + Weapon Quick-Switch + Chrono Watch + Action Buttons */}
-      <div className="flex items-end justify-between gap-2 pb-1 sm:pb-2 px-1 sm:px-2">
+      <div className="flex items-end justify-between gap-1.5 sm:gap-2 pb-0.5 sm:pb-2 px-0.5 sm:px-2">
         <div className="flex items-end gap-2">
           <VirtualJoystick onMove={onTouchMove} />
 
           {/* Desktop/Tablet In-Game Weapon Hotbar + Arsenal Button */}
-          <div className="hidden md:flex items-center gap-1.5 pointer-events-auto bg-[#121518]/90 border border-[#3d372e] rounded-md p-1.5 shadow-[0_6px_18px_rgba(0,0,0,0.65)]">
+          <div className="hidden md:flex short:hidden items-center gap-1.5 pointer-events-auto bg-[#121518]/90 border border-[#3d372e] rounded-md p-1.5 shadow-[0_6px_18px_rgba(0,0,0,0.65)]">
             {ownedWeapons.slice(0, 6).map((w) => {
               const active = hud.equippedWeaponId === w.id;
               return (
@@ -1139,7 +1134,7 @@ export function GameHUD({
           </div>
         </div>
 
-        <div className="ml-auto flex flex-col items-end gap-2 pointer-events-auto">
+        <div className="ml-auto flex flex-col items-end gap-1.5 sm:gap-2 pointer-events-auto">
           {/* Chrono Watch ("Zaman Saati") Freeze Activation Button */}
           {hud.timeWatchCharges > 0 && !hud.isRestingOnRoof && (
             <button
@@ -1150,24 +1145,27 @@ export function GameHUD({
                 e.currentTarget.blur();
                 onActivateTimeFreeze();
               }}
-              className="min-h-[44px] px-3.5 py-1.5 rounded-md bg-gradient-to-r from-[#0e425c] via-[#135c7d] to-[#0e425c] hover:brightness-115 active:scale-[0.98] border-2 border-[#6bf0ff] text-[#ebfcff] shadow-[0_0_20px_rgba(74,232,255,0.5)] inline-flex items-center gap-2 cursor-pointer transition-all whitespace-nowrap"
+              className="min-h-[34px] sm:min-h-[42px] px-2.5 sm:px-3.5 py-1 sm:py-1.5 rounded-md bg-gradient-to-r from-[#0e425c] via-[#135c7d] to-[#0e425c] hover:brightness-115 active:scale-[0.98] border border-[#6bf0ff] text-[#ebfcff] shadow-[0_0_16px_rgba(74,232,255,0.45)] inline-flex items-center gap-1.5 cursor-pointer transition-all whitespace-nowrap"
             >
               <img
                 src={CHRONO_WATCH_IMAGE}
                 alt="Zaman Saati"
-                className="w-7 h-7 object-contain shrink-0"
+                className="w-5 h-5 sm:w-6 sm:h-6 object-contain shrink-0"
                 draggable={false}
               />
-              <span className="font-display text-base font-bold tracking-wider uppercase">
-                {isTr ? 'Zamanı Dondur (T)' : 'Freeze Time (T)'}
+              <span className="font-display text-xs sm:text-base font-bold tracking-wider uppercase">
+                <span className="sm:hidden">{isTr ? 'Dondur' : 'Freeze'}</span>
+                <span className="hidden sm:inline">
+                  {isTr ? 'Zamanı Dondur (T)' : 'Freeze Time (T)'}
+                </span>
               </span>
-              <span className="px-1.5 py-0.5 rounded bg-[#071d2b] border border-[#72f0ff] font-mono-num text-xs font-bold text-[#8cf8ff]">
+              <span className="px-1 py-0.5 rounded bg-[#071d2b] border border-[#72f0ff] font-mono-num text-[10px] sm:text-xs font-bold text-[#8cf8ff]">
                 ×{hud.timeWatchCharges}
               </span>
             </button>
           )}
 
-          <div className="flex flex-wrap items-center justify-end gap-1.5 sm:gap-2">
+          <div className="flex items-center justify-end gap-1 sm:gap-1.5">
             {/* Mobile compact Arsenal button */}
             <button
               type="button"
@@ -1177,10 +1175,10 @@ export function GameHUD({
                 e.currentTarget.blur();
                 onOpenArsenal('weapons');
               }}
-              className="md:hidden min-h-[40px] px-2.5 rounded-md bg-[#1a1f24]/92 border border-[#594b38] text-[#f2e8d8] text-xs font-semibold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+              className="md:hidden short:inline-flex min-h-[34px] sm:min-h-[38px] px-2 sm:px-2.5 rounded-md bg-[#1a1f24]/88 border border-[#594b38] text-[#f2e8d8] text-[10px] sm:text-xs font-semibold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
             >
-              <Crosshair className="w-3.5 h-3.5 text-[#f2b35e]" />
-              <span>{isTr ? 'Cephanelik' : 'Arsenal'}</span>
+              <Crosshair className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-[#f2b35e]" />
+              <span>{isTr ? 'Silah' : 'Gear'}</span>
             </button>
 
             <button
@@ -1192,13 +1190,15 @@ export function GameHUD({
                 e.currentTarget.blur();
                 onPlaceBarricade();
               }}
-              className={`min-h-[40px] px-3 rounded-md border text-xs font-semibold tracking-wide whitespace-nowrap transition-colors ${
+              className={`min-h-[34px] sm:min-h-[38px] px-2 sm:px-3 rounded-md border text-[10px] sm:text-xs font-semibold tracking-wide whitespace-nowrap transition-colors ${
                 hud.materials > 0 && !hud.isRestingOnRoof && !hud.inVehicle
-                  ? 'bg-[#2a383f]/92 border-[#68cce0] text-[#dcf7ff] hover:bg-[#354852] active:scale-95 cursor-pointer'
-                  : 'bg-[#141719]/80 border-[#2d3033] text-[#7a756c] cursor-not-allowed'
+                  ? 'bg-[#2a383f]/90 border-[#68cce0] text-[#dcf7ff] hover:bg-[#354852] active:scale-95 cursor-pointer'
+                  : 'bg-[#141719]/75 border-[#2d3033] text-[#7a756c] cursor-not-allowed'
               }`}
             >
-              {t.placeBarricade} · <span className="font-mono-num font-bold">{hud.materials}</span>
+              <span className="sm:hidden">{isTr ? 'Barikat' : 'Wall'}</span>
+              <span className="hidden sm:inline">{t.placeBarricade}</span> ·{' '}
+              <span className="font-mono-num font-bold">{hud.materials}</span>
             </button>
 
             <button
@@ -1210,13 +1210,16 @@ export function GameHUD({
                 e.currentTarget.blur();
                 onToggleAutoFire();
               }}
-              className={`min-h-[40px] px-3.5 rounded-md border text-xs font-semibold tracking-wide whitespace-nowrap transition-colors cursor-pointer ${
+              className={`min-h-[34px] sm:min-h-[38px] px-2 sm:px-3 rounded-md border text-[10px] sm:text-xs font-semibold tracking-wide whitespace-nowrap transition-colors cursor-pointer ${
                 hud.autoFire
-                  ? 'bg-[#6e461f]/95 border-[#e8a948] text-[#fff1cc]'
-                  : 'bg-[#141719]/88 border-[#3d372e] text-[#bfb5a3] hover:border-[#6e6352]'
+                  ? 'bg-[#6e461f]/92 border-[#e8a948] text-[#fff1cc]'
+                  : 'bg-[#141719]/82 border-[#3d372e] text-[#bfb5a3] hover:border-[#6e6352]'
               }`}
             >
-              {hud.autoFire ? t.autoFireOn : t.autoFireOff}
+              <span className="sm:hidden">
+                {hud.autoFire ? (isTr ? 'Oto ✓' : 'Auto ✓') : isTr ? 'Oto ✕' : 'Auto ✕'}
+              </span>
+              <span className="hidden sm:inline">{hud.autoFire ? t.autoFireOn : t.autoFireOff}</span>
             </button>
           </div>
 
@@ -1231,12 +1234,12 @@ function VirtualJoystick({ onMove }: { onMove: (dx: number, dy: number) => void 
   const padRef = useRef<HTMLDivElement | null>(null);
   const pointerIdRef = useRef<number | null>(null);
   const [knob, setKnob] = useState({ x: 0, y: 0, active: false });
-  const maxRadius = 40;
 
   const updateFromClient = (clientX: number, clientY: number) => {
     const el = padRef.current;
     if (!el) return;
     const rect = el.getBoundingClientRect();
+    const maxRadius = Math.max(28, rect.width * 0.34);
     const cx = rect.left + rect.width * 0.5;
     const cy = rect.top + rect.height * 0.5;
     const dx = clientX - cx;
@@ -1280,14 +1283,14 @@ function VirtualJoystick({ onMove }: { onMove: (dx: number, dy: number) => void 
         if (pointerIdRef.current !== e.pointerId) return;
         reset();
       }}
-      className="lg:hidden pointer-events-auto relative w-[116px] h-[116px] rounded-full bg-[#141719]/70 border-2 border-[#4f473b] flex items-center justify-center touch-none select-none shadow-[0_6px_18px_rgba(0,0,0,0.55)]"
+      className="lg:hidden pointer-events-auto relative w-[88px] h-[88px] sm:w-[104px] sm:h-[104px] short:w-[82px] short:h-[82px] rounded-full bg-[#141719]/55 border-2 border-[#4f473b]/85 flex items-center justify-center touch-none select-none shadow-[0_4px_14px_rgba(0,0,0,0.48)]"
     >
-      <div className="w-14 h-14 rounded-full border border-[#332e26]" />
+      <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-full border border-[#332e26]/80" />
       <div
-        className={`absolute w-12 h-12 rounded-full border-2 shadow-md transition-colors ${
+        className={`absolute w-9 h-9 sm:w-11 sm:h-11 rounded-full border-2 shadow-md transition-colors ${
           knob.active
             ? 'bg-[#c98b34]/90 border-[#f7cf6a]'
-            : 'bg-[#2c312e]/90 border-[#6e6454]'
+            : 'bg-[#2c312e]/85 border-[#6e6454]'
         }`}
         style={{ transform: `translate(${knob.x}px, ${knob.y}px)` }}
       />
@@ -1310,8 +1313,8 @@ function TouchFirePad({
     const el = padRef.current;
     if (!el) return { ax: 0, ay: 0 };
     const rect = el.getBoundingClientRect();
-    const dx = (clientX - (rect.left + rect.width * 0.5)) / 36;
-    const dy = (clientY - (rect.top + rect.height * 0.5)) / 36;
+    const dx = (clientX - (rect.left + rect.width * 0.5)) / 32;
+    const dy = (clientY - (rect.top + rect.height * 0.5)) / 32;
     return { ax: dx, ay: dy };
   };
 
@@ -1347,14 +1350,14 @@ function TouchFirePad({
         setPressed(false);
         onFire(false, 0, 0);
       }}
-      className={`lg:hidden w-[86px] h-[86px] rounded-full border-2 flex flex-col items-center justify-center gap-0.5 touch-none select-none shadow-[0_6px_18px_rgba(0,0,0,0.65)] transition-transform cursor-pointer ${
+      className={`lg:hidden w-[68px] h-[68px] sm:w-[78px] sm:h-[78px] short:w-[64px] short:h-[64px] rounded-full border-2 flex flex-col items-center justify-center gap-0.5 touch-none select-none shadow-[0_4px_14px_rgba(0,0,0,0.58)] transition-transform cursor-pointer ${
         pressed
           ? 'bg-[#c44225] border-[#f5c851] text-white scale-95'
-          : 'bg-[#8f2e1c]/92 border-[#d4693f] text-[#fff0db]'
+          : 'bg-[#8f2e1c]/82 border-[#d4693f] text-[#fff0db]'
       }`}
     >
-      <FireButtonIcon className="w-7 h-7" />
-      <span className="font-display text-xs font-bold tracking-wider uppercase leading-none">
+      <FireButtonIcon className="w-5 h-5 sm:w-6 sm:h-6" />
+      <span className="font-display text-[10px] sm:text-xs font-bold tracking-wider uppercase leading-none">
         {label}
       </span>
     </button>

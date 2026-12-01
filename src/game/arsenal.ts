@@ -897,9 +897,15 @@ export function createInitialOutfitLevels(): OutfitLevelsMap {
   };
 }
 
-export function isOutfitUnlocked(outfitId: OutfitId, playerLevel: number): boolean {
+export function isOutfitUnlocked(
+  outfitId: OutfitId,
+  playerLevel: number,
+  levels?: OutfitLevelsMap
+): boolean {
   const spec = OUTFIT_MAP[outfitId];
-  return spec ? playerLevel >= spec.unlockLevel : false;
+  if (!spec) return false;
+  if (playerLevel >= spec.unlockLevel) return true;
+  return (levels?.[outfitId] ?? 1) > 1;
 }
 
 export function getOutfitUpgradeCost(outfitId: OutfitId, currentLevel: number): number {
@@ -916,7 +922,7 @@ export function canAffordOutfitUpgrade(
   levels: OutfitLevelsMap,
   playerLevel: number
 ): boolean {
-  if (!isOutfitUnlocked(outfitId, playerLevel)) return false;
+  if (!isOutfitUnlocked(outfitId, playerLevel, levels)) return false;
   const lv = Math.max(1, Math.floor(levels[outfitId] ?? 1));
   if (lv >= MAX_OUTFIT_UPGRADE_LEVEL) return false;
   const cost = getOutfitUpgradeCost(outfitId, lv);
@@ -936,7 +942,7 @@ export function applyOutfitUpgrade(
   cost: number;
 } {
   const lv = Math.max(1, Math.floor(levels[outfitId] ?? 1));
-  if (!isOutfitUnlocked(outfitId, playerLevel) || lv >= MAX_OUTFIT_UPGRADE_LEVEL) {
+  if (!isOutfitUnlocked(outfitId, playerLevel, levels) || lv >= MAX_OUTFIT_UPGRADE_LEVEL) {
     return { success: false, coins, levels, newLevel: lv, cost: 0 };
   }
   const cost = getOutfitUpgradeCost(outfitId, lv);

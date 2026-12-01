@@ -3,6 +3,8 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" type="image/png" href="./favicon.png" />
+    <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
     <title>Zomshot — APK İndirme &amp; Web</title>
     <style>
       * { box-sizing: border-box; }
@@ -27,6 +29,15 @@
         max-width: 420px;
         width: 100%;
         text-align: center;
+      }
+      .app-icon {
+        width: 84px;
+        height: 84px;
+        border-radius: 20px;
+        margin: 0 auto 12px;
+        display: block;
+        border: 2px solid #593525;
+        box-shadow: 0 8px 24px rgba(0,0,0,0.65);
       }
       h1 { margin: 0 0 8px; font-size: 24px; letter-spacing: -0.5px; }
       p { margin: 0 0 18px; font-size: 14px; color: #b9b2a6; line-height: 1.5; }
@@ -54,6 +65,7 @@
   </head>
   <body>
     <div class="card">
+      <img class="app-icon" src="./pwa-192x192.png" alt="Zomshot İkon" />
       <h1>Zomshot</h1>
       <p>Sonsuz şehir zombi hayatta kalma oyunu. Web'de oynayın veya Android APK'yı indirin.</p>
       <div class="version">APK Versiyonu: <b id="version">-</b></div>

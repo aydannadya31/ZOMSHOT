@@ -265,6 +265,45 @@ export interface CloudUserIdentity {
   photoURL?: string | null;
 }
 
+export interface CloudPayloadCompatOptions {
+  omitHordeFrequency?: boolean;
+  omitBloodFilter?: boolean;
+  omitOutfitLevels?: boolean;
+  omitAccountProgression?: boolean;
+}
+
+const USER_COMPAT_TIERS: readonly CloudPayloadCompatOptions[] = [
+  {},
+  { omitHordeFrequency: true },
+  { omitHordeFrequency: true, omitBloodFilter: true, omitOutfitLevels: true },
+  {
+    omitHordeFrequency: true,
+    omitBloodFilter: true,
+    omitOutfitLevels: true,
+    omitAccountProgression: true,
+  },
+];
+
+let activeUserCompatTierIndex = 0;
+
+function isPermissionDeniedError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message.toLowerCase() : String(err ?? '').toLowerCase();
+  const code =
+    typeof err === 'object' && err !== null && 'code' in err
+      ? String((err as { code?: unknown }).code ?? '').toLowerCase()
+      : '';
+  return code.includes('permission-denied') || msg.includes('missing or insufficient permissions');
+}
+
+function isNotFoundError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message.toLowerCase() : String(err ?? '').toLowerCase();
+  const code =
+    typeof err === 'object' && err !== null && 'code' in err
+      ? String((err as { code?: unknown }).code ?? '').toLowerCase()
+      : '';
+  return code.includes('not-found') || msg.includes('no document to update');
+}
+
 /**
  * Pure helper constructing a schema-valid Firestore `users/{uid}` payload that strictly matches
  * `firestore.rules` `isValidUserProfile` allowlist and value bounds.
@@ -272,7 +311,8 @@ export interface CloudUserIdentity {
 export function buildUserCloudSavePayload(
   identity: CloudUserIdentity,
   input: SaveProgressInput,
-  timestamps: { createdAt: unknown; updatedAt: unknown }
+  timestamps: { createdAt: unknown; updatedAt: unknown },
+  compat: CloudPayloadCompatOptions = {}
 ): Record<string, unknown> {
   const safeSettings = sanitizeGameSettings(input.settings);
   const displayName = cleanStr(
@@ -290,7 +330,11 @@ export function buildUserCloudSavePayload(
   const selectedHunter: HunterId = input.selectedHunter === 'female' ? 'female' : 'male';
   const safeMarket = sanitizeMarketProfile(input.marketProfile ?? createInitialMarketProfile());
   const safeMission = input.continuousMission;
-  const safeSavedRun = input.savedRun ? sanitizeSavedRunSnapshot(input.savedRun) : null;
+  const rawSavedRun = input.savedRun ? sanitizeSavedRunSnapshot(input.savedRun) : null;
+  let safeSavedRun: Record<string, unknown> | null = rawSavedRun ? { ...rawSavedRun } : null;
+  if (safeSavedRun && compat.omitOutfitLevels) {
+    delete safeSavedRun.outfitLevels;
+  }
   const safeAchievements = sanitizeAchievementsProfile(
     input.achievementsProfile ?? createInitialAchievementsProfile()
   );
@@ -313,8 +357,6 @@ export function buildUserCloudSavePayload(
     vibrationEnabled: safeSettings.vibrationEnabled,
     musicEnabled: safeSettings.musicEnabled,
     sfxEnabled: safeSettings.sfxEnabled,
-    bloodFilterEnabled: safeSettings.bloodFilterEnabled,
-    hordeFrequency: safeSettings.hordeFrequency,
     tlBalance: safeMarket.tlBalance,
     ownedExtraLives: safeMarket.ownedExtraLives,
     unlockedMapIds: safeMarket.unlockedMapIds,
@@ -327,12 +369,20 @@ export function buildUserCloudSavePayload(
     achievementStats: safeAchievements.stats,
     unlockedAchievementIds: safeAchievements.unlockedIds,
     equippedTitleId: safeAchievements.equippedTitleId,
-    scorePoints: safeProgression.scorePoints,
-    accountLevel: safeProgression.accountLevel,
-    totalScoreSpent: safeProgression.totalScoreSpent,
     createdAt: timestamps.createdAt,
     updatedAt: timestamps.updatedAt,
   };
+  if (!compat.omitBloodFilter) {
+    userPayload.bloodFilterEnabled = safeSettings.bloodFilterEnabled;
+  }
+  if (!compat.omitHordeFrequency) {
+    userPayload.hordeFrequency = safeSettings.hordeFrequency;
+  }
+  if (!compat.omitAccountProgression) {
+    userPayload.scorePoints = safeProgression.scorePoints;
+    userPayload.accountLevel = safeProgression.accountLevel;
+    userPayload.totalScoreSpent = safeProgression.totalScoreSpent;
+  }
   if (email) {
     userPayload.email = email;
   }
@@ -346,12 +396,18 @@ export function buildUserCloudSavePayload(
 export function buildUserCloudUpdatePayload(
   identity: CloudUserIdentity,
   input: SaveProgressInput,
-  updatedAt: unknown
+  updatedAt: unknown,
+  compat: CloudPayloadCompatOptions = {}
 ): Record<string, unknown> {
-  const full = buildUserCloudSavePayload(identity, input, {
-    createdAt: null,
-    updatedAt,
-  });
+  const full = buildUserCloudSavePayload(
+    identity,
+    input,
+    {
+      createdAt: null,
+      updatedAt,
+    },
+    compat
+  );
   delete full.uid;
   delete full.createdAt;
   return full;
@@ -392,77 +448,123 @@ export async function syncUserCloudSave(
     const asValidTimestamp = (val: unknown): Timestamp | null =>
       val instanceof Timestamp ? val : null;
 
-    const readLatestUserCreatedAt = async (): Promise<Timestamp | null> => {
+    const readServerUserMeta = async (): Promise<{ exists: boolean; createdAt: Timestamp | null }> => {
       const userRef = doc(firestore, 'users', user.uid);
       try {
         const serverSnap = await getDocFromServer(userRef);
         if (serverSnap.exists()) {
-          return asValidTimestamp(serverSnap.data()?.createdAt);
+          return { exists: true, createdAt: asValidTimestamp(serverSnap.data()?.createdAt) };
         }
-        return null;
+        return { exists: false, createdAt: null };
       } catch {
         const fallbackSnap = await getDoc(userRef);
         if (fallbackSnap.exists()) {
-          return asValidTimestamp(fallbackSnap.data()?.createdAt);
+          return { exists: true, createdAt: asValidTimestamp(fallbackSnap.data()?.createdAt) };
         }
-        return null;
+        return { exists: false, createdAt: null };
       }
     };
 
     try {
       const userRef = doc(firestore, 'users', user.uid);
-      const writeUserDoc = async (createdAtField: unknown) => {
-        const userPayload = buildUserCloudSavePayload(user, input, {
-          createdAt: createdAtField,
-          updatedAt: serverTimestamp(),
-        });
-        await setDoc(userRef, userPayload);
-      };
-
-      const updatePayload = buildUserCloudUpdatePayload(user, input, serverTimestamp());
+      let serverMeta: { exists: boolean; createdAt: Timestamp | null } | null = null;
       let usedServerTimestampForCreate = false;
+      let lastError: unknown = null;
+      let saved = false;
 
-      try {
-        // Primary path for existing documents: updateDoc leaves server-side `uid` and `createdAt`
-        // untouched, preventing any client Timestamp mismatch on immutable fields.
-        await updateDoc(userRef, updatePayload);
-      } catch (updateErr) {
-        const msg = updateErr instanceof Error ? updateErr.message.toLowerCase() : '';
-        const code =
-          typeof updateErr === 'object' && updateErr !== null && 'code' in updateErr
-            ? String((updateErr as { code?: unknown }).code ?? '').toLowerCase()
-            : '';
+      for (let tierIdx = activeUserCompatTierIndex; tierIdx < USER_COMPAT_TIERS.length; tierIdx++) {
+        const compat = USER_COMPAT_TIERS[tierIdx];
+        const writeFullDoc = async (createdAtField: unknown) => {
+          const fullPayload = buildUserCloudSavePayload(
+            user,
+            input,
+            {
+              createdAt: createdAtField,
+              updatedAt: serverTimestamp(),
+            },
+            compat
+          );
+          await setDoc(userRef, fullPayload);
+        };
 
-        const isNotFound = code.includes('not-found') || msg.includes('no document to update');
-        const isPermissionDenied =
-          code.includes('permission-denied') || msg.includes('missing or insufficient permissions');
-
-        if (isNotFound) {
-          // Document does not exist yet -> create with serverTimestamp() for createdAt & updatedAt
-          usedServerTimestampForCreate = true;
-          await writeUserDoc(serverTimestamp());
-        } else if (isPermissionDenied) {
-          // Existing document may be missing createdAt/uid or contain legacy fields outside hasOnly;
-          // fetch authoritative server createdAt and perform a clean schema-valid full setDoc.
-          cachedCreatedAtByUid.delete(user.uid);
-          const refreshedTs = await readLatestUserCreatedAt();
-          if (refreshedTs) {
-            cachedCreatedAtByUid.set(user.uid, refreshedTs);
-            await writeUserDoc(refreshedTs);
+        try {
+          if (serverMeta === null || serverMeta.exists) {
+            const updatePayload = buildUserCloudUpdatePayload(user, input, serverTimestamp(), compat);
+            await updateDoc(userRef, updatePayload);
           } else {
             usedServerTimestampForCreate = true;
-            await writeUserDoc(serverTimestamp());
+            await writeFullDoc(serverTimestamp());
           }
-        } else {
-          throw updateErr;
+          activeUserCompatTierIndex = tierIdx;
+          saved = true;
+          break;
+        } catch (tierErr) {
+          if (isNotFoundError(tierErr)) {
+            serverMeta = { exists: false, createdAt: null };
+            try {
+              usedServerTimestampForCreate = true;
+              await writeFullDoc(serverTimestamp());
+              activeUserCompatTierIndex = tierIdx;
+              saved = true;
+              break;
+            } catch (createErr) {
+              if (!isPermissionDeniedError(createErr)) {
+                throw createErr;
+              }
+              lastError = createErr;
+              continue;
+            }
+          }
+
+          if (!isPermissionDeniedError(tierErr)) {
+            throw tierErr;
+          }
+
+          // On permission-denied, inspect authoritative server doc once (handles non-existent doc,
+          // missing createdAt/uid, or legacy extra fields) and retry full setDoc on the same tier
+          // before stepping down to older-rules compatibility tiers.
+          if (serverMeta === null) {
+            cachedCreatedAtByUid.delete(user.uid);
+            serverMeta = await readServerUserMeta();
+            if (serverMeta.createdAt) {
+              cachedCreatedAtByUid.set(user.uid, serverMeta.createdAt);
+            }
+          }
+
+          try {
+            if (serverMeta.exists && serverMeta.createdAt) {
+              await writeFullDoc(serverMeta.createdAt);
+            } else {
+              usedServerTimestampForCreate = true;
+              await writeFullDoc(serverTimestamp());
+            }
+            activeUserCompatTierIndex = tierIdx;
+            saved = true;
+            break;
+          } catch (setErr) {
+            if (!isPermissionDeniedError(setErr)) {
+              throw setErr;
+            }
+            lastError = setErr;
+          }
         }
+      }
+
+      if (!saved) {
+        throw lastError ?? new Error('Missing or insufficient permissions.');
+      }
+
+      if (activeUserCompatTierIndex > 0) {
+        console.warn(
+          'Firestore rules on the active project appear older than the app schema; saved with backwards-compatible fields. Deploy the latest firestore.rules to enable all new cloud fields.'
+        );
       }
 
       if (usedServerTimestampForCreate) {
         try {
-          const freshTs = await readLatestUserCreatedAt();
-          if (freshTs) {
-            cachedCreatedAtByUid.set(user.uid, freshTs);
+          const freshMeta = await readServerUserMeta();
+          if (freshMeta.createdAt) {
+            cachedCreatedAtByUid.set(user.uid, freshMeta.createdAt);
           }
         } catch {
           // Best-effort cache warm-up
@@ -492,7 +594,8 @@ export async function syncUserCloudSave(
     });
 
     try {
-      const leaderboardPayload = {
+      const boardRef = doc(firestore, 'leaderboard', user.uid);
+      const baseBoardPayload: Record<string, unknown> = {
         uid: user.uid,
         displayName: displayName || 'Avcı',
         photoURL,
@@ -500,15 +603,35 @@ export async function syncUserCloudSave(
         highestRound: effectiveHighestRound,
         totalKills,
         characterSkinId: skinId,
+        updatedAt: serverTimestamp(),
+      };
+      const fullBoardPayload: Record<string, unknown> = {
+        ...baseBoardPayload,
         equippedTitleId: safeAchievements.equippedTitleId,
         scorePoints: safeProgression.scorePoints,
         accountLevel: safeProgression.accountLevel,
         achievementsCount,
         developmentScore: ranking.developmentScore,
         rankingScore: ranking.rankingScore,
-        updatedAt: serverTimestamp(),
       };
-      await setDoc(doc(firestore, 'leaderboard', user.uid), leaderboardPayload);
+      try {
+        await setDoc(boardRef, fullBoardPayload);
+      } catch (boardErr) {
+        if (!isPermissionDeniedError(boardErr)) {
+          throw boardErr;
+        }
+        try {
+          await setDoc(boardRef, {
+            ...baseBoardPayload,
+            equippedTitleId: safeAchievements.equippedTitleId,
+          });
+        } catch (midErr) {
+          if (!isPermissionDeniedError(midErr)) {
+            throw midErr;
+          }
+          await setDoc(boardRef, baseBoardPayload);
+        }
+      }
     } catch (err) {
       if (isFirestoreOfflineError(err)) {
         console.warn('Leaderboard sync deferred while offline.');

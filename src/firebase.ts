@@ -81,9 +81,13 @@ export function isFirestoreOfflineError(error: unknown): boolean {
   return (
     code === 'unavailable' ||
     code === 'failed-precondition' ||
+    code === 'deadline-exceeded' ||
     message.includes('the client is offline') ||
     message.includes('client is offline') ||
     message.includes('could not reach cloud firestore') ||
+    message.includes("backend didn't respond") ||
+    message.includes('has not been used in project') ||
+    message.includes('service_disabled') ||
     message.includes('network error')
   );
 }

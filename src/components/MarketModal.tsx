@@ -1,20 +1,65 @@
 import React, { useState } from 'react';
-import { Check, Heart, Lock, Map, ShoppingBag, Sparkles, X } from 'lucide-react';
+import {
+  ArrowUpCircle,
+  Check,
+  Crosshair,
+  Gem,
+  Heart,
+  Lock,
+  Map,
+  Shield,
+  ShoppingBag,
+  Sparkles,
+  X,
+} from 'lucide-react';
+import {
+  computeAccountLevelBonus,
+  MAX_ACCOUNT_LEVEL,
+  type AccountProgressionState,
+} from '../game/accountLevel';
+import {
+  computeOutfitStats,
+  computeWeaponCombatStats,
+  MAX_OUTFIT_UPGRADE_LEVEL,
+  MAX_WEAPON_UPGRADE_LEVEL,
+  OUTFITS_CATALOG,
+  WEAPONS_CATALOG,
+  type OutfitId,
+  type WeaponId,
+} from '../game/arsenal';
 import { getPaidGameMaps, isMapUnlocked, type GameMapId } from '../game/maps';
 import {
-  MARKET_PRODUCTS,
   formatTl,
+  getMarketOutfitUpgradePriceTl,
+  getMarketWeaponUpgradePriceTl,
+  LV_CRYSTAL_PRICE_TL,
+  MARKET_PRODUCT_BY_ID,
   type MarketProductId,
   type MarketProfileState,
 } from '../game/market';
 import { MAX_LIVES } from '../game/rules';
 import type { GameLanguage } from '../game/settings';
 
+export type MarketModalTab = 'products' | 'weapons' | 'outfits' | 'maps';
+
 interface MarketModalProps {
   profile: MarketProfileState;
+  accountProgression: AccountProgressionState;
   language: GameLanguage;
-  initialTab?: 'products' | 'maps';
+  initialTab?: MarketModalTab;
   onBuyProduct: (productId: MarketProductId) => { ok: boolean; reason?: 'insufficient_tl' | 'max_stock' };
+  onBuyLevelCrystal: () => { ok: boolean; reason?: 'insufficient_tl' | 'max_level' };
+  onBuyWeaponUpgrade: (weaponId: WeaponId) => {
+    ok: boolean;
+    newLevel?: number;
+    action?: 'unlock' | 'upgrade' | 'none';
+    reason?: 'insufficient_tl' | 'max_level';
+  };
+  onBuyOutfitUpgrade: (outfitId: OutfitId) => {
+    ok: boolean;
+    newLevel?: number;
+    reason?: 'insufficient_tl' | 'max_level';
+  };
   onBuyMap: (mapId: GameMapId) => { ok: boolean; reason?: 'already_unlocked' | 'insufficient_tl' };
   onSelectMapAndClose: (mapId: GameMapId) => void;
   onClose: () => void;
@@ -22,17 +67,28 @@ interface MarketModalProps {
 
 export function MarketModal({
   profile,
+  accountProgression,
   language,
   initialTab = 'products',
   onBuyProduct,
+  onBuyLevelCrystal,
+  onBuyWeaponUpgrade,
+  onBuyOutfitUpgrade,
   onBuyMap,
   onSelectMapAndClose,
   onClose,
 }: MarketModalProps) {
   const isTr = language === 'tr';
-  const [tab, setTab] = useState<'products' | 'maps'>(initialTab);
+  const [tab, setTab] = useState<MarketModalTab>(initialTab);
   const [feedback, setFeedback] = useState<{ kind: 'success' | 'error'; text: string } | null>(null);
   const paidMaps = getPaidGameMaps();
+
+  const extraLifeSpec = MARKET_PRODUCT_BY_ID.extra_life;
+  const crystalSpec = MARKET_PRODUCT_BY_ID.lv_crystal;
+  const currentLevel = accountProgression.accountLevel;
+  const atMaxAccountLevel = currentLevel >= MAX_ACCOUNT_LEVEL;
+  const canAffordCrystal = !atMaxAccountLevel && profile.tlBalance >= LV_CRYSTAL_PRICE_TL;
+  const nextLevelBonus = computeAccountLevelBonus(Math.min(MAX_ACCOUNT_LEVEL, currentLevel + 1));
 
   const handleBuyProductClick = (productId: MarketProductId, name: string) => {
     const res = onBuyProduct(productId);
@@ -60,6 +116,86 @@ export function MarketModal({
     }
   };
 
+  const handleBuyCrystalClick = () => {
+    const res = onBuyLevelCrystal();
+    if (res.ok) {
+      const nextLv = Math.min(MAX_ACCOUNT_LEVEL, currentLevel + 1);
+      setFeedback({
+        kind: 'success',
+        text: isTr
+          ? `+LV Kristali kullanıldı! Kalıcı Avcı Seviyen Lv.${nextLv} oldu!`
+          : `+LV Crystal activated! Permanent Hunter Level is now Lv.${nextLv}!`,
+      });
+    } else if (res.reason === 'max_level') {
+      setFeedback({
+        kind: 'error',
+        text: isTr
+          ? `Maksimum Avcı Seviyesine ulaştın (Lv.${MAX_ACCOUNT_LEVEL}).`
+          : `You have already reached max Hunter Level (Lv.${MAX_ACCOUNT_LEVEL}).`,
+      });
+    } else {
+      setFeedback({
+        kind: 'error',
+        text: isTr
+          ? `+LV Kristali için ${formatTl(LV_CRYSTAL_PRICE_TL)} gerekiyor. Görevlerle TL kazan!`
+          : `${formatTl(LV_CRYSTAL_PRICE_TL)} required for +LV Crystal. Complete missions to earn TL!`,
+      });
+    }
+  };
+
+  const handleBuyWeaponClick = (weaponId: WeaponId, name: string) => {
+    const res = onBuyWeaponUpgrade(weaponId);
+    if (res.ok) {
+      setFeedback({
+        kind: 'success',
+        text:
+          res.action === 'unlock'
+            ? isTr
+              ? `${name} kalıcı olarak açıldı (Sv.${res.newLevel ?? 1})!`
+              : `${name} permanently unlocked (Lv.${res.newLevel ?? 1})!`
+            : isTr
+              ? `${name} kalıcı olarak Sv.${res.newLevel} seviyesine yükseltildi!`
+              : `${name} permanently upgraded to Lv.${res.newLevel}!`,
+      });
+    } else if (res.reason === 'max_level') {
+      setFeedback({
+        kind: 'error',
+        text: isTr ? `${name} maksimum seviyede.` : `${name} is already at max level.`,
+      });
+    } else {
+      setFeedback({
+        kind: 'error',
+        text: isTr
+          ? `${name} geliştirmesi için yeterli TL yok.`
+          : `Not enough TL to upgrade ${name}.`,
+      });
+    }
+  };
+
+  const handleBuyOutfitClick = (outfitId: OutfitId, name: string) => {
+    const res = onBuyOutfitUpgrade(outfitId);
+    if (res.ok) {
+      setFeedback({
+        kind: 'success',
+        text: isTr
+          ? `${name} kalıcı olarak Sv.${res.newLevel} seviyesine geliştirildi!`
+          : `${name} permanently upgraded to Lv.${res.newLevel}!`,
+      });
+    } else if (res.reason === 'max_level') {
+      setFeedback({
+        kind: 'error',
+        text: isTr ? `${name} maksimum seviyede.` : `${name} is already at max level.`,
+      });
+    } else {
+      setFeedback({
+        kind: 'error',
+        text: isTr
+          ? `${name} geliştirmesi için yeterli TL yok.`
+          : `Not enough TL to upgrade ${name}.`,
+      });
+    }
+  };
+
   const handleBuyMapClick = (mapId: GameMapId, name: string) => {
     const res = onBuyMap(mapId);
     if (res.ok) {
@@ -81,36 +217,54 @@ export function MarketModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-[#090c0e]/92 pointer-events-auto"
+      className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-5 short:p-2 bg-[#090c0e]/92 pointer-events-auto"
+      style={{
+        paddingTop: 'max(0.5rem, env(safe-area-inset-top))',
+        paddingBottom: 'max(0.5rem, env(safe-area-inset-bottom))',
+        paddingLeft: 'max(0.5rem, env(safe-area-inset-left))',
+        paddingRight: 'max(0.5rem, env(safe-area-inset-right))',
+      }}
       role="dialog"
       aria-modal="true"
       aria-labelledby="market-modal-title"
       data-testid="market-modal"
     >
-      <div className="w-full max-w-4xl max-h-[92vh] flex flex-col bg-[#14171a] border-2 border-[#594b36] rounded-lg shadow-[0_24px_64px_rgba(0,0,0,0.92)] overflow-hidden">
+      <div className="w-full max-w-4xl max-h-[94vh] flex flex-col bg-[#14171a] border-2 border-[#594b36] rounded-lg shadow-[0_24px_64px_rgba(0,0,0,0.92)] overflow-hidden">
         {/* Header */}
-        <div className="flex flex-wrap items-center justify-between gap-3 px-4 sm:px-6 py-4 bg-[#101316] border-b border-[#2e2a23]">
+        <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3 px-3.5 sm:px-6 py-3 sm:py-4 bg-[#101316] border-b border-[#2e2a23] shrink-0">
           <div className="min-w-0">
-            <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.16em] text-[#6ce8b7]">
+            <div className="flex items-center gap-1.5 text-[10px] sm:text-[11px] font-bold uppercase tracking-[0.14em] text-[#6ce8b7]">
               <ShoppingBag className="w-3.5 h-3.5 shrink-0" />
               <span>{isTr ? 'TÜRK LİRASI MAĞAZASI' : 'TURKISH LIRA MARKET'}</span>
             </div>
             <h2
               id="market-modal-title"
-              className="font-display text-2xl sm:text-3xl font-bold tracking-wide text-[#f6eedb] leading-tight mt-0.5"
+              className="font-display text-xl sm:text-3xl font-bold tracking-wide text-[#f6eedb] leading-tight mt-0.5"
             >
               {isTr ? 'OYUN MARKETİ' : 'GAME MARKET'}
             </h2>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2.5 sm:gap-3.5">
+            <div className="px-2.5 py-1 rounded-md bg-[#181f29] border border-[#3e5c82] text-right">
+              <div className="text-[9px] sm:text-[10px] font-semibold uppercase tracking-wider text-[#9cc6f0]">
+                {isTr ? 'Seviye' : 'Level'}
+              </div>
+              <div
+                data-testid="market-account-level"
+                className="font-mono-num text-sm sm:text-lg font-bold text-[#7ceeff] leading-none"
+              >
+                Lv.{currentLevel}
+              </div>
+            </div>
+
             <div className="text-right">
-              <div className="text-[10px] font-semibold uppercase tracking-wider text-[#9f9585]">
+              <div className="text-[9px] sm:text-[10px] font-semibold uppercase tracking-wider text-[#9f9585]">
                 {isTr ? 'Cüzdan Bakiyesi' : 'Wallet Balance'}
               </div>
               <div
                 data-testid="market-tl-balance"
-                className="font-mono-num text-xl sm:text-2xl font-bold text-[#62f0b8] leading-none"
+                className="font-mono-num text-lg sm:text-2xl font-bold text-[#62f0b8] leading-none"
               >
                 {formatTl(profile.tlBalance)}
               </div>
@@ -121,16 +275,16 @@ export function MarketModal({
               data-testid="close-market-btn"
               onClick={onClose}
               aria-label={isTr ? 'Marketi Kapat' : 'Close Market'}
-              className="w-10 h-10 rounded-md bg-[#1e2328] hover:bg-[#2a3138] border border-[#4a4236] text-[#e5dccb] flex items-center justify-center cursor-pointer shrink-0"
+              className="w-9 h-9 sm:w-10 sm:h-10 rounded-md bg-[#1e2328] hover:bg-[#2a3138] border border-[#4a4236] text-[#e5dccb] flex items-center justify-center cursor-pointer shrink-0"
             >
               <X className="w-5 h-5" />
             </button>
           </div>
         </div>
 
-        {/* Segmented Tabs + Live Feedback */}
-        <div className="px-4 sm:px-6 pt-3 pb-2 bg-[#121518] border-b border-[#292620] flex flex-wrap items-center justify-between gap-2.5">
-          <div className="flex items-center gap-2" role="tablist">
+        {/* 4 Segmented Tabs */}
+        <div className="px-3 sm:px-6 py-2 bg-[#121518] border-b border-[#292620] flex flex-wrap items-center justify-between gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 sm:pb-0" role="tablist">
             <button
               type="button"
               role="tab"
@@ -140,14 +294,52 @@ export function MarketModal({
                 setTab('products');
                 setFeedback(null);
               }}
-              className={`min-h-[40px] px-4 py-1.5 rounded-md font-display text-base font-bold tracking-wider uppercase border inline-flex items-center gap-2 cursor-pointer whitespace-nowrap transition-colors ${
+              className={`min-h-[36px] sm:min-h-[40px] px-2.5 sm:px-3.5 py-1 rounded-md font-display text-xs sm:text-sm font-bold tracking-wider uppercase border inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors ${
                 tab === 'products'
+                  ? 'bg-[#1a2230] border-[#66d9ff] text-[#e8fbff]'
+                  : 'bg-[#191d21] border-[#38332b] text-[#b5aa98] hover:border-[#695c48]'
+              }`}
+            >
+              <Gem className="w-3.5 h-3.5 text-[#70e6ff]" />
+              <span>{isTr ? '+LV & Takviye' : '+LV & Boosts'}</span>
+            </button>
+
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === 'weapons'}
+              data-testid="market-tab-weapons"
+              onClick={() => {
+                setTab('weapons');
+                setFeedback(null);
+              }}
+              className={`min-h-[36px] sm:min-h-[40px] px-2.5 sm:px-3.5 py-1 rounded-md font-display text-xs sm:text-sm font-bold tracking-wider uppercase border inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors ${
+                tab === 'weapons'
                   ? 'bg-[#2a2217] border-[#f0a44b] text-[#fff2d6]'
                   : 'bg-[#191d21] border-[#38332b] text-[#b5aa98] hover:border-[#695c48]'
               }`}
             >
-              <Heart className="w-4 h-4 text-[#f05664]" />
-              <span>{isTr ? 'Ürünler & Takviyeler' : 'Items & Boosts'}</span>
+              <Crosshair className="w-3.5 h-3.5 text-[#f2b35e]" />
+              <span>{isTr ? 'Silahlar' : 'Weapons'}</span>
+            </button>
+
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === 'outfits'}
+              data-testid="market-tab-outfits"
+              onClick={() => {
+                setTab('outfits');
+                setFeedback(null);
+              }}
+              className={`min-h-[36px] sm:min-h-[40px] px-2.5 sm:px-3.5 py-1 rounded-md font-display text-xs sm:text-sm font-bold tracking-wider uppercase border inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors ${
+                tab === 'outfits'
+                  ? 'bg-[#1a252c] border-[#66b8f2] text-[#e8f7ff]'
+                  : 'bg-[#191d21] border-[#38332b] text-[#b5aa98] hover:border-[#695c48]'
+              }`}
+            >
+              <Shield className="w-3.5 h-3.5 text-[#66b8f2]" />
+              <span>{isTr ? 'Kıyafetler' : 'Outfits'}</span>
             </button>
 
             <button
@@ -159,20 +351,20 @@ export function MarketModal({
                 setTab('maps');
                 setFeedback(null);
               }}
-              className={`min-h-[40px] px-4 py-1.5 rounded-md font-display text-base font-bold tracking-wider uppercase border inline-flex items-center gap-2 cursor-pointer whitespace-nowrap transition-colors ${
+              className={`min-h-[36px] sm:min-h-[40px] px-2.5 sm:px-3.5 py-1 rounded-md font-display text-xs sm:text-sm font-bold tracking-wider uppercase border inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors ${
                 tab === 'maps'
                   ? 'bg-[#182923] border-[#5ee0b2] text-[#e8fff7]'
                   : 'bg-[#191d21] border-[#38332b] text-[#b5aa98] hover:border-[#695c48]'
               }`}
             >
-              <Map className="w-4 h-4 text-[#62e6b0]" />
+              <Map className="w-3.5 h-3.5 text-[#62e6b0]" />
               <span>
-                {isTr ? 'Harita Lisansları' : 'Arena Maps'} ({profile.unlockedMapIds.length - 1}/5)
+                {isTr ? 'Haritalar' : 'Maps'} ({profile.unlockedMapIds.length - 1}/5)
               </span>
             </button>
           </div>
 
-          <div className="text-xs text-[#b5aa98] font-medium">
+          <div className="hidden md:block text-xs text-[#b5aa98] font-medium">
             {isTr ? (
               <>
                 Can Stoğu:{' '}
@@ -195,7 +387,7 @@ export function MarketModal({
           <div
             role="status"
             data-testid="market-feedback"
-            className={`mx-4 sm:mx-6 mt-3 px-3.5 py-2 rounded-md border text-xs sm:text-sm font-semibold ${
+            className={`mx-3 sm:mx-6 mt-2.5 px-3 py-1.5 sm:px-3.5 sm:py-2 rounded-md border text-xs sm:text-sm font-semibold shrink-0 ${
               feedback.kind === 'success'
                 ? 'bg-[#112920] border-[#42c994] text-[#c7ffe8]'
                 : 'bg-[#2c1515] border-[#c44d43] text-[#ffd4ce]'
@@ -206,94 +398,455 @@ export function MarketModal({
         )}
 
         {/* Body */}
-        <div className="flex-1 overflow-y-auto p-4 sm:p-6">
-          {tab === 'products' ? (
-            <div className="flex flex-col gap-4">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {MARKET_PRODUCTS.map((item) => {
-                  const stock = profile.ownedExtraLives;
-                  const atMax = stock >= item.maxStock;
-                  const canAfford = profile.tlBalance >= item.priceTl && !atMax;
-                  const name = isTr ? item.nameTr : item.nameEn;
+        <div className="flex-1 overflow-y-auto p-3 sm:p-5">
+          {tab === 'products' && (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 sm:gap-4">
+              {/* +LV Crystal Card */}
+              <div
+                data-testid="market-product-lv_crystal"
+                className="rounded-lg bg-gradient-to-br from-[#14202c] via-[#171c26] to-[#1e1729] border-2 border-[#4ea8de] p-4 flex flex-col justify-between gap-3.5 shadow-[0_10px_28px_rgba(32,120,180,0.22)]"
+              >
+                <div className="flex items-start gap-3">
+                  <div className="w-14 h-14 rounded-lg bg-gradient-to-br from-[#163b52] to-[#341f57] border-2 border-[#72e6ff] flex flex-col items-center justify-center shrink-0 shadow-[0_0_18px_rgba(114,230,255,0.35)]">
+                    <Gem className="w-6 h-6 text-[#7ef0ff]" />
+                    <span className="font-display text-[11px] font-extrabold tracking-wider text-white leading-none mt-0.5">
+                      +LV
+                    </span>
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-baseline justify-between gap-2">
+                      <h3 className="font-display text-lg sm:text-xl font-bold text-[#e8fbff] tracking-wide leading-tight">
+                        {isTr ? crystalSpec.nameTr : crystalSpec.nameEn}
+                      </h3>
+                      <span className="font-mono-num text-sm sm:text-base font-bold text-[#7ef0ff] shrink-0">
+                        {formatTl(LV_CRYSTAL_PRICE_TL)}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-xs text-[#cde3f2] leading-relaxed">
+                      {isTr ? crystalSpec.shortDescTr : crystalSpec.shortDescEn}
+                    </p>
+                    <p className="mt-1 text-[11px] text-[#95b5cc] leading-relaxed">
+                      {isTr ? crystalSpec.detailTr : crystalSpec.detailEn}
+                    </p>
+                  </div>
+                </div>
+
+                {!atMaxAccountLevel && (
+                  <div className="rounded bg-[#0f161f]/80 border border-[#2d455e] px-2.5 py-1.5 text-[11px] text-[#bfe3ff] flex flex-wrap items-center justify-between gap-1.5">
+                    <span className="font-bold text-[#7ef0ff]">
+                      Lv.{currentLevel} → Lv.{currentLevel + 1}
+                    </span>
+                    <span className="font-mono-num text-[#d8efff]">
+                      +{nextLevelBonus.bonusMaxHp} HP · +%{nextLevelBonus.bonusDamagePct}{' '}
+                      {isTr ? 'Hasar' : 'DMG'} · +{nextLevelBonus.startingCoins}{' '}
+                      {isTr ? 'Altın' : 'Gold'}
+                    </span>
+                  </div>
+                )}
+
+                <div className="flex items-center justify-between gap-3 pt-2.5 border-t border-[#29394a]">
+                  <div className="text-xs text-[#a9c7de]">
+                    {isTr ? 'Seviye:' : 'Level:'}{' '}
+                    <span
+                      data-testid="market-lv-crystal-level"
+                      className="font-mono-num font-bold text-[#e8fbff]"
+                    >
+                      Lv.{currentLevel}/{MAX_ACCOUNT_LEVEL}
+                    </span>
+                  </div>
+
+                  <button
+                    type="button"
+                    data-testid="buy-product-lv_crystal"
+                    disabled={!canAffordCrystal}
+                    onClick={handleBuyCrystalClick}
+                    className={`min-h-[40px] px-3.5 sm:px-4 py-1.5 rounded-md font-display text-sm sm:text-base font-bold tracking-wider uppercase border whitespace-nowrap inline-flex items-center gap-1.5 transition-all ${
+                      canAffordCrystal
+                        ? 'bg-gradient-to-r from-[#1778a3] to-[#4f46b8] hover:from-[#1d8ec0] hover:to-[#5f55d4] active:scale-[0.98] border-[#82f0ff] text-white cursor-pointer shadow-[0_4px_14px_rgba(90,210,255,0.28)]'
+                        : 'bg-[#202428] border-[#36332d] text-[#7f786d] cursor-not-allowed'
+                    }`}
+                  >
+                    <Gem className="w-4 h-4 shrink-0" />
+                    <span>
+                      {atMaxAccountLevel
+                        ? isTr
+                          ? 'Maks Seviye'
+                          : 'Max Level'
+                        : isTr
+                          ? `+LV Al · ${formatTl(LV_CRYSTAL_PRICE_TL)}`
+                          : `Buy +LV · ${formatTl(LV_CRYSTAL_PRICE_TL)}`}
+                    </span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Extra Life Card */}
+              {(() => {
+                const stock = profile.ownedExtraLives;
+                const atMax = stock >= extraLifeSpec.maxStock;
+                const canAfford = profile.tlBalance >= extraLifeSpec.priceTl && !atMax;
+                const name = isTr ? extraLifeSpec.nameTr : extraLifeSpec.nameEn;
+
+                return (
+                  <div
+                    data-testid="market-product-extra_life"
+                    className="rounded-lg bg-[#191d21] border border-[#4a4134] p-4 flex flex-col justify-between gap-3.5 shadow-md"
+                  >
+                    <div className="flex items-start gap-3">
+                      <div className="w-14 h-14 rounded-lg bg-[#291519] border border-[#963641] flex items-center justify-center shrink-0">
+                        <Heart className="w-7 h-7 text-[#f25263] fill-current" />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-baseline justify-between gap-2">
+                          <h3 className="font-display text-lg sm:text-xl font-bold text-[#f6eedb] tracking-wide leading-tight">
+                            {name}
+                          </h3>
+                          <span className="font-mono-num text-sm sm:text-base font-bold text-[#62f0b8] shrink-0">
+                            {formatTl(extraLifeSpec.priceTl)}
+                          </span>
+                        </div>
+                        <p className="mt-1 text-xs text-[#cfc6b6] leading-relaxed">
+                          {isTr ? extraLifeSpec.shortDescTr : extraLifeSpec.shortDescEn}
+                        </p>
+                        <p className="mt-1 text-[11px] text-[#9b9180] leading-relaxed">
+                          {isTr ? extraLifeSpec.detailTr : extraLifeSpec.detailEn}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-3 pt-2.5 border-t border-[#2b2924]">
+                      <div className="text-xs text-[#bfb5a3]">
+                        {isTr ? 'Stok:' : 'Stock:'}{' '}
+                        <span
+                          data-testid="market-extra-lives-stock"
+                          className="font-mono-num font-bold text-[#f5edd8]"
+                        >
+                          {stock}/{extraLifeSpec.maxStock}
+                        </span>
+                      </div>
+
+                      <button
+                        type="button"
+                        data-testid="buy-product-extra_life"
+                        disabled={!canAfford}
+                        onClick={() => handleBuyProductClick('extra_life', name)}
+                        className={`min-h-[40px] px-3.5 sm:px-4 py-1.5 rounded-md font-display text-sm sm:text-base font-bold tracking-wider uppercase border whitespace-nowrap transition-all ${
+                          canAfford
+                            ? 'bg-[#1c7555] hover:bg-[#238f68] active:scale-[0.98] border-[#66e8b8] text-[#f0fff9] cursor-pointer'
+                            : 'bg-[#202428] border-[#36332d] text-[#7f786d] cursor-not-allowed'
+                        }`}
+                      >
+                        {atMax
+                          ? isTr
+                            ? 'Stok Dolu'
+                            : 'Max Stock'
+                          : isTr
+                            ? `Satın Al · ${formatTl(extraLifeSpec.priceTl)}`
+                            : `Buy · ${formatTl(extraLifeSpec.priceTl)}`}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })()}
+
+              {/* Quick Navigation Banner to Weapons & Outfits */}
+              <div className="md:col-span-2 rounded-lg bg-[#15181b] border border-[#343028] p-3.5 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <Sparkles className="w-4 h-4 text-[#f2b35e] shrink-0" />
+                  <p className="text-xs text-[#bfb5a3] leading-snug">
+                    {isTr
+                      ? 'Silahlar ve Kıyafetler sekmelerinden her ekipmanı TL ile kalıcı olarak ayrı ayrı geliştirebilirsin.'
+                      : 'Upgrade every weapon and outfit permanently using TL in the Weapons and Outfits tabs.'}
+                  </p>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTab('weapons');
+                      setFeedback(null);
+                    }}
+                    className="min-h-[34px] px-3 rounded bg-[#261f16] hover:bg-[#342a1d] border border-[#8a6536] text-[#ffdca8] font-display text-xs font-bold tracking-wider uppercase cursor-pointer"
+                  >
+                    {isTr ? 'Silah Geliştir' : 'Weapons'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTab('outfits');
+                      setFeedback(null);
+                    }}
+                    className="min-h-[34px] px-3 rounded bg-[#18232b] hover:bg-[#20303b] border border-[#427094] text-[#c2e7ff] font-display text-xs font-bold tracking-wider uppercase cursor-pointer"
+                  >
+                    {isTr ? 'Kıyafet Geliştir' : 'Outfits'}
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {tab === 'weapons' && (
+            <div className="flex flex-col gap-3">
+              <div className="text-xs text-[#bfb5a3] bg-[#171a1d] border border-[#2f2b24] rounded-md px-3 py-2">
+                {isTr
+                  ? 'Marketten alınan silah geliştirmeleri kalıcıdır — her yeni oyuna yükselttiğin seviyeyle başlarsın.'
+                  : 'Weapon upgrades purchased in the Market are permanent and carry into every new run.'}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {WEAPONS_CATALOG.map((spec) => {
+                  const lv = profile.weaponLevels[spec.id] ?? (spec.unlockCost === 0 ? 1 : 0);
+                  const unlocked = lv >= 1;
+                  const atMax = lv >= MAX_WEAPON_UPGRADE_LEVEL;
+                  const priceTl = getMarketWeaponUpgradePriceTl(spec.id, lv);
+                  const canAfford = !atMax && profile.tlBalance >= priceTl;
+                  const name = isTr ? spec.nameTr : spec.nameEn;
+                  const stats = computeWeaponCombatStats(spec.id, Math.max(1, lv), 1, false, 'male');
+                  const nextStats = !atMax
+                    ? computeWeaponCombatStats(spec.id, Math.max(1, lv + 1), 1, false, 'male')
+                    : null;
 
                   return (
                     <div
-                      key={item.id}
-                      data-testid={`market-product-${item.id}`}
-                      className="rounded-lg bg-[#191d21] border border-[#4a4134] p-4 flex flex-col justify-between gap-4 shadow-md"
+                      key={spec.id}
+                      data-testid={`market-weapon-card-${spec.id}`}
+                      className={`rounded-lg bg-[#181c20] border p-3 flex flex-col justify-between gap-2.5 ${
+                        unlocked ? 'border-[#574934]' : 'border-[#33363b]'
+                      }`}
                     >
-                      <div className="flex items-start gap-3.5">
-                        <div className="w-14 h-14 rounded-md bg-[#291519] border border-[#963641] flex items-center justify-center shrink-0">
-                          <Heart className="w-7 h-7 text-[#f25263] fill-current" />
+                      <div className="flex items-center gap-3">
+                        <div className="w-14 h-14 rounded-md bg-[#101316] border border-[#3a342a] flex items-center justify-center p-1.5 shrink-0">
+                          <img
+                            src={spec.imageUrl}
+                            alt={name}
+                            draggable={false}
+                            className={`w-full h-full object-contain ${unlocked ? '' : 'opacity-65 grayscale-[40%]'}`}
+                          />
                         </div>
                         <div className="min-w-0 flex-1">
-                          <div className="flex items-baseline justify-between gap-2">
-                            <h3 className="font-display text-xl font-bold text-[#f6eedb] tracking-wide leading-tight">
+                          <div className="flex items-center justify-between gap-1.5">
+                            <h3 className="font-display text-base sm:text-lg font-bold text-[#f6eedb] leading-tight truncate">
                               {name}
                             </h3>
-                            <span className="font-mono-num text-base font-bold text-[#62f0b8] shrink-0">
-                              {formatTl(item.priceTl)}
+                            <span
+                              data-testid={`market-weapon-level-${spec.id}`}
+                              className={`font-mono-num text-[11px] font-bold px-1.5 py-0.5 rounded shrink-0 ${
+                                unlocked
+                                  ? 'bg-[#2a2115] border border-[#8a6534] text-[#ffd48a]'
+                                  : 'bg-[#1e2126] border border-[#3c4047] text-[#9b968c]'
+                              }`}
+                            >
+                              {unlocked
+                                ? `Sv.${lv}/${MAX_WEAPON_UPGRADE_LEVEL}`
+                                : isTr
+                                  ? 'Kilitli'
+                                  : 'Locked'}
                             </span>
                           </div>
-                          <p className="mt-1 text-xs text-[#cfc6b6] leading-relaxed">
-                            {isTr ? item.shortDescTr : item.shortDescEn}
+                          <p className="text-[11px] text-[#aea493] leading-snug mt-0.5 line-clamp-1">
+                            {isTr ? spec.descTr : spec.descEn}
                           </p>
-                          <p className="mt-1 text-[11px] text-[#9b9180] leading-relaxed">
-                            {isTr ? item.detailTr : item.detailEn}
-                          </p>
+                          <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-mono-num text-[#dfd4c0]">
+                            <span>
+                              {isTr ? 'Hasar' : 'DMG'}: <strong>{stats.damage}</strong>
+                              {nextStats && unlocked && nextStats.damage > stats.damage && (
+                                <span className="text-[#62f0b8]"> → {nextStats.damage}</span>
+                              )}
+                            </span>
+                            <span>·</span>
+                            <span>
+                              {spec.pellets > 1
+                                ? `${stats.pellets}×`
+                                : `${(1 / stats.fireInterval).toFixed(1)}/s`}
+                            </span>
+                            {stats.pierce > 1 && (
+                              <>
+                                <span>·</span>
+                                <span className="text-[#8be9fd]">
+                                  {isTr ? 'Delme' : 'Pierce'} {stats.pierce}
+                                </span>
+                              </>
+                            )}
+                          </div>
                         </div>
                       </div>
 
-                      <div className="flex items-center justify-between gap-3 pt-3 border-t border-[#2b2924]">
-                        <div className="text-xs text-[#bfb5a3]">
-                          {isTr ? 'Stok:' : 'Stock:'}{' '}
-                          <span
-                            data-testid="market-extra-lives-stock"
-                            className="font-mono-num font-bold text-[#f5edd8]"
-                          >
-                            {stock}/{item.maxStock}
-                          </span>
-                        </div>
-
+                      <div className="pt-2 border-t border-[#292722] flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-mono-num font-bold text-[#62f0b8]">
+                          {atMax ? (isTr ? 'MAKSİMUM' : 'MAXED') : formatTl(priceTl)}
+                        </span>
                         <button
                           type="button"
-                          data-testid={`buy-product-${item.id}`}
+                          data-testid={`buy-market-weapon-${spec.id}`}
                           disabled={!canAfford}
-                          onClick={() => handleBuyProductClick(item.id, name)}
-                          className={`min-h-[42px] px-4 py-2 rounded-md font-display text-base font-bold tracking-wider uppercase border whitespace-nowrap transition-all ${
+                          onClick={() => handleBuyWeaponClick(spec.id, name)}
+                          className={`min-h-[36px] px-3 py-1 rounded-md font-display text-xs sm:text-sm font-bold tracking-wider uppercase border inline-flex items-center gap-1.5 whitespace-nowrap transition-all ${
                             canAfford
-                              ? 'bg-[#1c7555] hover:bg-[#238f68] active:scale-[0.98] border-[#66e8b8] text-[#f0fff9] cursor-pointer'
+                              ? unlocked
+                                ? 'bg-[#b85a24] hover:bg-[#cf672b] active:scale-[0.98] border-[#f5b461] text-[#fff8ed] cursor-pointer'
+                                : 'bg-[#1c7555] hover:bg-[#238f68] active:scale-[0.98] border-[#66e8b8] text-[#f0fff9] cursor-pointer'
                               : 'bg-[#202428] border-[#36332d] text-[#7f786d] cursor-not-allowed'
                           }`}
                         >
-                          {atMax
-                            ? isTr
-                              ? 'Stok Dolu'
-                              : 'Max Stock'
-                            : isTr
-                              ? `Satın Al · ${formatTl(item.priceTl)}`
-                              : `Buy · ${formatTl(item.priceTl)}`}
+                          {atMax ? (
+                            <>
+                              <Check className="w-3.5 h-3.5" />
+                              <span>{isTr ? 'Maks Sv.12' : 'Max Lv.12'}</span>
+                            </>
+                          ) : unlocked ? (
+                            <>
+                              <ArrowUpCircle className="w-3.5 h-3.5" />
+                              <span>
+                                {isTr
+                                  ? `Geliştir (Sv.${lv + 1}) · ${formatTl(priceTl)}`
+                                  : `Upgrade (Lv.${lv + 1}) · ${formatTl(priceTl)}`}
+                              </span>
+                            </>
+                          ) : (
+                            <>
+                              <Lock className="w-3.5 h-3.5" />
+                              <span>
+                                {isTr
+                                  ? `Silahı Aç · ${formatTl(priceTl)}`
+                                  : `Unlock · ${formatTl(priceTl)}`}
+                              </span>
+                            </>
+                          )}
                         </button>
                       </div>
                     </div>
                   );
                 })}
-
-                {/* Extensible catalog placeholder for upcoming TL items */}
-                <div className="rounded-lg bg-[#15181b] border border-dashed border-[#36332c] p-4 flex flex-col justify-center gap-2">
-                  <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#d4a359]">
-                    <Sparkles className="w-4 h-4 shrink-0" />
-                    <span>{isTr ? 'Genişleyen Market Rafı' : 'Expanding Market Shelf'}</span>
-                  </div>
-                  <p className="text-xs text-[#9c9282] leading-relaxed">
-                    {isTr
-                      ? 'Devamlı görevlerden biriktirdiğin Türk Liraları güvenle hesabında kalır. Yeni taktiksel ürünler eklendikçe buradan satın alabilir veya 5 özel harita lisansını açabilirsin.'
-                      : 'Turkish Lira earned from continuous missions stays safely on your profile for upcoming tactical items and all 5 special arena licenses.'}
-                  </p>
-                </div>
               </div>
             </div>
-          ) : (
+          )}
+
+          {tab === 'outfits' && (
+            <div className="flex flex-col gap-3">
+              <div className="text-xs text-[#bfb5a3] bg-[#171a1d] border border-[#2f2b24] rounded-md px-3 py-2">
+                {isTr
+                  ? 'Marketten geliştirilen kıyafetler kalıcı olarak güçlenir ve tüm yeni oyunlara daha yüksek Can, Kalkan ve Zırhla başlarsın.'
+                  : 'Outfits upgraded in the Market permanently keep their enhanced HP, Shield, Armor, and Speed across all runs.'}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {OUTFITS_CATALOG.map((spec) => {
+                  const lv = profile.outfitLevels[spec.id] ?? 1;
+                  const atMax = lv >= MAX_OUTFIT_UPGRADE_LEVEL;
+                  const priceTl = getMarketOutfitUpgradePriceTl(spec.id, lv);
+                  const canAfford = !atMax && profile.tlBalance >= priceTl;
+                  const name = isTr ? spec.nameTr : spec.nameEn;
+                  const stats = computeOutfitStats(spec.id, lv);
+                  const nextStats = !atMax ? computeOutfitStats(spec.id, lv + 1) : null;
+
+                  return (
+                    <div
+                      key={spec.id}
+                      data-testid={`market-outfit-card-${spec.id}`}
+                      className="rounded-lg bg-[#181c20] border border-[#384959] p-3 flex flex-col justify-between gap-2.5"
+                    >
+                      <div className="flex items-center gap-3">
+                        <div
+                          className="w-14 h-14 rounded-md bg-[#101316] border flex items-center justify-center p-1 shrink-0"
+                          style={{ borderColor: spec.trimHex }}
+                        >
+                          <img
+                            src={spec.imageUrl}
+                            alt={name}
+                            draggable={false}
+                            className="w-full h-full object-contain"
+                          />
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center justify-between gap-1.5">
+                            <h3 className="font-display text-base sm:text-lg font-bold text-[#f6eedb] leading-tight truncate">
+                              {name}
+                            </h3>
+                            <span
+                              data-testid={`market-outfit-level-${spec.id}`}
+                              className="font-mono-num text-[11px] font-bold px-1.5 py-0.5 rounded bg-[#182530] border border-[#4a7da3] text-[#a8e2ff] shrink-0"
+                            >
+                              Sv.{lv}/{MAX_OUTFIT_UPGRADE_LEVEL}
+                            </span>
+                          </div>
+                          <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-mono-num text-[#d8e6f0]">
+                            <span>
+                              +{stats.bonusHp}
+                              {nextStats && (
+                                <span className="text-[#62f0b8]">→{nextStats.bonusHp}</span>
+                              )}{' '}
+                              HP
+                            </span>
+                            <span>·</span>
+                            <span>
+                              +{stats.bonusShield}
+                              {nextStats && (
+                                <span className="text-[#62f0b8]">→{nextStats.bonusShield}</span>
+                              )}{' '}
+                              {isTr ? 'Klk' : 'Shd'}
+                            </span>
+                            <span>·</span>
+                            <span>
+                              +%{Math.round(stats.bonusArmor * 100)}
+                              {nextStats && (
+                                <span className="text-[#62f0b8]">
+                                  →{Math.round(nextStats.bonusArmor * 100)}%
+                                </span>
+                              )}{' '}
+                              {isTr ? 'Zırh' : 'Arm'}
+                            </span>
+                          </div>
+                          <div className="mt-0.5 text-[10px] text-[#9eb2c2]">
+                            {isTr ? 'Hız' : 'Speed'}: +%{stats.bonusSpeedPct}
+                            {lv > 1 && (
+                              <span className="ml-1.5 text-[#62f0b8] font-semibold">
+                                · {isTr ? 'Kalıcı Açık' : 'Unlocked'}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="pt-2 border-t border-[#262d34] flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-mono-num font-bold text-[#62f0b8]">
+                          {atMax ? (isTr ? 'MAKSİMUM' : 'MAXED') : formatTl(priceTl)}
+                        </span>
+                        <button
+                          type="button"
+                          data-testid={`buy-market-outfit-${spec.id}`}
+                          disabled={!canAfford}
+                          onClick={() => handleBuyOutfitClick(spec.id, name)}
+                          className={`min-h-[36px] px-3 py-1 rounded-md font-display text-xs sm:text-sm font-bold tracking-wider uppercase border inline-flex items-center gap-1.5 whitespace-nowrap transition-all ${
+                            canAfford
+                              ? 'bg-[#21648f] hover:bg-[#2a79ab] active:scale-[0.98] border-[#78ccff] text-[#f0faff] cursor-pointer'
+                              : 'bg-[#202428] border-[#36332d] text-[#7f786d] cursor-not-allowed'
+                          }`}
+                        >
+                          {atMax ? (
+                            <>
+                              <Check className="w-3.5 h-3.5" />
+                              <span>{isTr ? 'Maks Sv.12' : 'Max Lv.12'}</span>
+                            </>
+                          ) : (
+                            <>
+                              <ArrowUpCircle className="w-3.5 h-3.5" />
+                              <span>
+                                {isTr
+                                  ? `Geliştir (Sv.${lv + 1}) · ${formatTl(priceTl)}`
+                                  : `Upgrade (Lv.${lv + 1}) · ${formatTl(priceTl)}`}
+                              </span>
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {tab === 'maps' && (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {paidMaps.map((m) => {
                 const unlocked = isMapUnlocked(m.id, profile.unlockedMapIds);
