@@ -16,12 +16,51 @@ export type HordeFrequency = 'low' | 'medium' | 'high';
 
 export const HORDE_FREQUENCIES: ReadonlyArray<HordeFrequency> = ['low', 'medium', 'high'];
 
+export type ZombieSpawnRate = 'low' | 'normal' | 'high' | 'extreme';
+
+export const ZOMBIE_SPAWN_RATES: ReadonlyArray<ZombieSpawnRate> = [
+  'low',
+  'normal',
+  'high',
+  'extreme',
+];
+
+export interface ZombieSpawnRatePreset {
+  spawnRateMult: number; // >1 spawns zombies faster, <1 spawns slower
+  maxActiveMult: number; // scales active zombie population cap
+  burstMult: number; // scales horde initial burst & batch sizes
+}
+
+export const ZOMBIE_SPAWN_RATE_PRESETS: Record<ZombieSpawnRate, ZombieSpawnRatePreset> = {
+  low: {
+    spawnRateMult: 0.65,
+    maxActiveMult: 0.72,
+    burstMult: 0.75,
+  },
+  normal: {
+    spawnRateMult: 1.0,
+    maxActiveMult: 1.0,
+    burstMult: 1.0,
+  },
+  high: {
+    spawnRateMult: 1.45,
+    maxActiveMult: 1.35,
+    burstMult: 1.3,
+  },
+  extreme: {
+    spawnRateMult: 1.95,
+    maxActiveMult: 1.7,
+    burstMult: 1.6,
+  },
+};
+
 export interface GameSettings {
   vibrationEnabled: boolean;
   musicEnabled: boolean;
   sfxEnabled: boolean;
   bloodFilterEnabled: boolean;
   hordeFrequency: HordeFrequency;
+  zombieSpawnRate: ZombieSpawnRate;
   language: GameLanguage;
 }
 
@@ -31,6 +70,7 @@ export const DEFAULT_GAME_SETTINGS: GameSettings = {
   sfxEnabled: true,
   bloodFilterEnabled: true,
   hordeFrequency: 'medium',
+  zombieSpawnRate: 'normal',
   language: 'tr',
 };
 
@@ -42,6 +82,14 @@ export function isValidGameLanguage(value: unknown): value is GameLanguage {
 
 export function isValidHordeFrequency(value: unknown): value is HordeFrequency {
   return value === 'low' || value === 'medium' || value === 'high';
+}
+
+export function isValidZombieSpawnRate(value: unknown): value is ZombieSpawnRate {
+  return value === 'low' || value === 'normal' || value === 'high' || value === 'extreme';
+}
+
+export function getZombieSpawnRatePreset(rate: ZombieSpawnRate): ZombieSpawnRatePreset {
+  return ZOMBIE_SPAWN_RATE_PRESETS[rate] ?? ZOMBIE_SPAWN_RATE_PRESETS.normal;
 }
 
 export function sanitizeGameSettings(raw: Partial<GameSettings> | null | undefined): GameSettings {
@@ -64,6 +112,9 @@ export function sanitizeGameSettings(raw: Partial<GameSettings> | null | undefin
     hordeFrequency: isValidHordeFrequency(raw.hordeFrequency)
       ? raw.hordeFrequency
       : DEFAULT_GAME_SETTINGS.hordeFrequency,
+    zombieSpawnRate: isValidZombieSpawnRate(raw.zombieSpawnRate)
+      ? raw.zombieSpawnRate
+      : DEFAULT_GAME_SETTINGS.zombieSpawnRate,
     language: isValidGameLanguage(raw.language) ? raw.language : DEFAULT_GAME_SETTINGS.language,
   };
 }

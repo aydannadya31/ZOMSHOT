@@ -60,6 +60,15 @@ export interface CloudUserSave {
 }
 
 export const LEADERBOARD_TOP_LIMIT = 10;
+export const LEADERBOARD_REFRESH_INTERVAL_MS = 5 * 60 * 1000;
+
+export function formatLeaderboardCountdown(remainingMs: number): string {
+  const safeMs = Number.isFinite(remainingMs) ? Math.max(0, remainingMs) : 0;
+  const totalSeconds = Math.ceil(safeMs / 1000);
+  const mins = Math.floor(totalSeconds / 60);
+  const secs = totalSeconds % 60;
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+}
 
 export interface LeaderboardRow {
   uid: string;
@@ -670,7 +679,7 @@ export async function fetchTopLeaderboard(
 ): Promise<LeaderboardRow[]> {
   if (!db) return [];
   const boardPath = 'leaderboard';
-  const fetchPoolSize = Math.max(maxRows * 3, 50);
+  const fetchPoolSize = Math.min(50, Math.max(maxRows * 3, 50));
   try {
     const primaryQuery = query(
       collection(db, 'leaderboard'),

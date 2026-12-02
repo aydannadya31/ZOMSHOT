@@ -1,4 +1,4 @@
-import type { GameLanguage, HordeFrequency } from './settings';
+import type { GameLanguage, HordeFrequency, ZombieSpawnRate } from './settings';
 import type { HunterId, UpgradeKey } from './types';
 
 export interface Translations {
@@ -29,6 +29,9 @@ export interface Translations {
   guestMode: string;
   topScores: string;
   noLeaderboardYet: string;
+  leaderboardGuestNotice: string;
+  leaderboardNextRefreshLabel: string;
+  leaderboardRefreshing: string;
   authPopupClosed: string;
   authErrorGeneric: string;
 
@@ -47,6 +50,10 @@ export interface Translations {
   hordeFrequencyDesc: string;
   hordeFrequencyOptions: Record<HordeFrequency, string>;
   hordeFrequencyHints: Record<HordeFrequency, string>;
+  zombieSpawnRateLabel: string;
+  zombieSpawnRateDesc: string;
+  zombieSpawnRateOptions: Record<ZombieSpawnRate, string>;
+  zombieSpawnRateHints: Record<ZombieSpawnRate, string>;
   languageLabel: string;
   languageDesc: string;
   toggleOn: string;
@@ -64,6 +71,9 @@ export interface Translations {
   appInstalled: string;
   offlineBanner: string;
   iosInstallTip: string;
+  androidApkLabel: string;
+  androidApkDesc: string;
+  androidApkBtn: string;
 
   // Daily Mission
   dailyMission: string;
@@ -198,6 +208,9 @@ const TR: Translations = {
   guestMode: 'Misafir Modu',
   topScores: 'Liderlik Tablosu',
   noLeaderboardYet: 'Henüz kayıtlı skor yok — ilk rekoru sen kır!',
+  leaderboardGuestNotice: 'Tabloda yer almak için üst çubuktan Google ile giriş yapın.',
+  leaderboardNextRefreshLabel: 'Sonraki güncelleme',
+  leaderboardRefreshing: 'Güncelleniyor...',
   authPopupClosed: 'Giriş penceresi kapatıldı. Misafir olarak oynayabilir veya tekrar deneyebilirsin.',
   authErrorGeneric: 'Google girişi tamamlanamadı. Lütfen tekrar dene.',
 
@@ -223,6 +236,20 @@ const TR: Translations = {
     medium: 'Dengeli · ~32sn',
     high: 'Yoğun · ~18sn',
   },
+  zombieSpawnRateLabel: 'Zombi Doğma Sıklığı',
+  zombieSpawnRateDesc: 'Haritadaki zombi yoğunluğunu ve doğma hızını istediğin gibi azalt veya artır',
+  zombieSpawnRateOptions: {
+    low: 'Az',
+    normal: 'Normal',
+    high: 'Yoğun',
+    extreme: 'Kaotik',
+  },
+  zombieSpawnRateHints: {
+    low: '0.65x',
+    normal: '1.0x',
+    high: '1.45x',
+    extreme: '1.95x',
+  },
   languageLabel: 'Dil Seçimi',
   languageDesc: 'Oyun arayüzü için tercih ettiğin dili seç',
   toggleOn: 'Açık',
@@ -239,6 +266,9 @@ const TR: Translations = {
   appInstalled: 'Uygulama Yüklü',
   offlineBanner: 'Çevrimdışı mod — yerel olarak oynamaya devam edebilirsin',
   iosInstallTip: 'Paylaş > Ana Ekrana Ekle ile uygulamayı yükleyebilirsin.',
+  androidApkLabel: 'Android APK (Son Sürüm)',
+  androidApkDesc: 'En güncel Zomshot Android APK dosyasını doğrudan indir ve yükle',
+  androidApkBtn: 'APK İndir',
 
   dailyMission: 'Günün Görevi',
   dailyMissionCompleted: '✓ Günlük Görev Tamamlandı',
@@ -384,6 +414,9 @@ const EN: Translations = {
   guestMode: 'Guest Mode',
   topScores: 'Leaderboard',
   noLeaderboardYet: 'No scores yet — set the first record!',
+  leaderboardGuestNotice: 'Sign in with Google in the top bar to appear on the leaderboard.',
+  leaderboardNextRefreshLabel: 'Next update',
+  leaderboardRefreshing: 'Updating...',
   authPopupClosed: 'Sign-in window closed. Play as guest or try again.',
   authErrorGeneric: 'Google sign-in failed. Please try again.',
 
@@ -409,6 +442,20 @@ const EN: Translations = {
     medium: 'Balanced · ~32s',
     high: 'Intense · ~18s',
   },
+  zombieSpawnRateLabel: 'Zombie Spawn Rate',
+  zombieSpawnRateDesc: 'Decrease or increase zombie density and spawn frequency across maps',
+  zombieSpawnRateOptions: {
+    low: 'Low',
+    normal: 'Normal',
+    high: 'High',
+    extreme: 'Extreme',
+  },
+  zombieSpawnRateHints: {
+    low: '0.65x',
+    normal: '1.0x',
+    high: '1.45x',
+    extreme: '1.95x',
+  },
   languageLabel: 'Language',
   languageDesc: 'Choose your preferred game interface language',
   toggleOn: 'On',
@@ -425,6 +472,9 @@ const EN: Translations = {
   appInstalled: 'App Installed',
   offlineBanner: 'Offline mode — you can keep playing locally',
   iosInstallTip: 'Tap Share > Add to Home Screen to install.',
+  androidApkLabel: 'Android APK (Latest)',
+  androidApkDesc: 'Download and install the latest Zomshot Android APK directly',
+  androidApkBtn: 'Download APK',
 
   dailyMission: 'Daily Mission',
   dailyMissionCompleted: '✓ Daily Mission Complete',
@@ -570,6 +620,9 @@ const DE: Translations = {
   guestMode: 'Gastmodus',
   topScores: 'Bestenliste',
   noLeaderboardYet: 'Noch keine Punkte — stell den ersten Rekord auf!',
+  leaderboardGuestNotice: 'Melde dich oben mit Google an, um in der Rangliste zu erscheinen.',
+  leaderboardNextRefreshLabel: 'Nächste Aktualisierung',
+  leaderboardRefreshing: 'Wird aktualisiert...',
   authPopupClosed: 'Anmeldefenster geschlossen. Spiele als Gast oder versuche es erneut.',
   authErrorGeneric: 'Google-Anmeldung fehlgeschlagen. Bitte erneut versuchen.',
 
@@ -595,6 +648,20 @@ const DE: Translations = {
     medium: 'Normal · ~32s',
     high: 'Intensiv · ~18s',
   },
+  zombieSpawnRateLabel: 'Zombie-Spawn-Rate',
+  zombieSpawnRateDesc: 'Reduziere oder erhöhe die Zombie-Dichte und Spawn-Geschwindigkeit nach Wunsch',
+  zombieSpawnRateOptions: {
+    low: 'Wenig',
+    normal: 'Normal',
+    high: 'Hoch',
+    extreme: 'Extrem',
+  },
+  zombieSpawnRateHints: {
+    low: '0.65x',
+    normal: '1.0x',
+    high: '1.45x',
+    extreme: '1.95x',
+  },
   languageLabel: 'Sprache',
   languageDesc: 'Wähle deine bevorzugte Spielsprache',
   toggleOn: 'An',
@@ -611,6 +678,9 @@ const DE: Translations = {
   appInstalled: 'App installiert',
   offlineBanner: 'Offline-Modus — du kannst lokal weiterspielen',
   iosInstallTip: 'Teilen > Zum Home-Bildschirm hinzufügen zum Installieren.',
+  androidApkLabel: 'Android APK (Aktuell)',
+  androidApkDesc: 'Lade die neueste Zomshot Android-APK direkt herunter und installiere sie',
+  androidApkBtn: 'APK Laden',
 
   dailyMission: 'Tagesmission',
   dailyMissionCompleted: '✓ Tagesmission abgeschlossen',
@@ -756,6 +826,9 @@ const FR: Translations = {
   guestMode: 'Mode Invité',
   topScores: 'Classement',
   noLeaderboardYet: 'Aucun score enregistré — soyez le premier !',
+  leaderboardGuestNotice: 'Connectez-vous avec Google en haut pour apparaître dans le classement.',
+  leaderboardNextRefreshLabel: 'Prochaine mise à jour',
+  leaderboardRefreshing: 'Mise à jour...',
   authPopupClosed: 'Fenêtre fermée. Jouez en invité ou réessayez.',
   authErrorGeneric: 'Échec de la connexion Google. Veuillez réessayer.',
 
@@ -781,6 +854,20 @@ const FR: Translations = {
     medium: 'Normal · ~32s',
     high: 'Intense · ~18s',
   },
+  zombieSpawnRateLabel: 'Fréquence d’apparition',
+  zombieSpawnRateDesc: 'Réduisez ou augmentez le nombre et la cadence d’apparition des zombies',
+  zombieSpawnRateOptions: {
+    low: 'Faible',
+    normal: 'Normal',
+    high: 'Élevé',
+    extreme: 'Extrême',
+  },
+  zombieSpawnRateHints: {
+    low: '0.65x',
+    normal: '1.0x',
+    high: '1.45x',
+    extreme: '1.95x',
+  },
   languageLabel: 'Langue',
   languageDesc: 'Sélectionnez la langue de l’interface',
   toggleOn: 'Activé',
@@ -797,6 +884,9 @@ const FR: Translations = {
   appInstalled: 'App Installée',
   offlineBanner: 'Mode hors ligne — vous pouvez continuer à jouer localement',
   iosInstallTip: 'Partager > Sur l’écran d’accueil pour installer.',
+  androidApkLabel: 'APK Android (Dernière)',
+  androidApkDesc: 'Téléchargez et installez directement la dernière version Android APK de Zomshot',
+  androidApkBtn: 'Télécharger APK',
 
   dailyMission: 'Mission du Jour',
   dailyMissionCompleted: '✓ Mission du Jour Terminée',
@@ -942,6 +1032,9 @@ const ES: Translations = {
   guestMode: 'Modo Invitado',
   topScores: 'Clasificación',
   noLeaderboardYet: 'Aún no hay puntuaciones — ¡sé el primero!',
+  leaderboardGuestNotice: 'Inicia sesión con Google arriba para aparecer en la clasificación.',
+  leaderboardNextRefreshLabel: 'Próxima actualización',
+  leaderboardRefreshing: 'Actualizando...',
   authPopupClosed: 'Ventana cerrada. Juega como invitado o inténtalo de nuevo.',
   authErrorGeneric: 'No se pudo iniciar sesión con Google. Inténtalo de nuevo.',
 
@@ -967,6 +1060,20 @@ const ES: Translations = {
     medium: 'Normal · ~32s',
     high: 'Intensa · ~18s',
   },
+  zombieSpawnRateLabel: 'Frecuencia de aparición',
+  zombieSpawnRateDesc: 'Reduce o aumenta la densidad y velocidad de aparición de zombis',
+  zombieSpawnRateOptions: {
+    low: 'Baja',
+    normal: 'Normal',
+    high: 'Alta',
+    extreme: 'Extrema',
+  },
+  zombieSpawnRateHints: {
+    low: '0.65x',
+    normal: '1.0x',
+    high: '1.45x',
+    extreme: '1.95x',
+  },
   languageLabel: 'Idioma',
   languageDesc: 'Selecciona el idioma de la interfaz del juego',
   toggleOn: 'Activado',
@@ -983,6 +1090,9 @@ const ES: Translations = {
   appInstalled: 'App Instalada',
   offlineBanner: 'Modo sin conexión — puedes seguir jugando localmente',
   iosInstallTip: 'Pulsa Compartir > Añadir a pantalla de inicio para instalar.',
+  androidApkLabel: 'APK de Android (Última)',
+  androidApkDesc: 'Descarga e instala directamente el último APK de Zomshot para Android',
+  androidApkBtn: 'Descargar APK',
 
   dailyMission: 'Misión Diaria',
   dailyMissionCompleted: '✓ Misión Diaria Completada',

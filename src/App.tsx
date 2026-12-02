@@ -52,6 +52,7 @@ import {
   type WeaponId,
 } from './game/arsenal';
 import {
+  LEADERBOARD_REFRESH_INTERVAL_MS,
   LEADERBOARD_TOP_LIMIT,
   fetchTopLeaderboard,
   loadUserCloudSave,
@@ -295,6 +296,10 @@ export default function App() {
   const [authError, setAuthError] = useState<string | null>(null);
   const [cloudSyncing, setCloudSyncing] = useState(false);
   const [leaderboard, setLeaderboard] = useState<LeaderboardRow[]>([]);
+  const [leaderboardNextRefreshAt, setLeaderboardNextRefreshAt] = useState<number>(
+    () => Date.now() + LEADERBOARD_REFRESH_INTERVAL_MS
+  );
+  const [leaderboardRefreshing, setLeaderboardRefreshing] = useState(false);
 
   const userRef = useRef<User | null>(null);
   const cloudCreatedAtRef = useRef<Timestamp | undefined>(undefined);
@@ -427,28 +432,38 @@ export default function App() {
           accountProgression: nextProgression,
           existingCreatedAt: cloudCreatedAtRef.current,
         });
-        if (isGoogleAuthUser(activeUser)) {
-          const top = await fetchTopLeaderboard(LEADERBOARD_TOP_LIMIT);
-          setLeaderboard(top);
-        } else {
-          setLeaderboard([]);
-        }
       } catch (err) {
         console.warn('Cloud save sync skipped:', err);
-        if (isGoogleAuthUser(activeUser)) {
-          try {
-            const top = await fetchTopLeaderboard(LEADERBOARD_TOP_LIMIT);
-            setLeaderboard(top);
-          } catch {
-            // Keep existing leaderboard state if offline
-          }
-        }
       } finally {
         setCloudSyncing(false);
       }
     },
     []
   );
+
+  // Public leaderboard loader: readable by everyone (including guests), auto-refreshes every 5 minutes
+  const refreshPublicLeaderboard = useCallback(async () => {
+    setLeaderboardRefreshing(true);
+    try {
+      const top = await fetchTopLeaderboard(LEADERBOARD_TOP_LIMIT);
+      setLeaderboard(top);
+    } catch (err) {
+      console.warn('Leaderboard refresh skipped:', err);
+    } finally {
+      setLeaderboardNextRefreshAt(Date.now() + LEADERBOARD_REFRESH_INTERVAL_MS);
+      setLeaderboardRefreshing(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshPublicLeaderboard();
+    const intervalId = window.setInterval(() => {
+      void refreshPublicLeaderboard();
+    }, LEADERBOARD_REFRESH_INTERVAL_MS);
+    return () => {
+      window.clearInterval(intervalId);
+    };
+  }, [refreshPublicLeaderboard]);
 
   // Firebase connection test + Auth state listener + Redirect / Android Deep-Link completion
   useEffect(() => {
@@ -491,7 +506,6 @@ export default function App() {
 
       if (!nextUser) {
         cloudCreatedAtRef.current = undefined;
-        setLeaderboard([]);
         return;
       }
 
@@ -1228,6 +1242,8 @@ export default function App() {
           authError={authError}
           cloudSyncing={cloudSyncing}
           leaderboard={leaderboard}
+          leaderboardNextRefreshAt={leaderboardNextRefreshAt}
+          leaderboardRefreshing={leaderboardRefreshing}
           onSignInGoogle={handleSignInGoogle}
           onSignOutGoogle={handleSignOutGoogle}
           onSelectHunter={handleSelectHunter}

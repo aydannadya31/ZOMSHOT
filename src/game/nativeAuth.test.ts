@@ -129,3 +129,34 @@ test('isNativeAuthBridgeMode detects ?nativeAuth=1 cleanly', () => {
   assert.equal(isNativeAuthBridgeMode('?nativeAuth=0'), false);
   assert.equal(isNativeAuthBridgeMode(''), false);
 });
+
+test('Android auth configurator patches Chrome Custom Tab overlay, deep link, hardware acceleration, and TitleScreen keeps a single Google Sign-In button', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const mod = await import('../../scripts/configure-android-auth.mjs');
+
+  const patchedGradle = mod.patchAndroidBuildGradle('dependencies {\n    implementation "foo:bar:1.0"\n}\n');
+  assert.match(patchedGradle, /androidx\.browser:browser:1\.8\.0/);
+
+  const sampleManifest = `<manifest><application><activity android:name=".MainActivity"></activity></application></manifest>`;
+  const patchedManifest = mod.patchAndroidManifest(sampleManifest);
+  assert.match(patchedManifest, /android:hardwareAccelerated="true"/);
+  assert.match(patchedManifest, /android:launchMode="singleTask"/);
+  assert.match(patchedManifest, /android:scheme="zomshot" android:host="auth"/);
+  assert.match(patchedManifest, /android\.support\.customtabs\.action\.CustomTabsService/);
+
+  assert.match(mod.MAIN_ACTIVITY_JAVA, /ZomshotAndroidAuth/);
+  assert.match(mod.MAIN_ACTIVITY_JAVA, /CustomTabsIntent/);
+  assert.match(mod.MAIN_ACTIVITY_JAVA, /LAYER_TYPE_HARDWARE/);
+  assert.match(mod.MAIN_ACTIVITY_JAVA, /__zomshotHandleNativeAuthUrl/);
+
+  // Ensure only a single Google Sign-In button exists on the TitleScreen
+  const titleScreenSrc = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/components/TitleScreen.tsx'),
+    'utf8'
+  );
+  const googleSignInCalls = titleScreenSrc.match(/onSignInGoogle/g) || [];
+  // 1 prop declaration + 1 destructured prop + 1 single top-bar button click handler
+  assert.equal(googleSignInCalls.length, 3, 'TitleScreen should only wire one Google Sign-In button');
+});
+

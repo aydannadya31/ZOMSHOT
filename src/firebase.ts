@@ -51,9 +51,18 @@ interface CapacitorRuntime {
   };
 }
 
+interface ZomshotAndroidAuthBridge {
+  isAvailable?: () => boolean;
+  openAuthOverlay?: (url: string) => void;
+  openExternalUrl?: (url: string) => void;
+  consumePendingCallbackUrl?: () => string;
+}
+
 declare global {
   interface Window {
     Capacitor?: CapacitorRuntime;
+    ZomshotAndroidAuth?: ZomshotAndroidAuthBridge;
+    __zomshotHandleNativeAuthUrl?: (url: string) => void;
   }
 }
 
@@ -142,7 +151,21 @@ function getCapacitorRuntime(): CapacitorRuntime | undefined {
   return window.Capacitor;
 }
 
+function getAndroidAuthBridge(): ZomshotAndroidAuthBridge | undefined {
+  if (typeof window === 'undefined') return undefined;
+  return window.ZomshotAndroidAuth;
+}
+
 export function isCapacitorNativeEnvironment(): boolean {
+  const androidBridge = getAndroidAuthBridge();
+  try {
+    if (androidBridge && typeof androidBridge.isAvailable === 'function' && androidBridge.isAvailable()) {
+      return true;
+    }
+  } catch {
+    // Ignore bridge probe failure
+  }
+
   const cap = getCapacitorRuntime();
   if (!cap) return false;
   try {
@@ -237,6 +260,7 @@ function isPopupFallbackError(err: unknown): boolean {
   return (
     code === 'auth/popup-blocked' ||
     code === 'auth/operation-not-supported-in-this-environment' ||
+    code === 'auth/internal-error' ||
     msg.includes('popup-blocked') ||
     msg.includes('operation-not-supported-in-this-environment')
   );
@@ -330,27 +354,21 @@ export async function signInWithGoogle(
     const state = createAuthStateNonce();
     savePendingNativeAuthState(state);
     const bridgeUrl = buildNativeAuthBridgeUrl(state, lang);
+    const androidBridge = getAndroidAuthBridge();
     const cap = getCapacitorRuntime();
 
-    // Launch full Android browser first so Google Sign-In works with popup + returns via zomshot://auth deep link.
-    // Fallback to Capacitor Browser plugin if direct external navigation is blocked.
-    try {
-      const anchor = document.createElement('a');
-      anchor.href = bridgeUrl;
-      anchor.target = '_blank';
-      anchor.rel = 'noopener noreferrer';
-      anchor.style.display = 'none';
-      document.body.appendChild(anchor);
-      anchor.click();
-      document.body.removeChild(anchor);
-    } catch {
-      if (cap?.Plugins?.Browser?.open) {
-        await cap.Plugins.Browser.open({ url: bridgeUrl });
-      } else {
-        window.location.href = bridgeUrl;
-      }
+    // Open in-app Chrome Custom Tab overlay right on top of Zomshot (never switches to a separate browser app).
+    if (androidBridge && typeof androidBridge.openAuthOverlay === 'function') {
+      androidBridge.openAuthOverlay(bridgeUrl);
+      return { user: null, pendingExternal: true };
     }
 
+    if (cap?.Plugins?.Browser?.open) {
+      await cap.Plugins.Browser.open({ url: bridgeUrl });
+      return { user: null, pendingExternal: true };
+    }
+
+    window.location.href = bridgeUrl;
     return { user: null, pendingExternal: true };
   }
 
@@ -424,11 +442,6 @@ export function subscribeToNativeAuthDeepLinks(callbacks: {
     return () => {};
   }
 
-  const appPlugin = getCapacitorRuntime()?.Plugins?.App;
-  if (!appPlugin) {
-    return () => {};
-  }
-
   let disposed = false;
   const processedUrls = new Set<string>();
 
@@ -449,8 +462,38 @@ export function subscribeToNativeAuthDeepLinks(callbacks: {
     }
   };
 
+  // Primary channel: direct callback injected by MainActivity.onNewIntent (zero plugin-sync dependency)
+  window.__zomshotHandleNativeAuthUrl = (url: string) => {
+    void handleIncomingUrl(url);
+  };
+
+  const checkPendingBridgeUrl = () => {
+    const androidBridge = getAndroidAuthBridge();
+    if (!androidBridge || typeof androidBridge.consumePendingCallbackUrl !== 'function') return;
+    try {
+      const pendingUrl = androidBridge.consumePendingCallbackUrl();
+      if (pendingUrl) {
+        void handleIncomingUrl(pendingUrl);
+      }
+    } catch {
+      // Ignore bridge error
+    }
+  };
+
+  // Check immediately on mount (cold start) and whenever the overlay closes and returns focus to the game
+  checkPendingBridgeUrl();
+  const handleVisibilityOrFocus = () => {
+    if (document.visibilityState === 'visible') {
+      checkPendingBridgeUrl();
+    }
+  };
+  document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+  window.addEventListener('focus', checkPendingBridgeUrl);
+
+  // Secondary channel: Capacitor App plugin if installed & synced
+  const appPlugin = getCapacitorRuntime()?.Plugins?.App;
   let listenerHandle: CapacitorPluginListenerHandle | null = null;
-  if (typeof appPlugin.addListener === 'function') {
+  if (appPlugin && typeof appPlugin.addListener === 'function') {
     const maybePromise = appPlugin.addListener('appUrlOpen', (event) => {
       void handleIncomingUrl(event?.url);
     });
@@ -469,8 +512,7 @@ export function subscribeToNativeAuthDeepLinks(callbacks: {
     }
   }
 
-  // Also check cold-start launch URL in case Android recreated the Activity while Chrome was open.
-  if (typeof appPlugin.getLaunchUrl === 'function') {
+  if (appPlugin && typeof appPlugin.getLaunchUrl === 'function') {
     void appPlugin
       .getLaunchUrl()
       .then((launch) => {
@@ -483,6 +525,9 @@ export function subscribeToNativeAuthDeepLinks(callbacks: {
 
   return () => {
     disposed = true;
+    delete window.__zomshotHandleNativeAuthUrl;
+    document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+    window.removeEventListener('focus', checkPendingBridgeUrl);
     if (listenerHandle) {
       void listenerHandle.remove();
     }

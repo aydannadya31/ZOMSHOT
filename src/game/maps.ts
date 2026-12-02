@@ -375,6 +375,28 @@ export function applyMapDifficultyToWave(
 }
 
 /**
+ * Applies the player's configurable Zombie Spawn Rate setting on top of map-scaled wave difficulty,
+ * allowing players to either reduce or amplify enemy spawn frequency & population cap at any time.
+ */
+export function applyUserSpawnRateToWave<
+  T extends {
+    spawnInterval: number;
+    maxActiveZombies: number;
+  },
+>(
+  wave: T,
+  preset: { spawnRateMult: number; maxActiveMult: number }
+): T {
+  const rateMult = Number.isFinite(preset.spawnRateMult) && preset.spawnRateMult > 0 ? preset.spawnRateMult : 1;
+  const capMult = Number.isFinite(preset.maxActiveMult) && preset.maxActiveMult > 0 ? preset.maxActiveMult : 1;
+  return {
+    ...wave,
+    spawnInterval: Math.max(0.12, Math.min(3.5, wave.spawnInterval / rateMult)),
+    maxActiveZombies: Math.max(4, Math.min(130, Math.round(wave.maxActiveZombies * capMult))),
+  };
+}
+
+/**
  * Returns how many zombies spawn per off-screen spawn tick based on map tier.
  * Standard (order 0) uses normal single spawns; higher map tiers increasingly emit multi-zombie batches.
  */

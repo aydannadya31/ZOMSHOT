@@ -74,33 +74,18 @@ jobs:
           name: web-dist
           path: ./dist
       - name: Install Capacitor Android toolchain
-        run: npm install --no-save --legacy-peer-deps @capacitor/core @capacitor/cli @capacitor/android @capacitor/app @capacitor/browser
+        run: npm install --no-save --legacy-peer-deps @capacitor/core @capacitor/cli @capacitor/android
       - name: Generate and Sync Android project
         run: |
           if [ ! -d "android" ]; then
             npx cap add android
           fi
           npx cap sync android
-      - name: Configure Zomshot deep-link intent filter for Google OAuth
+      - name: Configure Zomshot in-app Android Google Auth overlay and deep-link bridge
         run: |
-          node -e '
-            const fs = require("fs");
-            const manifestPath = "android/app/src/main/AndroidManifest.xml";
-            let xml = fs.readFileSync(manifestPath, "utf8");
-            if (!xml.includes("android:scheme=\"zomshot\"")) {
-              const intentFilter = [
-                "            <intent-filter>",
-                "                <action android:name=\"android.intent.action.VIEW\" />",
-                "                <category android:name=\"android.intent.category.DEFAULT\" />",
-                "                <category android:name=\"android.intent.category.BROWSABLE\" />",
-                "                <data android:scheme=\"zomshot\" android:host=\"auth\" />",
-                "            </intent-filter>"
-              ].join("\n");
-              xml = xml.replace("</activity>", intentFilter + "\n        </activity>");
-              fs.writeFileSync(manifestPath, xml, "utf8");
-            }
-          '
+          node scripts/configure-android-auth.mjs
           grep -n "zomshot" android/app/src/main/AndroidManifest.xml
+          grep -n "ZomshotAndroidAuth" android/app/src/main/java/com/zomshot/game/MainActivity.java
       - name: Apply custom Zomshot Android launcher icons
         run: |
           if [ -d "android-icons" ]; then

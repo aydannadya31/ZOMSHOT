@@ -9,17 +9,22 @@ import {
   DEFAULT_GAME_SETTINGS,
   HORDE_FREQUENCIES,
   SUPPORTED_LANGUAGES,
+  ZOMBIE_SPAWN_RATES,
+  getZombieSpawnRatePreset,
   isValidGameLanguage,
   isValidHordeFrequency,
+  isValidZombieSpawnRate,
   sanitizeGameSettings,
   type GameLanguage,
   type HordeFrequency,
+  type ZombieSpawnRate,
 } from './settings';
 
-test('Settings sanitization validates booleans, horde frequency, and 5 supported languages', () => {
+test('Settings sanitization validates booleans, horde frequency, zombie spawn rate, and 5 supported languages', () => {
   assert.deepEqual(sanitizeGameSettings(null), DEFAULT_GAME_SETTINGS);
   assert.equal(DEFAULT_GAME_SETTINGS.bloodFilterEnabled, true);
   assert.equal(DEFAULT_GAME_SETTINGS.hordeFrequency, 'medium');
+  assert.equal(DEFAULT_GAME_SETTINGS.zombieSpawnRate, 'normal');
   assert.deepEqual(
     sanitizeGameSettings({
       vibrationEnabled: false,
@@ -27,6 +32,7 @@ test('Settings sanitization validates booleans, horde frequency, and 5 supported
       sfxEnabled: true,
       bloodFilterEnabled: false,
       hordeFrequency: 'high',
+      zombieSpawnRate: 'extreme',
       language: 'de',
     }),
     {
@@ -35,13 +41,15 @@ test('Settings sanitization validates booleans, horde frequency, and 5 supported
       sfxEnabled: true,
       bloodFilterEnabled: false,
       hordeFrequency: 'high',
+      zombieSpawnRate: 'extreme',
       language: 'de',
     }
   );
-  // Missing bloodFilterEnabled / hordeFrequency fall back cleanly to defaults
+  // Missing bloodFilterEnabled / hordeFrequency / zombieSpawnRate fall back cleanly to defaults
   assert.equal(sanitizeGameSettings({ language: 'en' }).bloodFilterEnabled, true);
   assert.equal(sanitizeGameSettings({ language: 'en' }).hordeFrequency, 'medium');
-  // Invalid language or horde frequency falls back cleanly
+  assert.equal(sanitizeGameSettings({ language: 'en' }).zombieSpawnRate, 'normal');
+  // Invalid language, horde frequency, or zombie spawn rate falls back cleanly
   assert.equal(
     sanitizeGameSettings({ language: 'xx' as GameLanguage }).language,
     'tr'
@@ -49,6 +57,10 @@ test('Settings sanitization validates booleans, horde frequency, and 5 supported
   assert.equal(
     sanitizeGameSettings({ hordeFrequency: 'extreme' as HordeFrequency }).hordeFrequency,
     'medium'
+  );
+  assert.equal(
+    sanitizeGameSettings({ zombieSpawnRate: 'insane' as ZombieSpawnRate }).zombieSpawnRate,
+    'normal'
   );
   assert.equal(SUPPORTED_LANGUAGES.length, 5);
   for (const lang of ['tr', 'en', 'de', 'fr', 'es']) {
@@ -59,6 +71,16 @@ test('Settings sanitization validates booleans, horde frequency, and 5 supported
     assert.equal(isValidHordeFrequency(freq), true);
   }
   assert.equal(isValidHordeFrequency('invalid'), false);
+  assert.deepEqual(ZOMBIE_SPAWN_RATES, ['low', 'normal', 'high', 'extreme']);
+  for (const rate of ZOMBIE_SPAWN_RATES) {
+    assert.equal(isValidZombieSpawnRate(rate), true);
+  }
+  assert.equal(isValidZombieSpawnRate('invalid'), false);
+  assert.ok(
+    getZombieSpawnRatePreset('low').spawnRateMult < getZombieSpawnRatePreset('normal').spawnRateMult &&
+      getZombieSpawnRatePreset('normal').spawnRateMult < getZombieSpawnRatePreset('high').spawnRateMult &&
+      getZombieSpawnRatePreset('high').spawnRateMult < getZombieSpawnRatePreset('extreme').spawnRateMult
+  );
 });
 
 test('All 5 languages (TR, EN, DE, FR, ES) have complete non-empty translations', () => {
@@ -79,6 +101,18 @@ test('All 5 languages (TR, EN, DE, FR, ES) have complete non-empty translations'
       assert.ok(dict.hordeFrequencyOptions[freq].length > 0, `hordeFrequencyOptions.${freq} empty for ${lang}`);
       assert.ok(dict.hordeFrequencyHints[freq].length > 0, `hordeFrequencyHints.${freq} empty for ${lang}`);
     }
+    assert.ok(dict.zombieSpawnRateLabel.length > 0, `zombieSpawnRateLabel empty for ${lang}`);
+    assert.ok(dict.zombieSpawnRateDesc.length > 0, `zombieSpawnRateDesc empty for ${lang}`);
+    for (const rate of ZOMBIE_SPAWN_RATES) {
+      assert.ok(dict.zombieSpawnRateOptions[rate].length > 0, `zombieSpawnRateOptions.${rate} empty for ${lang}`);
+      assert.ok(dict.zombieSpawnRateHints[rate].length > 0, `zombieSpawnRateHints.${rate} empty for ${lang}`);
+    }
+    assert.ok(dict.androidApkLabel.length > 0, `androidApkLabel empty for ${lang}`);
+    assert.ok(dict.androidApkDesc.length > 0, `androidApkDesc empty for ${lang}`);
+    assert.ok(dict.androidApkBtn.length > 0, `androidApkBtn empty for ${lang}`);
+    assert.ok(dict.leaderboardGuestNotice.length > 0, `leaderboardGuestNotice empty for ${lang}`);
+    assert.ok(dict.leaderboardNextRefreshLabel.length > 0, `leaderboardNextRefreshLabel empty for ${lang}`);
+    assert.ok(dict.leaderboardRefreshing.length > 0, `leaderboardRefreshing empty for ${lang}`);
     assert.ok(dict.startGame.length > 0, `startGame empty for ${lang}`);
     assert.ok(dict.upgradeAction(dict.upgradeNames.weapon).length > 0);
     assert.ok(dict.starPromo(1).includes('1'));

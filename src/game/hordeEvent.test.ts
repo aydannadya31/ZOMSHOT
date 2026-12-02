@@ -299,3 +299,50 @@ test('HORDE_FREQUENCY_CONFIGS and resolveHordeConfigForFrequency scale trigger c
   assert.equal(overridden.baseDurationSec, 9);
   assert.equal(overridden.repeatIntervalSec, low.repeatIntervalSec);
 });
+
+test('applyHordeDifficulty dynamically scales enemy density with map tier, horde wave, and live surge progress', async () => {
+  const { applyUserSpawnRateToWave, getGameMapSpec, applyMapDifficultyToWave } = await import('./maps');
+  const { getZombieSpawnRatePreset } = await import('./settings');
+
+  const base = computeWaveDifficulty(2, 35);
+  const stdWave = applyMapDifficultyToWave(base, getGameMapSpec('standard'));
+  const citadelWave = applyMapDifficultyToWave(base, getGameMapSpec('obsidian_citadel'));
+
+  // Higher map tiers naturally spawn zombies faster and in larger active caps
+  assert.ok(citadelWave.spawnInterval < stdWave.spawnInterval);
+  assert.ok(citadelWave.maxActiveZombies > stdWave.maxActiveZombies);
+
+  // Horde density scales dynamically with map tier and surge climax progress
+  const earlyStdHorde = applyHordeDifficulty(stdWave, true, {
+    mapOrder: 0,
+    waveNumber: 1,
+    survivalProgress: 0.05,
+  });
+  const climaxStdHorde = applyHordeDifficulty(stdWave, true, {
+    mapOrder: 0,
+    waveNumber: 2,
+    survivalProgress: 0.7,
+  });
+  const climaxCitadelHorde = applyHordeDifficulty(citadelWave, true, {
+    mapOrder: 5,
+    waveNumber: 2,
+    survivalProgress: 0.7,
+  });
+
+  assert.ok(climaxStdHorde.maxActiveZombies > earlyStdHorde.maxActiveZombies);
+  assert.ok(climaxCitadelHorde.maxActiveZombies > climaxStdHorde.maxActiveZombies);
+  assert.ok(climaxCitadelHorde.spawnInterval <= earlyStdHorde.spawnInterval);
+
+  // User-configurable zombie spawn rate scales both normal wave and horde burst
+  const lowWave = applyUserSpawnRateToWave(stdWave, getZombieSpawnRatePreset('low'));
+  const extremeWave = applyUserSpawnRateToWave(stdWave, getZombieSpawnRatePreset('extreme'));
+  assert.ok(lowWave.spawnInterval > stdWave.spawnInterval);
+  assert.ok(lowWave.maxActiveZombies < stdWave.maxActiveZombies);
+  assert.ok(extremeWave.spawnInterval < stdWave.spawnInterval);
+  assert.ok(extremeWave.maxActiveZombies > stdWave.maxActiveZombies);
+  assert.ok(
+    computeHordeInitialBurst(2, 1, getZombieSpawnRatePreset('extreme').burstMult) >
+      computeHordeInitialBurst(2, 1, getZombieSpawnRatePreset('low').burstMult)
+  );
+});
+

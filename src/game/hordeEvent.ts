@@ -142,10 +142,16 @@ export function computeHordeBonusScore(
   return 150 + (safeRound - 1) * 45 + safeMapOrder * 60 + (safeWave - 1) * 40;
 }
 
-export function computeHordeInitialBurst(round: number, mapOrder: number): number {
+export function computeHordeInitialBurst(
+  round: number,
+  mapOrder: number,
+  userBurstMult = 1
+): number {
   const safeRound = Math.max(1, Math.floor(round));
   const safeMapOrder = Math.max(0, Math.floor(mapOrder));
-  return Math.min(14, 5 + Math.floor((safeRound - 1) / 2) + Math.min(3, safeMapOrder));
+  const safeMult = Number.isFinite(userBurstMult) && userBurstMult > 0 ? userBurstMult : 1;
+  const raw = (5 + Math.floor((safeRound - 1) / 2) + Math.min(4, safeMapOrder)) * safeMult;
+  return Math.max(3, Math.min(20, Math.round(raw)));
 }
 
 export function createInitialHordeState(
@@ -164,24 +170,42 @@ export function createInitialHordeState(
   };
 }
 
+export interface HordeDynamicScaleOptions {
+  mapOrder?: number;
+  waveNumber?: number;
+  survivalProgress?: number; // 0..1 progress inside active horde wave
+}
+
 /**
- * Dynamically amplifies zombie density & spawn rate during an active Zombie Horde surge.
+ * Dynamically amplifies zombie density & spawn rate during an active Zombie Horde surge,
+ * scaling with map tier, consecutive horde wave number, and live surge escalation.
  */
 export function applyHordeDifficulty(
   base: WaveDifficulty,
-  hordeActive: boolean
+  hordeActive: boolean,
+  options?: HordeDynamicScaleOptions
 ): WaveDifficulty {
   if (!hordeActive) return base;
+  const safeMapOrder = Math.max(0, Math.min(6, Math.floor(options?.mapOrder ?? 0)));
+  const safeWave = Math.max(1, Math.floor(options?.waveNumber ?? 1));
+  const progress = Math.max(0, Math.min(1, options?.survivalProgress ?? 0.5));
+
+  // Dynamic surge ramp: climbs from 0.90x at breach up to 1.18x during peak climax (~65% through)
+  const surgeCurve = 0.9 + 0.28 * Math.sin(Math.min(1, progress * 1.18) * Math.PI * 0.65);
+  const tierDensityBoost = 1 + safeMapOrder * 0.08 + Math.min(0.24, (safeWave - 1) * 0.06);
+  const densityMult = 1.85 * tierDensityBoost * surgeCurve;
+  const intervalScale = Math.max(0.24, 0.42 / (1 + safeMapOrder * 0.07 + (surgeCurve - 0.9) * 0.4));
+
   return {
     ...base,
-    maxActiveZombies: Math.min(68, Math.round(base.maxActiveZombies * 1.85) + 6),
-    spawnInterval: Math.max(0.24, base.spawnInterval * 0.42),
-    speedScale: Math.min(1.85, base.speedScale * 1.08),
+    maxActiveZombies: Math.min(96, Math.round(base.maxActiveZombies * densityMult) + 6 + safeMapOrder),
+    spawnInterval: Math.max(0.14, base.spawnInterval * intervalScale),
+    speedScale: Math.min(1.95, base.speedScale * (1.08 + safeMapOrder * 0.015)),
     weights: {
       ...base.weights,
-      walker: Math.max(0.22, base.weights.walker * 0.72),
-      runner: Math.min(0.45, base.weights.runner + 0.14),
-      brute: Math.min(0.28, base.weights.brute + 0.06),
+      walker: Math.max(0.2, base.weights.walker * 0.72),
+      runner: Math.min(0.46, base.weights.runner + 0.14),
+      brute: Math.min(0.3, base.weights.brute + 0.06),
       spitter: base.weights.spitter,
     },
   };

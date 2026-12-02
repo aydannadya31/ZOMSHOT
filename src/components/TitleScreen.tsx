@@ -1,9 +1,10 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import type { User } from 'firebase/auth';
 import {
   ArrowUpCircle,
   Award,
   BookmarkCheck,
+  Clock,
   Cloud,
   CloudCheck,
   Crosshair,
@@ -37,7 +38,10 @@ import {
   type WeaponId,
   type WeaponLevelsMap,
 } from '../game/arsenal';
-import type { LeaderboardRow } from '../game/cloudSave';
+import {
+  formatLeaderboardCountdown,
+  type LeaderboardRow,
+} from '../game/cloudSave';
 import type { ContinuousMissionState } from '../game/continuousMissions';
 import type { Translations } from '../game/i18n';
 import { getGameMapSpec } from '../game/maps';
@@ -77,6 +81,8 @@ interface TitleScreenProps {
   authError: string | null;
   cloudSyncing: boolean;
   leaderboard: LeaderboardRow[];
+  leaderboardNextRefreshAt: number;
+  leaderboardRefreshing: boolean;
   onSignInGoogle: () => void;
   onSignOutGoogle: () => void;
   onSelectHunter: (hunterId: HunterId) => void;
@@ -116,6 +122,8 @@ export function TitleScreen({
   authError,
   cloudSyncing,
   leaderboard,
+  leaderboardNextRefreshAt,
+  leaderboardRefreshing,
   onSignInGoogle,
   onSignOutGoogle,
   onSelectHunter,
@@ -132,6 +140,19 @@ export function TitleScreen({
 }: TitleScreenProps) {
   const isTr = language === 'tr';
   const isGoogleUser = isGoogleAuthUser(user);
+  const [countdownNowMs, setCountdownNowMs] = useState<number>(() => Date.now());
+
+  useEffect(() => {
+    setCountdownNowMs(Date.now());
+    const id = window.setInterval(() => {
+      setCountdownNowMs(Date.now());
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [leaderboardNextRefreshAt]);
+
+  const leaderboardCountdownText = formatLeaderboardCountdown(
+    leaderboardNextRefreshAt - countdownNowMs
+  );
   const nextLevelCost = getNextAccountLevelCost(accountProgression.accountLevel);
   const canBuyAccountLevel = nextLevelCost > 0 && accountProgression.scorePoints >= nextLevelCost;
   const activeWeapon = WEAPON_MAP[equippedWeaponId];
@@ -643,98 +664,102 @@ export function TitleScreen({
                 : 'Top 10 Google-signed-in players ranked by score & progression'}
             </div>
 
-            {isGoogleUser ? (
-              leaderboard.length > 0 ? (
-                <div className="flex flex-col gap-1 sm:gap-1.5 max-h-[168px] sm:max-h-[250px] short:max-h-[120px] overflow-y-auto pr-0.5">
-                  {leaderboard.slice(0, 10).map((row, index) => {
-                    const rowTitle = getEquippedTitleLabel(row.equippedTitleId, language);
-                    return (
-                      <div
-                        key={row.uid}
-                        data-testid={`leaderboard-row-${index + 1}`}
-                        className={`flex items-center justify-between gap-1.5 sm:gap-2 text-[11px] sm:text-xs px-1.5 sm:px-2 py-1 sm:py-1.5 rounded ${
-                          row.uid === user?.uid
-                            ? 'bg-[#212b26] border border-[#3a6e59]'
-                            : 'bg-[#1a1d20]/80'
-                        }`}
-                      >
-                        <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
-                          <span
-                            className={`font-mono-num text-[10px] sm:text-[11px] font-bold w-5 sm:w-6 shrink-0 ${
-                              index === 0
-                                ? 'text-[#ffd15c]'
-                                : index === 1
-                                  ? 'text-[#d4e3f2]'
-                                  : index === 2
-                                    ? 'text-[#e8a974]'
-                                    : 'text-[#9c9282]'
-                            }`}
-                          >
-                            #{index + 1}
-                          </span>
-                          {row.photoURL ? (
-                            <img
-                              src={row.photoURL}
-                              alt=""
-                              referrerPolicy="no-referrer"
-                              className="w-5 h-5 sm:w-6 sm:h-6 rounded-full border border-[#4a4338] object-cover shrink-0"
-                            />
-                          ) : (
-                            <div className="w-5 h-5 sm:w-6 sm:h-6 rounded-full bg-[#262b30] border border-[#403a31] flex items-center justify-center text-[9px] sm:text-[10px] font-bold text-[#d9ccb4] shrink-0">
-                              {(row.displayName || 'A').slice(0, 1).toUpperCase()}
+            {leaderboard.length > 0 ? (
+              <div className="flex flex-col gap-1 sm:gap-1.5 max-h-[168px] sm:max-h-[250px] short:max-h-[120px] overflow-y-auto pr-0.5">
+                {leaderboard.slice(0, 10).map((row, index) => {
+                  const rowTitle = getEquippedTitleLabel(row.equippedTitleId, language);
+                  return (
+                    <div
+                      key={row.uid}
+                      data-testid={`leaderboard-row-${index + 1}`}
+                      className={`flex items-center justify-between gap-1.5 sm:gap-2 text-[11px] sm:text-xs px-1.5 sm:px-2 py-1 sm:py-1.5 rounded ${
+                        row.uid === user?.uid
+                          ? 'bg-[#212b26] border border-[#3a6e59]'
+                          : 'bg-[#1a1d20]/80'
+                      }`}
+                    >
+                      <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+                        <span
+                          className={`font-mono-num text-[10px] sm:text-[11px] font-bold w-5 sm:w-6 shrink-0 ${
+                            index === 0
+                              ? 'text-[#ffd15c]'
+                              : index === 1
+                                ? 'text-[#d4e3f2]'
+                                : index === 2
+                                  ? 'text-[#e8a974]'
+                                  : 'text-[#9c9282]'
+                          }`}
+                        >
+                          #{index + 1}
+                        </span>
+                        {row.photoURL ? (
+                          <img
+                            src={row.photoURL}
+                            alt=""
+                            referrerPolicy="no-referrer"
+                            className="w-5 h-5 sm:w-6 sm:h-6 rounded-full border border-[#4a4338] object-cover shrink-0"
+                          />
+                        ) : (
+                          <div className="w-5 h-5 sm:w-6 sm:h-6 rounded-full bg-[#262b30] border border-[#403a31] flex items-center justify-center text-[9px] sm:text-[10px] font-bold text-[#d9ccb4] shrink-0">
+                            {(row.displayName || 'A').slice(0, 1).toUpperCase()}
+                          </div>
+                        )}
+                        <div className="min-w-0">
+                          <div className="text-[#f2eadb] font-semibold truncate leading-tight">
+                            {row.displayName}
+                          </div>
+                          {rowTitle && (
+                            <div className="hidden sm:block text-[10px] font-semibold text-[#e8c364] truncate leading-tight">
+                              {rowTitle.label}
                             </div>
                           )}
-                          <div className="min-w-0">
-                            <div className="text-[#f2eadb] font-semibold truncate leading-tight">
-                              {row.displayName}
-                            </div>
-                            {rowTitle && (
-                              <div className="hidden sm:block text-[10px] font-semibold text-[#e8c364] truncate leading-tight">
-                                {rowTitle.label}
-                              </div>
-                            )}
-                            <div className="text-[9px] sm:text-[10px] font-mono-num text-[#9fa8a3] leading-tight truncate">
-                              Lv.{row.accountLevel} · {row.achievementsCount} {isTr ? 'Bşr' : 'Ach'}
-                              <span className="hidden sm:inline">
-                                {' '}
-                                · {formatScorePoints(row.scorePoints)} P
-                              </span>
-                            </div>
-                          </div>
-                        </div>
-                        <div className="text-right shrink-0">
-                          <div className="font-mono-num text-[11px] sm:text-xs font-bold text-[#f7cf6a] leading-none">
-                            {formatScorePoints(row.rankingScore)}
-                          </div>
-                          <div className="hidden sm:block text-[9px] uppercase tracking-wider text-[#8e8577]">
-                            {isTr ? 'Puan' : 'Score'}
+                          <div className="text-[9px] sm:text-[10px] font-mono-num text-[#9fa8a3] leading-tight truncate">
+                            Lv.{row.accountLevel} · {row.achievementsCount} {isTr ? 'Bşr' : 'Ach'}
+                            <span className="hidden sm:inline">
+                              {' '}
+                              · {formatScorePoints(row.scorePoints)} P
+                            </span>
                           </div>
                         </div>
                       </div>
-                    );
-                  })}
-                </div>
-              ) : (
-                <p className="text-[11px] sm:text-xs text-[#9c9282] leading-snug">{t.noLeaderboardYet}</p>
-              )
-            ) : (
-              <div className="flex flex-col gap-1.5 sm:gap-2" data-testid="leaderboard-google-gate">
-                <p className="text-[11px] sm:text-xs text-[#b5aa98] leading-snug">
-                  {isTr
-                    ? 'Liderlik tablosu için Google ile giriş yapın.'
-                    : 'Sign in with Google to view the Top 10 leaderboard.'}
-                </p>
-                <button
-                  type="button"
-                  disabled={authLoading}
-                  onClick={onSignInGoogle}
-                  className="w-full min-h-[34px] sm:min-h-[38px] px-3 py-1 rounded bg-[#f8fafc] hover:bg-white text-[#171a1d] font-semibold text-[11px] sm:text-xs border border-[#cbd5e1] inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
-                >
-                  <GoogleMarkIcon className="w-3.5 h-3.5 shrink-0" />
-                  <span>{authLoading ? t.googleSigningIn : t.googleSignIn}</span>
-                </button>
+                      <div className="text-right shrink-0">
+                        <div className="font-mono-num text-[11px] sm:text-xs font-bold text-[#f7cf6a] leading-none">
+                          {formatScorePoints(row.rankingScore)}
+                        </div>
+                        <div className="hidden sm:block text-[9px] uppercase tracking-wider text-[#8e8577]">
+                          {isTr ? 'Puan' : 'Score'}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
+            ) : (
+              <p className="text-[11px] sm:text-xs text-[#9c9282] leading-snug">{t.noLeaderboardYet}</p>
             )}
+
+            {!isGoogleUser && (
+              <p
+                className="mt-2 pt-1.5 border-t border-[#2d2922] text-[10px] sm:text-[11px] text-[#c7b9a1] leading-snug"
+                data-testid="leaderboard-google-gate"
+              >
+                {t.leaderboardGuestNotice}
+              </p>
+            )}
+
+            {/* 5-Minute Leaderboard Refresh Countdown Footer */}
+            <div
+              className="mt-2 pt-1.5 border-t border-[#2a2721] flex items-center justify-between gap-2 text-[10px] sm:text-[11px] text-[#9c9282]"
+              data-testid="leaderboard-refresh-countdown"
+            >
+              <span className="inline-flex items-center gap-1 min-w-0 truncate">
+                <Clock className="w-3 h-3 text-[#e8b454] shrink-0" />
+                <span className="truncate">{t.leaderboardNextRefreshLabel}</span>
+              </span>
+              <span className="font-mono-num font-bold text-[#f2d08a] shrink-0">
+                {leaderboardRefreshing ? t.leaderboardRefreshing : leaderboardCountdownText}
+              </span>
+            </div>
           </section>
 
           {/* Continuous In-Game Missions Card (Earns TL for Market) */}

@@ -47,6 +47,10 @@ export class CityRenderer {
   private concreteOverlayPattern: CanvasPattern | null = null;
   private roofTarOverlayPattern: CanvasPattern | null = null;
   private groundCache = new Map<string, HTMLCanvasElement>();
+  private buildingCache = new Map<
+    string,
+    { canvas: HTMLCanvasElement; padLeft: number; padTop: number }
+  >();
   private mapId: GameMapId = 'standard';
   private palette: MapBiomePalette = getGameMapSpec('standard').palette;
 
@@ -68,6 +72,7 @@ export class CityRenderer {
 
   public clearCache(): void {
     this.groundCache.clear();
+    this.buildingCache.clear();
   }
 
   private initPatterns(): void {
@@ -936,6 +941,69 @@ export class CityRenderer {
    * elevated parapet roof deck, and unmistakable Emerald-Teal styling for Safe-House rest buildings.
    */
   public renderBuilding3D(
+    ctx: CanvasRenderingContext2D,
+    o: RectObstacle,
+    time: number,
+    options?: {
+      fadeBehindPlayer?: boolean;
+      highlightSafeHouse?: boolean;
+      isRestingHere?: boolean;
+    }
+  ): void {
+    const isDynamicBuilding =
+      Boolean(o.isSafeHouse) ||
+      Boolean(options?.highlightSafeHouse) ||
+      Boolean(options?.isRestingHere);
+
+    if (!isDynamicBuilding && typeof document !== 'undefined') {
+      const S = WORLD_PERSPECTIVE_Y;
+      const bx = o.x;
+      const by = o.y * S;
+      const bw = o.w;
+      const bh = o.h * S;
+      const extH = getBuildingExtrusionHeight(o);
+      const skewX = getBuildingSideSkew(extH);
+
+      const cacheKey = `${this.mapId}:${Math.round(o.x)}:${Math.round(o.y)}:${Math.round(o.w)}:${Math.round(o.h)}:${o.floors}:${o.variant}:${o.roofTone}:${o.architecture ?? 'apartment'}:${o.accentColor ?? ''}`;
+      let entry = this.buildingCache.get(cacheKey);
+      if (!entry) {
+        if (this.buildingCache.size >= 96) {
+          const oldestKey = this.buildingCache.keys().next().value;
+          if (oldestKey !== undefined) this.buildingCache.delete(oldestKey);
+        }
+        const padLeft = Math.ceil(skewX + 16);
+        const padTop = Math.ceil(extH + 18);
+        const padRight = 16;
+        const padBottom = 18;
+        const off = document.createElement('canvas');
+        off.width = Math.max(1, Math.ceil(bw + padLeft + padRight));
+        off.height = Math.max(1, Math.ceil(bh + padTop + padBottom));
+        const bctx = off.getContext('2d');
+        if (bctx) {
+          bctx.translate(-bx + padLeft, -by + padTop);
+          this.renderBuilding3DDirect(bctx, o, 0, undefined);
+          entry = { canvas: off, padLeft, padTop };
+          this.buildingCache.set(cacheKey, entry);
+        }
+      }
+
+      if (entry) {
+        if (options?.fadeBehindPlayer) {
+          ctx.save();
+          ctx.globalAlpha = 0.42;
+          ctx.drawImage(entry.canvas, bx - entry.padLeft, by - entry.padTop);
+          ctx.restore();
+        } else {
+          ctx.drawImage(entry.canvas, bx - entry.padLeft, by - entry.padTop);
+        }
+        return;
+      }
+    }
+
+    this.renderBuilding3DDirect(ctx, o, time, options);
+  }
+
+  private renderBuilding3DDirect(
     ctx: CanvasRenderingContext2D,
     o: RectObstacle,
     time: number,

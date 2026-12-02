@@ -1,15 +1,20 @@
 import React, { useState } from 'react';
-import { AlertTriangle, Droplets, Flame, Globe, Music, RotateCcw, Smartphone, Volume2, X } from 'lucide-react';
+import { AlertTriangle, Download, Droplets, Flame, Globe, Music, RotateCcw, Skull, Smartphone, Volume2, X } from 'lucide-react';
 import type { Translations } from '../game/i18n';
 import {
   HORDE_FREQUENCIES,
   SUPPORTED_LANGUAGES,
+  ZOMBIE_SPAWN_RATES,
   triggerHaptic,
   type GameLanguage,
   type GameSettings,
   type HordeFrequency,
+  type ZombieSpawnRate,
 } from '../game/settings';
 import { PWAInstallButton } from './PWAInstallButton';
+
+export const LATEST_ANDROID_APK_URL =
+  'https://github.com/aydannadya31/ZOMSHOT/releases/latest/download/Zomshot-android.apk';
 
 interface SettingsModalProps {
   settings: GameSettings;
@@ -47,6 +52,13 @@ export function SettingsModal({ settings, t, onUpdate, onResetGame, onClose }: S
     onUpdate({
       ...settings,
       hordeFrequency: freq,
+    });
+  };
+
+  const selectZombieSpawnRate = (rate: ZombieSpawnRate) => {
+    onUpdate({
+      ...settings,
+      zombieSpawnRate: rate,
     });
   };
 
@@ -204,6 +216,83 @@ export function SettingsModal({ settings, t, onUpdate, onResetGame, onClose }: S
             </div>
           </div>
 
+          {/* Zombie Spawn Rate Selector (Low / Normal / High / Extreme) */}
+          <div
+            className="bg-[#1b1f23] border border-[#312d27] rounded-lg px-3.5 py-3 flex flex-col gap-2.5"
+            data-testid="setting-zombie-spawn-rate-section"
+          >
+            <div className="flex items-start gap-2.5 min-w-0">
+              <div className="w-8 h-8 rounded-md bg-[#121518] border border-[#2c2823] flex items-center justify-center shrink-0 mt-0.5">
+                <Skull className="w-4 h-4 text-[#a7f37a]" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-sm font-bold text-[#f5edd8] leading-tight">
+                  {t.zombieSpawnRateLabel}
+                </div>
+                <div className="text-xs text-[#9c9282] leading-snug mt-0.5">
+                  {t.zombieSpawnRateDesc}
+                </div>
+              </div>
+            </div>
+
+            <div
+              className="grid grid-cols-2 sm:grid-cols-4 gap-2"
+              role="radiogroup"
+              aria-label={t.zombieSpawnRateLabel}
+            >
+              {ZOMBIE_SPAWN_RATES.map((rate) => {
+                const active = settings.zombieSpawnRate === rate;
+                const activeStyles =
+                  rate === 'low'
+                    ? 'bg-[#162925] border-[#4cd6a3] text-[#e9fff7] shadow-[0_0_0_1px_rgba(76,214,163,0.3)]'
+                    : rate === 'normal'
+                      ? 'bg-[#262319] border-[#e8b454] text-[#fff6df] shadow-[0_0_0_1px_rgba(232,180,84,0.35)]'
+                      : rate === 'high'
+                        ? 'bg-[#301e15] border-[#f08340] text-[#fff1e6] shadow-[0_0_0_1px_rgba(240,131,64,0.35)]'
+                        : 'bg-[#36151b] border-[#ff4d5e] text-[#fff0f2] shadow-[0_0_0_1px_rgba(255,77,94,0.4)]';
+                const hintStyles =
+                  rate === 'low'
+                    ? active
+                      ? 'text-[#7be3bc]'
+                      : 'text-[#847c70]'
+                    : rate === 'normal'
+                      ? active
+                        ? 'text-[#f2cc7a]'
+                        : 'text-[#847c70]'
+                      : rate === 'high'
+                        ? active
+                          ? 'text-[#ffae73]'
+                          : 'text-[#847c70]'
+                        : active
+                          ? 'text-[#ff8a96]'
+                          : 'text-[#847c70]';
+
+                return (
+                  <button
+                    key={rate}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    data-testid={`setting-zombie-spawn-${rate}`}
+                    onClick={() => selectZombieSpawnRate(rate)}
+                    className={`min-h-[46px] px-2 py-1.5 rounded-md border flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer ${
+                      active
+                        ? activeStyles
+                        : 'bg-[#14171a] border-[#322e28] text-[#b5aa98] hover:border-[#63594a] hover:text-[#f5edd8]'
+                    }`}
+                  >
+                    <span className="text-xs font-bold uppercase tracking-wider leading-tight">
+                      {t.zombieSpawnRateOptions[rate]}
+                    </span>
+                    <span className={`font-mono-num text-[10px] leading-none ${hintStyles}`}>
+                      {t.zombieSpawnRateHints[rate]}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           {/* 5-Language Selector */}
           <div className="mt-1 pt-3.5 border-t border-[#2c2823]">
             <div className="flex items-center gap-2 mb-1">
@@ -292,6 +381,45 @@ export function SettingsModal({ settings, t, onUpdate, onResetGame, onClose }: S
                   </div>
                 </div>
               )}
+            </div>
+          </div>
+
+          {/* Latest Android APK Download (Visible on both Web and Android) */}
+          <div className="mt-1 pt-3.5 border-t border-[#2c2823]">
+            <div
+              className="bg-[#15241f] border border-[#2f6e58] rounded-lg px-3.5 py-3 flex items-center justify-between gap-3"
+              data-testid="setting-android-apk-section"
+            >
+              <div className="flex items-start gap-2.5 min-w-0">
+                <div className="w-8 h-8 rounded-md bg-[#111e1a] border border-[#3a876c] flex items-center justify-center shrink-0 mt-0.5">
+                  <Download className="w-4 h-4 text-[#6ef2c4]" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-sm font-bold text-[#e6fff6] leading-tight">
+                    {t.androidApkLabel}
+                  </div>
+                  <div className="text-xs text-[#9ac8b8] leading-snug mt-0.5">
+                    {t.androidApkDesc}
+                  </div>
+                </div>
+              </div>
+              <a
+                href={LATEST_ANDROID_APK_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                download="Zomshot-android.apk"
+                data-testid="setting-android-apk-download-link"
+                onClick={(e) => {
+                  if (typeof window !== 'undefined' && window.ZomshotAndroidAuth?.openExternalUrl) {
+                    e.preventDefault();
+                    window.ZomshotAndroidAuth.openExternalUrl(LATEST_ANDROID_APK_URL);
+                  }
+                }}
+                className="min-h-[38px] px-3.5 rounded-md border border-[#5ee0b5] bg-[#1f6b52] hover:bg-[#278264] active:scale-[0.98] text-[#f0fff9] text-xs font-bold uppercase tracking-wider cursor-pointer shrink-0 transition-colors inline-flex items-center gap-1.5 no-underline"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>{t.androidApkBtn}</span>
+              </a>
             </div>
           </div>
 

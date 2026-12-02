@@ -2,7 +2,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import { buildUserCloudSavePayload, buildUserCloudUpdatePayload } from './cloudSave';
+import {
+  LEADERBOARD_REFRESH_INTERVAL_MS,
+  buildUserCloudSavePayload,
+  buildUserCloudUpdatePayload,
+  formatLeaderboardCountdown,
+} from './cloudSave';
 import { DEFAULT_GAME_SETTINGS } from './settings';
 
 const RULES_PATH = path.resolve(process.cwd(), 'firestore.rules');
@@ -93,10 +98,21 @@ test('Firestore security rules enforce strict ownership, legacy-field safe updat
   assert.match(rules, /listVal\.size\(\)\s*<=\s*16/);
   assert.match(rules, /function\s+isValidAchievementStats/);
 
-  // Public leaderboard collection: authenticated read, strict non-PII allowlist
+  // Public leaderboard collection: bounded public read for all players, strictly Google-verified owner writes, non-PII allowlist
   assert.match(rules, /match\s+\/leaderboard\/\{userId\}/);
+  assert.match(rules, /allow\s+get\s*:\s*if\s+isValidId\(userId\)/);
+  assert.match(rules, /allow\s+list\s*:\s*if\s+request\.query\.limit\s*!=\s*null\s*&&\s*request\.query\.limit\s*<=\s*50/);
+  assert.match(rules, /allow\s+create\s*:\s*if\s+isValidId\(userId\)\s*&&\s*isGoogleVerifiedOwner\(userId\)/);
   assert.match(rules, /data\.keys\(\)\.hasOnly\(\[[\s\S]*?'equippedTitleId'[\s\S]*?'updatedAt'[\s\S]*?\]\)/);
   assert.match(rules, /data\.updatedAt\s*==\s*request\.time/);
+
+  // 5-minute refresh interval & MM:SS countdown helper
+  assert.equal(LEADERBOARD_REFRESH_INTERVAL_MS, 5 * 60 * 1000);
+  assert.equal(formatLeaderboardCountdown(300_000), '05:00');
+  assert.equal(formatLeaderboardCountdown(125_000), '02:05');
+  assert.equal(formatLeaderboardCountdown(9_000), '00:09');
+  assert.equal(formatLeaderboardCountdown(0), '00:00');
+  assert.equal(formatLeaderboardCountdown(-5000), '00:00');
 });
 
 test('buildUserCloudSavePayload produces only keys permitted by isValidUserProfile in firestore.rules', () => {

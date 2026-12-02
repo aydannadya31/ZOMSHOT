@@ -37,7 +37,13 @@ import {
   type ZombieInspectionSession,
 } from './arsenal';
 import { SoundEngine } from './audio';
-import { triggerHaptic, type GameSettings, type HordeFrequency } from './settings';
+import {
+  getZombieSpawnRatePreset,
+  triggerHaptic,
+  type GameSettings,
+  type HordeFrequency,
+  type ZombieSpawnRate,
+} from './settings';
 import {
   CHUNK_SIZE,
   findOpenSpotsInChunk,
@@ -127,6 +133,7 @@ import {
 } from './continuousMissions';
 import {
   applyMapDifficultyToWave,
+  applyUserSpawnRateToWave,
   computeChunkRoamPackSize,
   computeMapSpawnBatch,
   getGameMapSpec,
@@ -277,6 +284,12 @@ export class GameEngine {
   private cachedNightVignette: CanvasGradient | null = null;
   private cachedVigW = 0;
   private cachedVigH = 0;
+  private cachedFlashlightMainGrad: CanvasGradient | null = null;
+  private cachedFlashlightCoreGrad: CanvasGradient | null = null;
+  private isMobilePerfMode = false;
+  private adaptiveDprScale = 1;
+  private emaFrameMs = 16.7;
+  private slowFrameAccumSec = 0;
   private highestLevelReached = 1;
   private accountLevel = 1;
   private bankedRunScore = 0;
@@ -307,6 +320,7 @@ export class GameEngine {
   private achievementToast: AchievementToast | null = null;
   private achievementToastTimer = 0;
   private hordeFrequency: HordeFrequency = 'medium';
+  private zombieSpawnRate: ZombieSpawnRate = 'normal';
   private hordeConfigOverride?: Partial<HordeConfig>;
   private hordeState: HordeEventState = createInitialHordeState();
   private hordeDangerIntensity = 0;
@@ -399,7 +413,10 @@ export class GameEngine {
         }
   ) {
     this.canvas = canvas;
-    const ctx = canvas.getContext('2d');
+    const ctx =
+      canvas.getContext('2d', { alpha: false, desynchronized: true }) ||
+      canvas.getContext('2d', { alpha: false }) ||
+      canvas.getContext('2d');
     if (!ctx) throw new Error('Canvas 2D context unavailable');
     this.ctx = ctx;
     this.callbacks = callbacks;
@@ -484,6 +501,9 @@ export class GameEngine {
     this.isTouchDevice =
       typeof window !== 'undefined' &&
       ('ontouchstart' in window || navigator.maxTouchPoints > 0 || window.innerWidth < 900);
+    this.isMobilePerfMode =
+      this.isTouchDevice ||
+      (typeof navigator !== 'undefined' && /Android|iPhone|iPad|Mobile|wv\b/i.test(navigator.userAgent));
 
     // Pre-allocate zero-GC particle ring buffer
     for (let i = 0; i < PARTICLE_POOL_SIZE; i++) {
@@ -503,7 +523,8 @@ export class GameEngine {
       });
     }
 
-    for (let i = 0; i < 36; i++) {
+    const ashCount = this.isMobilePerfMode ? 18 : 36;
+    for (let i = 0; i < ashCount; i++) {
       this.ashMotes.push({
         x: Math.random() * 1440,
         y: Math.random() * 900,
@@ -514,7 +535,8 @@ export class GameEngine {
       });
     }
 
-    for (let i = 0; i < 44; i++) {
+    const drizzleCount = this.isMobilePerfMode ? 24 : 44;
+    for (let i = 0; i < drizzleCount; i++) {
       this.drizzleStreaks.push({
         x: Math.random() * 1440,
         y: Math.random() * 900,
@@ -594,6 +616,21 @@ export class GameEngine {
       ) {
         this.update(dt);
         this.render();
+
+        // Adaptive mobile resolution scaling: smoothly steps DPR down if Android frame times lag
+        if (this.isMobilePerfMode && this.phase === 'playing' && rawDt > 0 && rawDt < 0.15) {
+          this.emaFrameMs = this.emaFrameMs * 0.92 + rawDt * 1000 * 0.08;
+          if (this.emaFrameMs > 24 && this.adaptiveDprScale > 0.78) {
+            this.slowFrameAccumSec += dt;
+            if (this.slowFrameAccumSec >= 1.5) {
+              this.slowFrameAccumSec = 0;
+              this.adaptiveDprScale = this.adaptiveDprScale > 0.9 ? 0.85 : 0.78;
+              this.handleResize();
+            }
+          } else {
+            this.slowFrameAccumSec = Math.max(0, this.slowFrameAccumSec - dt * 0.5);
+          }
+        }
       }
       this.rafId = requestAnimationFrame(tick);
     };
@@ -619,6 +656,7 @@ export class GameEngine {
     this.vibrationEnabled = settings.vibrationEnabled;
     this.bloodFilterEnabled = settings.bloodFilterEnabled;
     this.hordeFrequency = settings.hordeFrequency;
+    this.zombieSpawnRate = settings.zombieSpawnRate;
     this.sound.setMusicEnabled(settings.musicEnabled);
     this.sound.setSfxEnabled(settings.sfxEnabled);
 
@@ -1241,7 +1279,8 @@ export class GameEngine {
 
   private getEffectiveWaveDifficulty(elapsed: number) {
     const base = computeWaveDifficulty(this.round, elapsed);
-    return applyMapDifficultyToWave(base, getGameMapSpec(this.activeRunMapId));
+    const mapScaled = applyMapDifficultyToWave(base, getGameMapSpec(this.activeRunMapId));
+    return applyUserSpawnRateToWave(mapScaled, getZombieSpawnRatePreset(this.zombieSpawnRate));
   }
 
   private getEffectiveHordeConfig(): HordeConfig {
@@ -1281,11 +1320,12 @@ export class GameEngine {
       this.sound.playHordeAlert();
       this.sound.setHordeAlarmActive(true, 'warning', this.hordeDangerIntensity, state.waveNumber);
       this.trauma = Math.min(0.65, this.trauma + 0.24);
+      const spawnPreset = getZombieSpawnRatePreset(this.zombieSpawnRate);
       this.hordeAlertToast = {
         id: this.nextToastId++,
         kind: 'warning',
         waveNumber: state.waveNumber,
-        burstCount: computeHordeInitialBurst(this.round, mapSpec.order),
+        burstCount: computeHordeInitialBurst(this.round, mapSpec.order, spawnPreset.burstMult),
         durationSec: Math.round(computeHordeDuration(this.round, effectiveHordeConfig)),
         rewardCoins: state.rewardCoins,
       };
@@ -1306,7 +1346,8 @@ export class GameEngine {
       this.sound.playHordeBreachStinger();
       this.sound.setHordeAlarmActive(true, 'active', Math.max(0.45, this.hordeDangerIntensity), state.waveNumber);
       this.trauma = Math.min(0.75, this.trauma + 0.36);
-      const burst = Math.max(4, events.burstCount);
+      const spawnPreset = getZombieSpawnRatePreset(this.zombieSpawnRate);
+      const burst = computeHordeInitialBurst(this.round, mapSpec.order, spawnPreset.burstMult);
       this.hordeAlertToast = {
         id: this.nextToastId++,
         kind: 'started',
@@ -1325,7 +1366,12 @@ export class GameEngine {
       );
       const hordeDiff = applyHordeDifficulty(
         this.getEffectiveWaveDifficulty(this.elapsedInRound),
-        true
+        true,
+        {
+          mapOrder: mapSpec.order,
+          waveNumber: state.waveNumber,
+          survivalProgress: 0,
+        }
       );
       for (let i = 0; i < burst; i++) {
         this.spawnZombieOffscreen(hordeDiff);
@@ -2616,7 +2662,8 @@ export class GameEngine {
     const height = parent ? parent.clientHeight : window.innerHeight;
     this.viewWidth = Math.max(320, width);
     this.viewHeight = Math.max(320, height);
-    this.dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const maxDpr = this.isMobilePerfMode ? 1.25 : 2;
+    this.dpr = Math.max(0.85, Math.min(window.devicePixelRatio || 1, maxDpr) * this.adaptiveDprScale);
 
     this.canvas.width = Math.round(this.viewWidth * this.dpr);
     this.canvas.height = Math.round(this.viewHeight * this.dpr);
@@ -2757,10 +2804,12 @@ export class GameEngine {
         ) {
           this.populatedChunks.add(key);
           if (activeZombies < diff.maxActiveZombies + 4) {
-            const packSize = computeChunkRoamPackSize(
+            const spawnPreset = getZombieSpawnRatePreset(this.zombieSpawnRate);
+            const rawPackSize = computeChunkRoamPackSize(
               getGameMapSpec(this.activeRunMapId),
               Math.random()
             );
+            const packSize = Math.max(1, Math.min(7, Math.round(rawPackSize * spawnPreset.maxActiveMult)));
             const spots = findOpenSpotsInChunk(chunk, packSize, Math.random, 24);
             const districtWeights = getDistrictArchetypeWeights(diff.weights, chunk.district);
             for (const spot of spots) {
@@ -3147,7 +3196,8 @@ export class GameEngine {
       this.camY += (targetCamY - this.camY) * followRate;
 
       this.hudSyncTimer += dt;
-      if (this.hudSyncTimer >= HUD_SYNC_INTERVAL) {
+      const hudInterval = this.isMobilePerfMode ? 0.1 : HUD_SYNC_INTERVAL;
+      if (this.hudSyncTimer >= hudInterval) {
         this.hudSyncTimer = 0;
         this.pushHudSnapshot();
       }
@@ -3220,9 +3270,10 @@ export class GameEngine {
     this.camX += (this.player.x + leadX - this.camX) * followRate;
     this.camY += (this.player.y + leadY - this.camY) * followRate;
 
-    // Throttled HUD update (~12Hz)
+    // Throttled HUD update (~10Hz mobile / ~12Hz desktop)
     this.hudSyncTimer += dt;
-    if (this.hudSyncTimer >= HUD_SYNC_INTERVAL) {
+    const hudInterval = this.isMobilePerfMode ? 0.1 : HUD_SYNC_INTERVAL;
+    if (this.hudSyncTimer >= hudInterval) {
       this.hudSyncTimer = 0;
       this.pushHudSnapshot();
     }
@@ -3886,11 +3937,21 @@ export class GameEngine {
   // ---- Dynamic Off-Screen Zombie Spawning ----
   private updateSpawning(dt: number): void {
     const hordeActive = this.hordeState.phase === 'active';
+    const mapSpec = getGameMapSpec(this.activeRunMapId);
+    const spawnPreset = getZombieSpawnRatePreset(this.zombieSpawnRate);
+    const survivalProgress =
+      hordeActive && this.hordeState.totalPhaseDuration > 0
+        ? Math.max(0, Math.min(1, 1 - this.hordeState.timer / this.hordeState.totalPhaseDuration))
+        : 0;
     const diff = applyHordeDifficulty(
       this.getEffectiveWaveDifficulty(this.elapsedInRound),
-      hordeActive
+      hordeActive,
+      {
+        mapOrder: mapSpec.order,
+        waveNumber: this.hordeState.waveNumber,
+        survivalProgress,
+      }
     );
-    const mapSpec = getGameMapSpec(this.activeRunMapId);
 
     // Count active (non-KO) zombies and cull zombies that wandered extremely far away
     // so new zombies always respawn ahead of the player as they explore the infinite city
@@ -3912,10 +3973,12 @@ export class GameEngine {
     this.spawnTimer -= dt;
     if (this.spawnTimer <= 0 && activeCount < effectiveCap) {
       this.spawnTimer = diff.spawnInterval * (0.85 + Math.random() * 0.35);
-      const baseBatch = computeMapSpawnBatch(mapSpec, activeCount, Math.random());
+      const mapBatch = computeMapSpawnBatch(mapSpec, activeCount, Math.random());
+      const scaledBatch = Math.max(1, Math.min(5, Math.round(mapBatch * spawnPreset.burstMult)));
+      const hordeExtra = mapSpec.order >= 3 ? 2 : 1;
       const batch = hordeActive
-        ? Math.min(4, Math.max(baseBatch + 1, Math.min(3, effectiveCap - activeCount)))
-        : Math.min(baseBatch, Math.max(1, effectiveCap - activeCount));
+        ? Math.min(6, Math.max(scaledBatch + hordeExtra, Math.min(4, effectiveCap - activeCount)))
+        : Math.min(scaledBatch, Math.max(1, effectiveCap - activeCount));
       for (let b = 0; b < batch; b++) {
         this.spawnZombieOffscreen(diff);
       }
@@ -5540,12 +5603,12 @@ export class GameEngine {
 
     // 0. Grounded fallen zombie corpse remnants & spent bouncing shell casings
     this.renderCorpses(ctx, camLeft, camRight, camTopWorld, camBottomWorld);
-    this.renderShellCasings(ctx);
+    this.renderShellCasings(ctx, camLeft, camRight, camTopWorld, camBottomWorld);
 
     const drawList: Array<{ sortY: number; draw: () => void }> = [];
     const p = this.player;
 
-    // 1. Buildings, static barricades, and vertical city props
+    // 1. Buildings, static barricades, and vertical city props (with strict viewport frustum culling)
     for (let cy = minCy; cy <= maxCy; cy++) {
       for (let cx = minCx; cx <= maxCx; cx++) {
         const chunk = this.chunks.get(getChunkKey(cx, cy));
@@ -5554,10 +5617,19 @@ export class GameEngine {
         for (let i = 0; i < chunk.obstacles.length; i++) {
           const o = chunk.obstacles[i];
           if (o.kind === 'building') {
-            const isRestingHere = this.isRestingOnRoof && this.restingBuilding === o;
-            const highlightSafeHouse = Boolean(o.isSafeHouse && this.nearbySafeHouse === o);
             const extH = getBuildingExtrusionHeight(o);
             const skewX = getBuildingSideSkew(extH);
+            // Frustum cull offscreen buildings accounting for oblique skewX & upward extH
+            if (
+              o.x + o.w < camLeft - 40 ||
+              o.x - skewX > camRight + 40 ||
+              o.y + o.h < camTopWorld - 40 ||
+              o.y - extH / S > camBottomWorld + 40
+            ) {
+              continue;
+            }
+            const isRestingHere = this.isRestingOnRoof && this.restingBuilding === o;
+            const highlightSafeHouse = Boolean(o.isSafeHouse && this.nearbySafeHouse === o);
             const fadeBehindPlayer =
               !this.isRestingOnRoof &&
               p.y < o.y + o.h &&
@@ -5583,11 +5655,27 @@ export class GameEngine {
               },
             });
           } else if (o.kind === 'car') {
+            if (
+              o.x + o.w < camLeft - 60 ||
+              o.x > camRight + 60 ||
+              o.y + o.h < camTopWorld - 60 ||
+              o.y > camBottomWorld + 80
+            ) {
+              continue;
+            }
             drawList.push({
               sortY: o.y + o.h,
               draw: () => this.cityRenderer.renderWreckedCar3D(ctx, o),
             });
           } else if (o.kind === 'barricade') {
+            if (
+              o.x + o.w < camLeft - 60 ||
+              o.x > camRight + 60 ||
+              o.y + o.h < camTopWorld - 60 ||
+              o.y > camBottomWorld + 80
+            ) {
+              continue;
+            }
             drawList.push({
               sortY: o.y + o.h,
               draw: () => this.cityRenderer.renderStaticBarricade3D(ctx, o),
@@ -5597,6 +5685,14 @@ export class GameEngine {
 
         for (let i = 0; i < chunk.props.length; i++) {
           const prop = chunk.props[i];
+          if (
+            prop.x < camLeft - 90 ||
+            prop.x > camRight + 90 ||
+            prop.y < camTopWorld - 90 ||
+            prop.y > camBottomWorld + 140
+          ) {
+            continue;
+          }
           if (prop.kind === 'tree') {
             drawList.push({
               sortY: prop.y,
@@ -5677,6 +5773,14 @@ export class GameEngine {
     // 2. Player-deployed 3D barricades
     for (let i = 0; i < this.playerBarricades.length; i++) {
       const bar = this.playerBarricades[i];
+      if (
+        bar.x + bar.w < camLeft - 60 ||
+        bar.x > camRight + 60 ||
+        bar.y + bar.h < camTopWorld - 60 ||
+        bar.y > camBottomWorld + 80
+      ) {
+        continue;
+      }
       drawList.push({
         sortY: bar.y + bar.h,
         draw: () => this.cityRenderer.renderPlayerBarricade3D(ctx, bar),
@@ -5736,6 +5840,14 @@ export class GameEngine {
 
     for (let i = 0; i < this.coinPickups.length; i++) {
       const coin = this.coinPickups[i];
+      if (
+        coin.x < camLeft - 48 ||
+        coin.x > camRight + 48 ||
+        coin.y < camTopWorld - 48 ||
+        coin.y > camBottomWorld + 48
+      ) {
+        continue;
+      }
       drawList.push({
         sortY: coin.y,
         draw: () => this.cityRenderer.renderCoin(ctx, coin, this.worldTime),
@@ -5794,6 +5906,14 @@ export class GameEngine {
     for (let i = 0; i < this.particles.length; i++) {
       const pt = this.particles[i];
       if (!pt.active) continue;
+      if (
+        pt.x < camLeft - 24 ||
+        pt.x > camRight + 24 ||
+        pt.y < camTopWorld - 24 ||
+        pt.y > camBottomWorld + 24
+      ) {
+        continue;
+      }
       ctx.globalAlpha = Math.max(0, pt.alpha);
       ctx.fillStyle = pt.color;
       ctx.fillRect(pt.x - pt.size * 0.5, pt.y * S - pt.size * 0.5, pt.size, pt.size);
@@ -5841,10 +5961,11 @@ export class GameEngine {
                 ? 'rgba(132, 245, 148, 0.72)'
                 : 'rgba(182, 206, 224, 1)';
     ctx.lineWidth = this.activeRunMapId === 'frozen_outpost' ? 2.1 : this.activeRunMapId === 'crimson_desert' ? 1.4 : 1;
+    // Batch all weather streaks into a single GPU stroke draw call
+    ctx.globalAlpha = 0.08;
+    ctx.beginPath();
     for (let i = 0; i < this.drizzleStreaks.length; i++) {
       const r = this.drizzleStreaks[i];
-      ctx.globalAlpha = r.alpha;
-      ctx.beginPath();
       if (this.activeRunMapId === 'crimson_desert') {
         ctx.moveTo(r.x, r.y);
         ctx.lineTo(r.x - r.len * 1.45, r.y + r.len * 0.22);
@@ -5861,8 +5982,8 @@ export class GameEngine {
         ctx.moveTo(r.x, r.y);
         ctx.lineTo(r.x - r.len * 0.24, r.y + r.len);
       }
-      ctx.stroke();
     }
+    ctx.stroke();
     ctx.restore();
 
     ctx.fillStyle = activePalette.ambientSparkColor;
@@ -5970,18 +6091,28 @@ export class GameEngine {
     const p = this.player;
     const beamLen = 335;
     const halfSpread = 0.36; // ~41° tactical rail flashlight cone
+    if (!this.cachedFlashlightMainGrad) {
+      const grad = ctx.createRadialGradient(14, 0, 8, 14, 0, beamLen);
+      grad.addColorStop(0, 'rgba(255, 244, 212, 0.19)');
+      grad.addColorStop(0.38, 'rgba(240, 228, 192, 0.095)');
+      grad.addColorStop(0.76, 'rgba(210, 218, 225, 0.032)');
+      grad.addColorStop(1, 'rgba(210, 218, 225, 0)');
+      this.cachedFlashlightMainGrad = grad;
+    }
+    if (!this.cachedFlashlightCoreGrad) {
+      const coreGrad = ctx.createRadialGradient(14, 0, 4, 14, 0, beamLen * 0.72);
+      coreGrad.addColorStop(0, 'rgba(255, 250, 228, 0.12)');
+      coreGrad.addColorStop(0.55, 'rgba(255, 240, 200, 0.045)');
+      coreGrad.addColorStop(1, 'rgba(255, 240, 200, 0)');
+      this.cachedFlashlightCoreGrad = coreGrad;
+    }
+
     ctx.save();
     ctx.translate(p.x, p.y);
     ctx.rotate(p.aimAngle);
     ctx.globalCompositeOperation = 'lighter';
 
-    const grad = ctx.createRadialGradient(14, 0, 8, 14, 0, beamLen);
-    grad.addColorStop(0, 'rgba(255, 244, 212, 0.19)');
-    grad.addColorStop(0.38, 'rgba(240, 228, 192, 0.095)');
-    grad.addColorStop(0.76, 'rgba(210, 218, 225, 0.032)');
-    grad.addColorStop(1, 'rgba(210, 218, 225, 0)');
-
-    ctx.fillStyle = grad;
+    ctx.fillStyle = this.cachedFlashlightMainGrad;
     ctx.beginPath();
     ctx.moveTo(12, 0);
     ctx.arc(12, 0, beamLen, -halfSpread, halfSpread);
@@ -5989,11 +6120,7 @@ export class GameEngine {
     ctx.fill();
 
     // Subtle tight central hot-spot beam
-    const coreGrad = ctx.createRadialGradient(14, 0, 4, 14, 0, beamLen * 0.72);
-    coreGrad.addColorStop(0, 'rgba(255, 250, 228, 0.12)');
-    coreGrad.addColorStop(0.55, 'rgba(255, 240, 200, 0.045)');
-    coreGrad.addColorStop(1, 'rgba(255, 240, 200, 0)');
-    ctx.fillStyle = coreGrad;
+    ctx.fillStyle = this.cachedFlashlightCoreGrad;
     ctx.beginPath();
     ctx.moveTo(12, 0);
     ctx.arc(12, 0, beamLen * 0.72, -halfSpread * 0.45, halfSpread * 0.45);
@@ -6002,10 +6129,24 @@ export class GameEngine {
     ctx.restore();
   }
 
-  private renderShellCasings(ctx: CanvasRenderingContext2D): void {
+  private renderShellCasings(
+    ctx: CanvasRenderingContext2D,
+    camLeft: number,
+    camRight: number,
+    camTopWorld: number,
+    camBottomWorld: number
+  ): void {
     const S = WORLD_PERSPECTIVE_Y;
     for (let i = 0; i < this.shellCasings.length; i++) {
       const s = this.shellCasings[i];
+      if (
+        s.x < camLeft - 36 ||
+        s.x > camRight + 36 ||
+        s.y < camTopWorld - 36 ||
+        s.y > camBottomWorld + 36
+      ) {
+        continue;
+      }
       const spec = getWeaponCasingSpec(s.weaponId);
       const alpha = Math.min(1, s.life / 0.55);
       const sx = s.x;
@@ -6306,8 +6447,8 @@ export class GameEngine {
       if (facingLeft) {
         ctx.scale(1, -1);
       }
-      // Subtle metallic rim aura when weapon boost buff is active
-      if (p.weaponBoostTimer > 0) {
+      // Subtle metallic rim aura when weapon boost buff is active (avoid costly shadowBlur on mobile)
+      if (p.weaponBoostTimer > 0 && !this.isMobilePerfMode) {
         ctx.shadowColor = 'rgba(255, 206, 84, 0.85)';
         ctx.shadowBlur = 7;
       }

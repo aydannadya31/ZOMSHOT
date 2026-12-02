@@ -531,7 +531,10 @@ service cloud.firestore {
     }
 
     match /leaderboard/{userId} {
-      allow get, list: if isGoogleUser();
+      // Public non-PII leaderboard is readable by all players (including guests) with bounded queries;
+      // only Google-signed-in verified owners may create/update/delete their own entry.
+      allow get: if isValidId(userId);
+      allow list: if request.query.limit != null && request.query.limit <= 50;
       allow create: if isValidId(userId) &&
         isGoogleVerifiedOwner(userId) &&
         isValidLeaderboardEntry(request.resource.data, userId);

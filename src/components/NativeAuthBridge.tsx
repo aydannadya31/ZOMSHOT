@@ -177,9 +177,9 @@ export const NativeAuthBridge: React.FC = () => {
       // Ignore
     }
 
-    // Attempt automatic handoff back to the Zomshot Android APK immediately.
-    // A prominent clickable fallback button also remains visible in case Chrome requires a tap.
-    window.location.href = links.schemeUrl;
+    // Immediately bounce back into Zomshot MainActivity so the in-app overlay closes automatically.
+    // A prominent clickable button also remains visible if Android asks for a confirmation tap.
+    window.location.replace(links.schemeUrl);
   };
 
   useEffect(() => {
