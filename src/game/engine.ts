@@ -127,6 +127,8 @@ import {
 } from './continuousMissions';
 import {
   applyMapDifficultyToWave,
+  computeChunkRoamPackSize,
+  computeMapSpawnBatch,
   getGameMapSpec,
   scaleZombieStatsForMap,
   type GameMapId,
@@ -369,6 +371,7 @@ export class GameEngine {
   private touchFiring = false;
   private autoFire = true;
   private isTouchDevice = false;
+  private lastTouchInputAt = 0;
 
   // Ambient dust motes, drizzle streaks, spent shell casings & spatial audio scheduler
   private ashMotes: Array<{ x: number; y: number; vx: number; vy: number; size: number; alpha: number }> = [];
@@ -1259,6 +1262,7 @@ export class GameEngine {
     this.hordeAlertToastTimer = 0;
     this.hordeToast = null;
     this.hordeToastTimer = 0;
+    this.sound.setHordeAlarmActive(false);
   }
 
   private updateHordeEvent(dt: number): void {
@@ -1275,6 +1279,7 @@ export class GameEngine {
       this.hordeKillsDuringWave = 0;
       this.hordePeakDangerDuringWave = 0;
       this.sound.playHordeAlert();
+      this.sound.setHordeAlarmActive(true, 'warning', this.hordeDangerIntensity, state.waveNumber);
       this.trauma = Math.min(0.65, this.trauma + 0.24);
       this.hordeAlertToast = {
         id: this.nextToastId++,
@@ -1298,6 +1303,8 @@ export class GameEngine {
     if (events.hordeStarted) {
       this.hordeKillsDuringWave = 0;
       this.hordePeakDangerDuringWave = 0;
+      this.sound.playHordeBreachStinger();
+      this.sound.setHordeAlarmActive(true, 'active', Math.max(0.45, this.hordeDangerIntensity), state.waveNumber);
       this.trauma = Math.min(0.75, this.trauma + 0.36);
       const burst = Math.max(4, events.burstCount);
       this.hordeAlertToast = {
@@ -1341,6 +1348,7 @@ export class GameEngine {
       this.coins += finalRewardCoins;
       this.score += bonusScore;
       this.flushEarnedScorePoints();
+      this.sound.setHordeAlarmActive(false);
       this.sound.playHordeSurvived();
       this.hordeAlertToast = null;
       this.hordeAlertToastTimer = 0;
@@ -1417,6 +1425,20 @@ export class GameEngine {
       if (this.hordeDangerIntensity < 0.008 && targetDanger === 0) {
         this.hordeDangerIntensity = 0;
       }
+    }
+
+    // Keep high-tempo tense Horde alarm synchronized with live horde phase & intensity
+    const isHordeAlarmPhase =
+      this.hordeState.phase === 'warning' || this.hordeState.phase === 'active';
+    if (isHordeAlarmPhase && !this.activeHouseInterior && !this.isRestingOnRoof && !this.pendingGameOver) {
+      this.sound.setHordeAlarmActive(
+        true,
+        this.hordeState.phase === 'warning' ? 'warning' : 'active',
+        this.hordeDangerIntensity,
+        this.hordeState.waveNumber
+      );
+    } else {
+      this.sound.setHordeAlarmActive(false);
     }
   }
 
@@ -2102,6 +2124,7 @@ export class GameEngine {
     }
     this.activeHouseInterior = session;
     this.clearInputs();
+    this.sound.setHordeAlarmActive(false);
     this.sound.playHouseDoor();
     this.pushHudSnapshot();
     return true;
@@ -2329,7 +2352,11 @@ export class GameEngine {
 
   public setTouchMove(dx: number, dy: number): void {
     this.isTouchDevice = true;
+    this.lastTouchInputAt = performance.now();
     const len = Math.hypot(dx, dy);
+    if (len > 0.05) {
+      this.sound.unlock();
+    }
     if (len > 1) {
       this.touchMoveX = dx / len;
       this.touchMoveY = dy / len;
@@ -2341,6 +2368,7 @@ export class GameEngine {
 
   public setTouchFire(firing: boolean, aimDx?: number, aimDy?: number): void {
     this.isTouchDevice = true;
+    this.lastTouchInputAt = performance.now();
     this.sound.unlock();
     this.touchFiring = firing;
     if (aimDx !== undefined && aimDy !== undefined) {
@@ -2364,6 +2392,7 @@ export class GameEngine {
     this.sound.setAmbienceActive(activePlay);
     if (!activePlay) {
       this.sound.updateVehicleEngine(false, 0, 1);
+      this.sound.setHordeAlarmActive(false);
     }
     if (typeof document !== 'undefined') {
       document.body.dataset.state = next;
@@ -2486,7 +2515,13 @@ export class GameEngine {
     this.keysPressed.delete(e.code);
   };
 
+  private onTouchStart = () => {
+    this.isTouchDevice = true;
+    this.lastTouchInputAt = performance.now();
+  };
+
   private onMouseMove = (e: MouseEvent) => {
+    if (performance.now() - this.lastTouchInputAt < 800) return;
     this.mouseClientX = e.clientX;
     this.mouseClientY = e.clientY;
     this.hasMouseMoved = true;
@@ -2517,6 +2552,8 @@ export class GameEngine {
     }
 
     if (this.phase !== 'playing') return;
+    // Ignore synthetic compatibility mouse events emitted right after Android/mobile touch input
+    if (performance.now() - this.lastTouchInputAt < 800) return;
     this.sound.unlock();
     this.mouseClientX = e.clientX;
     this.mouseClientY = e.clientY;
@@ -2543,6 +2580,7 @@ export class GameEngine {
   private bindEvents(): void {
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('keyup', this.onKeyUp);
+    window.addEventListener('touchstart', this.onTouchStart, { passive: true });
     window.addEventListener('mousemove', this.onMouseMove);
     window.addEventListener('mousedown', this.onMouseDown);
     window.addEventListener('mouseup', this.onMouseUp);
@@ -2559,6 +2597,7 @@ export class GameEngine {
   private unbindEvents(): void {
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('keyup', this.onKeyUp);
+    window.removeEventListener('touchstart', this.onTouchStart);
     window.removeEventListener('mousemove', this.onMouseMove);
     window.removeEventListener('mousedown', this.onMouseDown);
     window.removeEventListener('mouseup', this.onMouseUp);
@@ -2718,7 +2757,10 @@ export class GameEngine {
         ) {
           this.populatedChunks.add(key);
           if (activeZombies < diff.maxActiveZombies + 4) {
-            const packSize = 1 + (Math.random() < 0.65 ? 1 : 0);
+            const packSize = computeChunkRoamPackSize(
+              getGameMapSpec(this.activeRunMapId),
+              Math.random()
+            );
             const spots = findOpenSpotsInChunk(chunk, packSize, Math.random, 24);
             const districtWeights = getDistrictArchetypeWeights(diff.weights, chunk.district);
             for (const spot of spots) {
@@ -3063,6 +3105,7 @@ export class GameEngine {
 
     // Handle Boss Defeated victory beat before entering Shop
     if (this.bossVictoryTimer > 0) {
+      this.sound.setHordeAlarmActive(false);
       this.bossVictoryTimer -= dt;
       this.updateCoins(dt);
       this.updateParticlesAndTexts(dt);
@@ -3088,6 +3131,7 @@ export class GameEngine {
 
     // Rooftop Safe-House rest mode: pauses 2-min countdown & gently restores HP + Shield
     if (this.isRestingOnRoof && this.restingBuilding) {
+      this.sound.setHordeAlarmActive(false);
       const b = this.restingBuilding;
       this.player.hp = Math.min(this.player.maxHp, this.player.hp + 10 * dt);
       this.player.displayHp = this.player.hp;
@@ -3868,10 +3912,10 @@ export class GameEngine {
     this.spawnTimer -= dt;
     if (this.spawnTimer <= 0 && activeCount < effectiveCap) {
       this.spawnTimer = diff.spawnInterval * (0.85 + Math.random() * 0.35);
-      const baseBatch = activeCount < 4 ? 2 : mapSpec.order >= 3 && Math.random() < 0.45 ? 2 : 1;
+      const baseBatch = computeMapSpawnBatch(mapSpec, activeCount, Math.random());
       const batch = hordeActive
-        ? Math.min(3, Math.max(2, effectiveCap - activeCount))
-        : baseBatch;
+        ? Math.min(4, Math.max(baseBatch + 1, Math.min(3, effectiveCap - activeCount)))
+        : Math.min(baseBatch, Math.max(1, effectiveCap - activeCount));
       for (let b = 0; b < batch; b++) {
         this.spawnZombieOffscreen(diff);
       }

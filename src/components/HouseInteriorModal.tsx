@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Check,
   DoorOpen,
-  Heart,
+  Gift,
   Home,
   MapPin,
   Radio,
@@ -198,7 +198,7 @@ function renderArchitecturalHouseCanvas(
   playerImg: HTMLImageElement | null,
   survivorImg: HTMLImageElement | null,
   playerDisplayName: string,
-  kissEmbraceActive: boolean
+  _kissEmbraceActive: boolean
 ): void {
   const W = floorplan.width;
   const H = floorplan.height;
@@ -795,7 +795,6 @@ function renderArchitecturalHouseCanvas(
       y: sp.y,
       draw: () => {
         const bob = Math.sin(nowSec * 2.8) * 1.6;
-        const leanToPlayer = kissEmbraceActive ? (player.x < sp.x ? -0.14 : 0.14) : 0;
         ctx.save();
         // Ground shadow
         ctx.fillStyle = 'rgba(0,0,0,0.56)';
@@ -804,7 +803,6 @@ function renderArchitecturalHouseCanvas(
         ctx.fill();
 
         ctx.translate(sp.x, sp.y + 4);
-        ctx.rotate(leanToPlayer);
         if (survivorImg) {
           const targetH = 82;
           const sc = targetH / Math.max(1, survivorImg.naturalHeight);
@@ -815,28 +813,28 @@ function renderArchitecturalHouseCanvas(
           }
           ctx.drawImage(survivorImg, -dw * 0.5, -dh + bob, dw, dh);
         } else {
-          ctx.fillStyle = '#e06c9f';
+          ctx.fillStyle = '#e8b34a';
           ctx.beginPath();
           ctx.arc(0, -34, 14, 0, Math.PI * 2);
           ctx.fill();
         }
         ctx.restore();
 
-        // Crisp visible name + room nameplate above resident
-        const tag = `${survivor.kissed ? '✓' : '♥'} ${survivor.name}`;
+        // Crisp visible name + gift nameplate above resident
+        const tag = `${survivor.kissed ? '✓' : '🎁'} ${survivor.name}`;
         ctx.save();
         ctx.font = '700 12px "Barlow Condensed", sans-serif';
         ctx.textAlign = 'center';
         const tw = Math.max(76, ctx.measureText(tag).width + 18);
         const tagY = sp.y - 86;
-        ctx.fillStyle = survivor.kissed ? 'rgba(16, 36, 28, 0.94)' : 'rgba(38, 15, 27, 0.94)';
+        ctx.fillStyle = survivor.kissed ? 'rgba(16, 36, 28, 0.94)' : 'rgba(36, 27, 12, 0.94)';
         ctx.beginPath();
         ctx.roundRect(sp.x - tw * 0.5, tagY - 13, tw, 20, 10);
         ctx.fill();
-        ctx.strokeStyle = survivor.kissed ? '#6bf2c8' : '#ff7db0';
+        ctx.strokeStyle = survivor.kissed ? '#6bf2c8' : '#f2c14e';
         ctx.lineWidth = 1.4;
         ctx.stroke();
-        ctx.fillStyle = survivor.kissed ? '#b9ffe8' : '#ffe3ee';
+        ctx.fillStyle = survivor.kissed ? '#b9ffe8' : '#ffefc2';
         ctx.fillText(tag, sp.x, tagY + 1);
         ctx.restore();
       },
@@ -848,7 +846,6 @@ function renderArchitecturalHouseCanvas(
     draw: () => {
       const walkBob = player.walking ? Math.abs(Math.sin(nowSec * 14)) * -5.5 : Math.sin(nowSec * 3) * 1.4;
       const walkTilt = player.walking ? Math.sin(nowSec * 14) * 0.06 : 0;
-      const embraceTilt = kissEmbraceActive ? (player.x < sp.x ? 0.14 : -0.14) : 0;
 
       ctx.save();
       ctx.fillStyle = 'rgba(0,0,0,0.6)';
@@ -857,7 +854,7 @@ function renderArchitecturalHouseCanvas(
       ctx.fill();
 
       ctx.translate(player.x, player.y + 4);
-      ctx.rotate(walkTilt + embraceTilt);
+      ctx.rotate(walkTilt);
       if (playerImg) {
         const targetH = 84;
         const sc = targetH / Math.max(1, playerImg.naturalHeight);
@@ -1028,8 +1025,8 @@ export const HouseInteriorModal: React.FC<HouseInteriorModalProps> = ({
     onKissSurvivor();
     setKissSceneOpen(true);
 
-    const colors = ['#ff5c93', '#ff85b3', '#ffd166', '#ff477e', '#ff9ec4'];
-    const burst: HeartParticle[] = Array.from({ length: 16 }, (_, i) => ({
+    const colors = ['#f2c14e', '#ffe082', '#6bf2c8', '#f59c42', '#ffd166'];
+    const burst: HeartParticle[] = Array.from({ length: 14 }, (_, i) => ({
       id: fxIdRef.current++,
       xPct: 44 + Math.random() * 12,
       yPct: 42 + (Math.random() - 0.5) * 16,
@@ -1038,7 +1035,7 @@ export const HouseInteriorModal: React.FC<HouseInteriorModalProps> = ({
       color: colors[i % colors.length],
     }));
     setHeartParticles(burst);
-    spawnFloatingText(sp.x, sp.y - 20, `♥ ${curSurv.name}`, 'kiss');
+    spawnFloatingText(sp.x, sp.y - 20, `🎁 ${curSurv.name} · Hediye!`, 'kiss');
 
     window.setTimeout(() => {
       setKissSceneOpen(false);
@@ -1453,10 +1450,10 @@ export const HouseInteriorModal: React.FC<HouseInteriorModalProps> = ({
                 height={HOUSE_WORLD_H}
                 onClick={handleCanvasPointerDown}
                 data-testid="house-floorplan-canvas"
-                className="w-full h-full object-contain cursor-crosshair"
+                className="w-full h-full object-contain cursor-crosshair touch-none select-none"
               />
 
-              {/* Floating discovery / kiss text popups */}
+              {/* Floating discovery / gift text popups */}
               {floatingFx.map((fx) => (
                 <div
                   key={fx.id}
@@ -1464,7 +1461,7 @@ export const HouseInteriorModal: React.FC<HouseInteriorModalProps> = ({
                   style={{ left: `${fx.xPct}%`, top: `${fx.yPct}%` }}
                   className={`pointer-events-none absolute z-30 px-2.5 py-1 rounded-md border text-xs font-bold whitespace-nowrap shadow-xl animate-house-float ${
                     fx.kind === 'kiss'
-                      ? 'bg-[#361425]/95 border-[#ff7db0] text-[#ffe5f0]'
+                      ? 'bg-[#2c210e]/95 border-[#f2c14e] text-[#fff2c6]'
                       : 'bg-[#1c1a11]/95 border-[#f2c14e] text-[#ffefc2]'
                   }`}
                 >
@@ -1472,25 +1469,25 @@ export const HouseInteriorModal: React.FC<HouseInteriorModalProps> = ({
                 </div>
               ))}
 
-              {/* Dedicated Close-Up Romantic Kissing Pose Scene! */}
+              {/* Dedicated Close-Up Special Gift Handover Scene */}
               {kissSceneOpen && survivor && (
                 <div
                   data-testid="romantic-kiss-scene"
                   onClick={() => setKissSceneOpen(false)}
-                  className="absolute inset-0 z-40 flex flex-col items-center justify-center bg-[#140a10]/92 px-4 cursor-pointer overflow-hidden"
+                  className="absolute inset-0 z-40 flex flex-col items-center justify-center bg-[#14100a]/92 px-4 cursor-pointer overflow-hidden"
                 >
-                  {/* Warm rose-gold spotlight halo behind kissing couple */}
+                  {/* Warm golden spotlight halo behind gift handover */}
                   <div
                     aria-hidden="true"
                     className="pointer-events-none absolute w-[360px] h-[360px] rounded-full animate-kiss-glow"
                     style={{
                       background:
-                        'radial-gradient(circle, rgba(255, 118, 168, 0.42) 0%, rgba(242, 178, 92, 0.16) 48%, rgba(20, 10, 16, 0) 74%)',
+                        'radial-gradient(circle, rgba(242, 193, 78, 0.36) 0%, rgba(107, 242, 200, 0.14) 48%, rgba(20, 16, 10, 0) 74%)',
                     }}
                   />
 
-                  {/* Rising rose hearts around the kissing couple */}
-                  {heartParticles.map((hp) => (
+                  {/* Rising golden sparkles & gift icons */}
+                  {heartParticles.map((hp, idx) => (
                     <div
                       key={hp.id}
                       aria-hidden="true"
@@ -1504,62 +1501,69 @@ export const HouseInteriorModal: React.FC<HouseInteriorModalProps> = ({
                         } as React.CSSProperties
                       }
                     >
-                      <Heart
-                        className="w-6 h-6 drop-shadow-[0_0_10px_rgba(255,105,160,0.9)]"
-                        style={{ color: hp.color, fill: hp.color }}
-                      />
+                      {idx % 2 === 0 ? (
+                        <Gift
+                          className="w-5 h-5 drop-shadow-[0_0_10px_rgba(242,193,78,0.85)]"
+                          style={{ color: hp.color }}
+                        />
+                      ) : (
+                        <Sparkles
+                          className="w-5 h-5 drop-shadow-[0_0_10px_rgba(242,193,78,0.85)]"
+                          style={{ color: hp.color }}
+                        />
+                      )}
                     </div>
                   ))}
 
-                  {/* Face-to-Face Kissing Couple Pose */}
-                  <div className="relative z-20 flex items-end justify-center h-[230px] sm:h-[268px] w-full max-w-[360px]">
-                    {/* Left Character: Playable Warrior leaning right toward resident */}
-                    <div className="relative h-full w-[150px] flex items-end justify-end -mr-8 animate-kiss-left">
+                  {/* Friendly Gift Handover Pose */}
+                  <div className="relative z-20 flex items-end justify-center gap-3 h-[230px] sm:h-[268px] w-full max-w-[380px]">
+                    {/* Left Character: Playable Hunter */}
+                    <div className="relative h-full w-[140px] flex items-end justify-end">
                       {playerCutout.url ? (
                         <img
                           src={playerCutout.url}
                           alt={playerDisplayName}
                           draggable={false}
-                          className="h-[220px] sm:h-[252px] w-auto object-contain drop-shadow-[0_12px_22px_rgba(0,0,0,0.85)]"
+                          className="h-[212px] sm:h-[246px] w-auto object-contain drop-shadow-[0_12px_22px_rgba(0,0,0,0.85)]"
                         />
                       ) : (
                         <UserRound className="w-24 h-24 text-[#85f0da]" />
                       )}
                     </div>
 
-                    {/* Glowing Kiss Contact Heart Burst right between their faces */}
-                    <div className="relative z-30 self-start mt-12 -mx-4 flex items-center justify-center">
-                      <div className="w-11 h-11 rounded-full bg-[#ff4f8b]/30 border border-[#ff9ec4]/70 flex items-center justify-center shadow-[0_0_24px_rgba(255,95,155,0.85)]">
-                        <Heart className="w-6 h-6 text-[#ff73a8] fill-[#ff73a8]" />
+                    {/* Glowing Gift Box Emblem between Hunter & Survivor */}
+                    <div className="relative z-30 self-center -mx-1 flex items-center justify-center">
+                      <div className="w-12 h-12 rounded-xl bg-[#d6962c]/30 border-2 border-[#ffd978]/85 flex items-center justify-center shadow-[0_0_24px_rgba(242,193,78,0.75)]">
+                        <Gift className="w-6 h-6 text-[#ffe082]" />
                       </div>
                     </div>
 
-                    {/* Right Character: Household Resident mirrored left leaning in to kiss */}
-                    <div className="relative h-full w-[150px] flex items-end justify-start -ml-8 animate-kiss-right">
+                    {/* Right Character: Household Survivor */}
+                    <div className="relative h-full w-[140px] flex items-end justify-start">
                       {survivorCutout.url ? (
                         <img
                           src={survivorCutout.url}
                           alt={survivor.name}
                           draggable={false}
                           style={{ transform: 'scaleX(-1)' }}
-                          className="h-[220px] sm:h-[252px] w-auto object-contain drop-shadow-[0_12px_22px_rgba(0,0,0,0.85)]"
+                          className="h-[212px] sm:h-[246px] w-auto object-contain drop-shadow-[0_12px_22px_rgba(0,0,0,0.85)]"
                         />
                       ) : (
-                        <UserRound className="w-24 h-24 text-[#ff9ec4]" />
+                        <UserRound className="w-24 h-24 text-[#ffd978]" />
                       )}
                     </div>
                   </div>
 
-                  {/* Romantic Caption Banner */}
-                  <div className="relative z-30 mt-2 text-center bg-[#24101b]/95 border border-[#ff7db0]/70 rounded-xl px-5 py-2.5 shadow-2xl max-w-md">
-                    <div className="font-display text-xl font-extrabold tracking-wide text-[#ffe3ee] flex items-center justify-center gap-2">
-                      <Heart className="w-4 h-4 text-[#ff6fa5] fill-[#ff6fa5]" />
+                  {/* Gift Handover Caption Banner */}
+                  <div className="relative z-30 mt-2 text-center bg-[#231b0e]/95 border border-[#f2c14e]/75 rounded-xl px-5 py-2.5 shadow-2xl max-w-md">
+                    <div className="font-display text-xl font-extrabold tracking-wide text-[#fff3cf] flex items-center justify-center gap-2">
+                      <Gift className="w-4 h-4 text-[#f2c14e]" />
                       <span>
-                        {playerDisplayName} &amp; {survivor.name}
+                        {survivor.name} · {t.strongerGiftTitle}
                       </span>
-                      <Heart className="w-4 h-4 text-[#ff6fa5] fill-[#ff6fa5]" />
+                      <Sparkles className="w-4 h-4 text-[#6bf2c8]" />
                     </div>
-                    <p className="text-xs sm:text-sm text-[#ffd4e5] mt-0.5">
+                    <p className="text-xs sm:text-sm text-[#f7e5b7] mt-0.5">
                       “{survivor.kissReply}”
                     </p>
                   </div>
@@ -1568,9 +1572,10 @@ export const HouseInteriorModal: React.FC<HouseInteriorModalProps> = ({
 
               {/* Touch Virtual Movement Joystick for Android / Mobile / Tablet inside the house */}
               {!kissSceneOpen && (
-                <div className="flex lg:hidden short:flex [@media(pointer:coarse)]:flex absolute bottom-2.5 left-2.5 sm:bottom-3.5 sm:left-3.5 z-30 pointer-events-none">
-                  <HouseVirtualJoystick onMove={handleJoystickMove} />
-                </div>
+                <HouseVirtualJoystick
+                  onMove={handleJoystickMove}
+                  containerRef={canvasRef}
+                />
               )}
 
               {/* Bottom overlay reward log inside house */}
@@ -1578,13 +1583,13 @@ export const HouseInteriorModal: React.FC<HouseInteriorModalProps> = ({
                 <div
                   className={`absolute bottom-2.5 left-[96px] sm:left-[114px] lg:left-3 right-2.5 sm:right-3 z-30 px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-lg border flex items-center gap-2 shadow-lg ${
                     session.lastEventKind === 'kiss'
-                      ? 'bg-[#2a1320]/95 border-[#e86b99] text-[#ffe4ee]'
+                      ? 'bg-[#2a200f]/95 border-[#f2c14e] text-[#fff2c6]'
                       : 'bg-[#161a14]/95 border-[#7dc95e] text-[#e9f8e1]'
                   }`}
                   data-testid="house-event-banner"
                 >
                   {session.lastEventKind === 'kiss' ? (
-                    <Heart className="w-4 h-4 text-[#ff6fa5] fill-[#ff6fa5] shrink-0" />
+                    <Gift className="w-4 h-4 text-[#f2c14e] shrink-0" />
                   ) : (
                     <Sparkles className="w-4 h-4 text-[#f2c14e] shrink-0" />
                   )}
@@ -1631,8 +1636,8 @@ export const HouseInteriorModal: React.FC<HouseInteriorModalProps> = ({
                   <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#f2a65a]">
                     {t.survivorFound}
                   </span>
-                  <span className="flex items-center gap-1 text-[11px] font-semibold text-[#ffd1e3] bg-[#2a1521] border border-[#612c46] px-2 py-0.5 rounded">
-                    <MapPin className="w-3 h-3 text-[#ff7db0]" />
+                  <span className="flex items-center gap-1 text-[11px] font-semibold text-[#ffe8b3] bg-[#2a2110] border border-[#6e5222] px-2 py-0.5 rounded">
+                    <MapPin className="w-3 h-3 text-[#f2c14e]" />
                     <span>{floorplan.survivorPos.roomNameTr}</span>
                   </span>
                 </div>
@@ -1655,8 +1660,8 @@ export const HouseInteriorModal: React.FC<HouseInteriorModalProps> = ({
                     <div className="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-[#0b0a09] via-[#0b0a09]/70 to-transparent" />
 
                     {survivor.kissed && (
-                      <div className="absolute top-2.5 right-2.5 flex items-center gap-1.5 bg-[#331424]/92 border border-[#f06b9b] px-2.5 py-1 rounded-md text-xs font-bold text-[#ffd7e6] shadow-md">
-                        <Heart className="w-3.5 h-3.5 fill-[#ff6fa5] text-[#ff6fa5]" />
+                      <div className="absolute top-2.5 right-2.5 flex items-center gap-1.5 bg-[#152920]/92 border border-[#5be0b3] px-2.5 py-1 rounded-md text-xs font-bold text-[#c6ffea] shadow-md">
+                        <Gift className="w-3.5 h-3.5 text-[#6bf2c8]" />
                         <span>{t.kissedBadge}</span>
                       </div>
                     )}
@@ -1677,17 +1682,17 @@ export const HouseInteriorModal: React.FC<HouseInteriorModalProps> = ({
                 </div>
 
                 {!survivor.kissed ? (
-                  <div className="bg-[#21161c] border border-[#5d2c42] rounded-lg p-3 flex flex-col gap-2.5">
+                  <div className="bg-[#211b11] border border-[#6e5222] rounded-lg p-3 flex flex-col gap-2.5">
                     <div>
-                      <div className="text-[10px] font-bold uppercase tracking-wider text-[#ff9bc0]">
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-[#f2c14e]">
                         {t.strongerGiftTitle}
                       </div>
-                      <div className="text-sm font-bold text-[#fff1f6] mt-0.5">
+                      <div className="text-sm font-bold text-[#fff5da] mt-0.5">
                         {survivor.giftTitle}
                       </div>
-                      <div className="text-[11px] text-[#d6b3c0] mt-0.5">
+                      <div className="text-[11px] text-[#d9c7a3] mt-0.5">
                         {nearSurvivor
-                          ? `${survivor.name} hemen yanında! Öperek hediyeni al.`
+                          ? `${survivor.name} hemen yanında! Hediye isteyerek paketini al.`
                           : `${survivor.name} ${floorplan.survivorPos.roomNameTr} odasında bekliyor.`}
                       </div>
                     </div>
@@ -1696,13 +1701,13 @@ export const HouseInteriorModal: React.FC<HouseInteriorModalProps> = ({
                       type="button"
                       onClick={handleKissButtonClick}
                       data-testid="kiss-survivor-btn"
-                      className="w-full py-2.5 px-4 rounded-lg bg-gradient-to-r from-[#d63b72] to-[#b8295c] hover:from-[#e64780] hover:to-[#cc336a] active:scale-[0.99] text-white font-display font-bold text-base uppercase tracking-wider flex items-center justify-center gap-2 shadow-[0_6px_20px_rgba(214,59,114,0.4)] transition cursor-pointer"
+                      className="w-full py-2.5 px-4 rounded-lg bg-gradient-to-r from-[#d4922a] to-[#b57418] hover:from-[#e6a235] hover:to-[#c9831e] active:scale-[0.99] text-[#1a1205] font-display font-extrabold text-base uppercase tracking-wider flex items-center justify-center gap-2 shadow-[0_6px_20px_rgba(212,146,42,0.4)] transition cursor-pointer"
                     >
-                      <Heart className="w-4 h-4 fill-white" />
+                      <Gift className="w-4 h-4" />
                       <span>
                         {nearSurvivor
-                          ? `${survivor.name} İle Öpüş & Hediyeyi Al [E]`
-                          : `${survivor.name} Yanına Git & Öp`}
+                          ? `${survivor.name} · ${t.kissSurvivorBtn} [E]`
+                          : `${survivor.name} Yanına Git & ${t.kissSurvivorBtn}`}
                       </span>
                     </button>
                   </div>
@@ -1754,16 +1759,101 @@ export const HouseInteriorModal: React.FC<HouseInteriorModalProps> = ({
   );
 };
 
-function HouseVirtualJoystick({ onMove }: { onMove: (dx: number, dy: number) => void }) {
+function HouseVirtualJoystick({
+  onMove,
+  containerRef,
+}: {
+  onMove: (dx: number, dy: number) => void;
+  containerRef: React.RefObject<HTMLCanvasElement | null>;
+}) {
   const padRef = useRef<HTMLDivElement | null>(null);
   const pointerIdRef = useRef<number | null>(null);
+  const modeRef = useRef<'none' | 'floating' | 'docked'>('none');
+  const originRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  const draggedRef = useRef<boolean>(false);
+  const onMoveRef = useRef(onMove);
+  onMoveRef.current = onMove;
+
   const [knob, setKnob] = useState({ x: 0, y: 0, active: false });
+  const [floating, setFloating] = useState({
+    active: false,
+    originX: 0,
+    originY: 0,
+    knobX: 0,
+    knobY: 0,
+  });
+
+  const reset = useCallback(() => {
+    pointerIdRef.current = null;
+    modeRef.current = 'none';
+    draggedRef.current = false;
+    setKnob({ x: 0, y: 0, active: false });
+    setFloating((prev) => (prev.active ? { ...prev, active: false, knobX: 0, knobY: 0 } : prev));
+    onMoveRef.current(0, 0);
+  }, []);
 
   useEffect(() => {
     return () => {
-      onMove(0, 0);
+      onMoveRef.current(0, 0);
     };
-  }, [onMove]);
+  }, []);
+
+  // Touch-drag anywhere on the house floorplan spawns a floating joystick right under the thumb!
+  useEffect(() => {
+    const canvasEl = containerRef.current;
+    if (!canvasEl) return;
+    const MAX_RADIUS = 42;
+    const ACTIVATE_DRAG = 10;
+
+    const handleDown = (e: PointerEvent) => {
+      if (e.pointerType !== 'touch' && e.pointerType !== 'pen') return;
+      if (pointerIdRef.current !== null) return;
+      pointerIdRef.current = e.pointerId;
+      modeRef.current = 'floating';
+      draggedRef.current = false;
+      originRef.current = { x: e.clientX, y: e.clientY };
+    };
+
+    const handleMove = (e: PointerEvent) => {
+      if (pointerIdRef.current !== e.pointerId || modeRef.current !== 'floating') return;
+      const dx = e.clientX - originRef.current.x;
+      const dy = e.clientY - originRef.current.y;
+      const dist = Math.hypot(dx, dy);
+
+      if (!draggedRef.current && dist < ACTIVATE_DRAG) return;
+      draggedRef.current = true;
+
+      const clampedDist = Math.min(MAX_RADIUS, dist);
+      const angle = Math.atan2(dy, dx);
+      const kx = Math.cos(angle) * clampedDist;
+      const ky = Math.sin(angle) * clampedDist;
+      setFloating({
+        active: true,
+        originX: originRef.current.x,
+        originY: originRef.current.y,
+        knobX: kx,
+        knobY: ky,
+      });
+      onMoveRef.current(kx / MAX_RADIUS, ky / MAX_RADIUS);
+    };
+
+    const handleEnd = (e: PointerEvent) => {
+      if (pointerIdRef.current !== e.pointerId || modeRef.current !== 'floating') return;
+      reset();
+    };
+
+    canvasEl.addEventListener('pointerdown', handleDown);
+    window.addEventListener('pointermove', handleMove);
+    window.addEventListener('pointerup', handleEnd);
+    window.addEventListener('pointercancel', handleEnd);
+
+    return () => {
+      canvasEl.removeEventListener('pointerdown', handleDown);
+      window.removeEventListener('pointermove', handleMove);
+      window.removeEventListener('pointerup', handleEnd);
+      window.removeEventListener('pointercancel', handleEnd);
+    };
+  }, [containerRef, reset]);
 
   const updateFromClient = (clientX: number, clientY: number) => {
     const el = padRef.current;
@@ -1780,73 +1870,87 @@ function HouseVirtualJoystick({ onMove }: { onMove: (dx: number, dy: number) => 
     const kx = dist > 2 ? Math.cos(angle) * clampedDist : 0;
     const ky = dist > 2 ? Math.sin(angle) * clampedDist : 0;
     setKnob({ x: kx, y: ky, active: true });
-    onMove(kx / maxRadius, ky / maxRadius);
-  };
-
-  const reset = () => {
-    pointerIdRef.current = null;
-    setKnob({ x: 0, y: 0, active: false });
-    onMove(0, 0);
+    onMoveRef.current(kx / maxRadius, ky / maxRadius);
   };
 
   return (
-    <div
-      ref={padRef}
-      role="application"
-      aria-label="Ev İçi Yönlendirme Joystiği"
-      data-testid="house-touch-joystick"
-      onClick={(e) => e.stopPropagation()}
-      onPointerDown={(e) => {
-        e.stopPropagation();
-        if (pointerIdRef.current !== null) return;
-        pointerIdRef.current = e.pointerId;
-        e.currentTarget.setPointerCapture(e.pointerId);
-        updateFromClient(e.clientX, e.clientY);
-      }}
-      onPointerMove={(e) => {
-        e.stopPropagation();
-        if (pointerIdRef.current !== e.pointerId) return;
-        updateFromClient(e.clientX, e.clientY);
-      }}
-      onPointerUp={(e) => {
-        e.stopPropagation();
-        if (pointerIdRef.current !== e.pointerId) return;
-        reset();
-      }}
-      onPointerCancel={(e) => {
-        e.stopPropagation();
-        if (pointerIdRef.current !== e.pointerId) return;
-        reset();
-      }}
-      onLostPointerCapture={() => {
-        if (pointerIdRef.current !== null) {
-          reset();
-        }
-      }}
-      className="pointer-events-auto relative w-[80px] h-[80px] sm:w-[94px] sm:h-[94px] short:w-[74px] short:h-[74px] rounded-full bg-[#121618]/68 border-2 border-[#6be8c3]/55 flex items-center justify-center touch-none select-none shadow-[0_6px_18px_rgba(0,0,0,0.62)] backdrop-blur-[2px]"
-    >
-      {/* Subtle cardinal direction ticks */}
-      <span aria-hidden="true" className="absolute top-1.5 text-[8px] leading-none text-[#8ef0d2]/70 font-bold">
-        ▲
-      </span>
-      <span aria-hidden="true" className="absolute bottom-1.5 text-[8px] leading-none text-[#8ef0d2]/70 font-bold">
-        ▼
-      </span>
-      <span aria-hidden="true" className="absolute left-1.5 text-[8px] leading-none text-[#8ef0d2]/70 font-bold">
-        ◀
-      </span>
-      <span aria-hidden="true" className="absolute right-1.5 text-[8px] leading-none text-[#8ef0d2]/70 font-bold">
-        ▶
-      </span>
-      <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-full border border-[#3d574f]/75" />
-      <div
-        className={`absolute w-8 h-8 sm:w-10 sm:h-10 rounded-full border-2 shadow-md transition-colors ${
-          knob.active
-            ? 'bg-[#c98b34]/95 border-[#f7cf6a]'
-            : 'bg-[#21332d]/90 border-[#6be8c3]/80'
-        }`}
-        style={{ transform: `translate(${knob.x}px, ${knob.y}px)` }}
-      />
-    </div>
+    <>
+      {floating.active && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed z-50 -translate-x-1/2 -translate-y-1/2 w-[96px] h-[96px] rounded-full bg-[#121618]/50 border-2 border-[#6be8c3]/75 flex items-center justify-center shadow-[0_0_20px_rgba(107,232,195,0.28)]"
+          style={{ left: `${floating.originX}px`, top: `${floating.originY}px` }}
+        >
+          <div className="w-10 h-10 rounded-full border border-[#6be8c3]/30" />
+          <div
+            className="absolute w-10 h-10 rounded-full bg-[#c98b34]/92 border-2 border-[#f7cf6a] shadow-md"
+            style={{ transform: `translate(${floating.knobX}px, ${floating.knobY}px)` }}
+          />
+        </div>
+      )}
+
+      <div className="flex lg:hidden short:flex [@media(pointer:coarse)]:flex absolute bottom-2.5 left-2.5 sm:bottom-3.5 sm:left-3.5 z-30 pointer-events-none">
+        <div
+          ref={padRef}
+          role="application"
+          aria-label="Ev İçi Yönlendirme Joystiği"
+          data-testid="house-touch-joystick"
+          onClick={(e) => e.stopPropagation()}
+          onPointerDown={(e) => {
+            e.stopPropagation();
+            if (pointerIdRef.current !== null) return;
+            pointerIdRef.current = e.pointerId;
+            modeRef.current = 'docked';
+            e.currentTarget.setPointerCapture(e.pointerId);
+            updateFromClient(e.clientX, e.clientY);
+          }}
+          onPointerMove={(e) => {
+            e.stopPropagation();
+            if (pointerIdRef.current !== e.pointerId || modeRef.current !== 'docked') return;
+            updateFromClient(e.clientX, e.clientY);
+          }}
+          onPointerUp={(e) => {
+            e.stopPropagation();
+            if (pointerIdRef.current !== e.pointerId || modeRef.current !== 'docked') return;
+            reset();
+          }}
+          onPointerCancel={(e) => {
+            e.stopPropagation();
+            if (pointerIdRef.current !== e.pointerId || modeRef.current !== 'docked') return;
+            reset();
+          }}
+          onLostPointerCapture={() => {
+            if (pointerIdRef.current !== null && modeRef.current === 'docked') {
+              reset();
+            }
+          }}
+          className={`pointer-events-auto relative w-[76px] h-[76px] sm:w-[88px] sm:h-[88px] short:w-[70px] short:h-[70px] rounded-full bg-[#121618]/52 border-2 border-[#6be8c3]/50 flex items-center justify-center touch-none select-none shadow-[0_6px_18px_rgba(0,0,0,0.52)] backdrop-blur-[2px] transition-opacity ${
+            floating.active ? 'opacity-20' : 'opacity-80'
+          }`}
+        >
+          <span aria-hidden="true" className="absolute top-1.5 text-[8px] leading-none text-[#8ef0d2]/70 font-bold">
+            ▲
+          </span>
+          <span aria-hidden="true" className="absolute bottom-1.5 text-[8px] leading-none text-[#8ef0d2]/70 font-bold">
+            ▼
+          </span>
+          <span aria-hidden="true" className="absolute left-1.5 text-[8px] leading-none text-[#8ef0d2]/70 font-bold">
+            ◀
+          </span>
+          <span aria-hidden="true" className="absolute right-1.5 text-[8px] leading-none text-[#8ef0d2]/70 font-bold">
+            ▶
+          </span>
+          <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-full border border-[#3d574f]/70" />
+          <div
+            className={`absolute w-8 h-8 sm:w-9 sm:h-9 rounded-full border-2 shadow-md transition-colors ${
+              knob.active
+                ? 'bg-[#c98b34]/95 border-[#f7cf6a]'
+                : 'bg-[#21332d]/85 border-[#6be8c3]/75'
+            }`}
+            style={{ transform: `translate(${knob.x}px, ${knob.y}px)` }}
+          />
+        </div>
+      </div>
+    </>
   );
 }

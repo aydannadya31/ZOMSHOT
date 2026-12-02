@@ -893,16 +893,17 @@ export function MarketModal({
                           {isTr ? m.subtitleTr : m.subtitleEn}
                         </p>
                         <div className="mt-2.5 text-[11px] font-mono-num text-[#e6d7bd] flex flex-wrap items-center gap-x-2 gap-y-1">
+                          <span className="text-[#ffae66]">
+                            {isTr ? 'Doğma' : 'Spawn'}{' '}
+                            {m.spawnRateMult <= 1 ? 'Normal' : `×${m.spawnRateMult.toFixed(2)}`}
+                          </span>
+                          <span aria-hidden="true">·</span>
                           <span>
                             {isTr ? 'Zombi' : 'Swarm'} ×{m.zombieCountMult.toFixed(2)}
                           </span>
                           <span aria-hidden="true">·</span>
                           <span>
                             {isTr ? 'Can' : 'HP'} ×{m.zombieHpMult.toFixed(2)}
-                          </span>
-                          <span aria-hidden="true">·</span>
-                          <span>
-                            {isTr ? 'Hız' : 'Speed'} ×{m.zombieSpeedMult.toFixed(2)}
                           </span>
                           <span aria-hidden="true">·</span>
                           <span className="text-[#f5c851]">

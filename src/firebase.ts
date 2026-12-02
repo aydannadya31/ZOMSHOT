@@ -1,21 +1,61 @@
 import { initializeApp, type FirebaseApp } from 'firebase/app';
 import {
   GoogleAuthProvider,
+  browserLocalPersistence,
   getAuth,
+  getRedirectResult,
   onAuthStateChanged,
+  setPersistence,
+  signInWithCredential,
   signInWithPopup,
+  signInWithRedirect,
   signOut,
   type Auth,
   type User,
+  type UserCredential,
 } from 'firebase/auth';
 import {
   doc,
-  getDocFromServer,
+  getDoc,
   getFirestore,
-  initializeFirestore,
   type Firestore,
-} from 'firebase/firestore';
+} from 'firebase/firestore/lite';
 import firebaseConfig from '../firebase-applet-config.json';
+import {
+  buildNativeAuthBridgeUrl,
+  createAuthStateNonce,
+  detectAuthEnvironment,
+  isValidAuthState,
+  parseNativeAuthCallbackUrl,
+} from './game/nativeAuth';
+
+interface CapacitorPluginListenerHandle {
+  remove: () => Promise<void> | void;
+}
+
+interface CapacitorRuntime {
+  isNativePlatform?: () => boolean;
+  getPlatform?: () => string;
+  Plugins?: {
+    App?: {
+      addListener?: (
+        eventName: 'appUrlOpen',
+        listenerFunc: (event: { url: string }) => void
+      ) => Promise<CapacitorPluginListenerHandle> | CapacitorPluginListenerHandle;
+      getLaunchUrl?: () => Promise<{ url?: string } | null | undefined>;
+    };
+    Browser?: {
+      open?: (options: { url: string }) => Promise<void>;
+      close?: () => Promise<void>;
+    };
+  };
+}
+
+declare global {
+  interface Window {
+    Capacitor?: CapacitorRuntime;
+  }
+}
 
 export enum OperationType {
   CREATE = 'create',
@@ -52,18 +92,11 @@ let dbInstance: Firestore | null = null;
 try {
   appInstance = initializeApp(firebaseConfig);
   authInstance = getAuth(appInstance);
+  void setPersistence(authInstance, browserLocalPersistence).catch(() => {
+    // Fallback to Firebase default persistence if storage is restricted.
+  });
   const databaseId = firebaseConfig.firestoreDatabaseId || undefined;
-  try {
-    dbInstance = initializeFirestore(
-      appInstance,
-      {
-        experimentalAutoDetectLongPolling: true,
-      },
-      databaseId
-    );
-  } catch {
-    dbInstance = databaseId ? getFirestore(appInstance, databaseId) : getFirestore(appInstance);
-  }
+  dbInstance = databaseId ? getFirestore(appInstance, databaseId) : getFirestore(appInstance);
 } catch (err) {
   console.error('Firebase initialization failed:', err);
 }
@@ -88,12 +121,126 @@ export function isFirestoreOfflineError(error: unknown): boolean {
     message.includes("backend didn't respond") ||
     message.includes('has not been used in project') ||
     message.includes('service_disabled') ||
-    message.includes('network error')
+    message.includes('network error') ||
+    message.includes('failed to fetch')
   );
 }
 
 const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
+
+const NATIVE_AUTH_STATE_STORAGE_KEY = 'zomshot_native_auth_state_v1';
+const NATIVE_AUTH_STATE_TTL_MS = 15 * 60 * 1000;
+
+interface StoredNativeAuthState {
+  state: string;
+  createdAt: number;
+}
+
+function getCapacitorRuntime(): CapacitorRuntime | undefined {
+  if (typeof window === 'undefined') return undefined;
+  return window.Capacitor;
+}
+
+export function isCapacitorNativeEnvironment(): boolean {
+  const cap = getCapacitorRuntime();
+  if (!cap) return false;
+  try {
+    if (typeof cap.isNativePlatform === 'function') {
+      return Boolean(cap.isNativePlatform());
+    }
+    if (typeof cap.getPlatform === 'function') {
+      const platform = cap.getPlatform();
+      return platform === 'android' || platform === 'ios';
+    }
+  } catch {
+    return false;
+  }
+  return false;
+}
+
+function isWindowInIframe(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.self !== window.top;
+  } catch {
+    return true;
+  }
+}
+
+function isStandalonePwaMode(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    const mediaStandalone =
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(display-mode: standalone)').matches;
+    const iosStandalone = Boolean(
+      (window.navigator as Navigator & { standalone?: boolean }).standalone
+    );
+    return mediaStandalone || iosStandalone;
+  } catch {
+    return false;
+  }
+}
+
+function getCurrentAuthEnvironment() {
+  return detectAuthEnvironment({
+    isCapacitorNative: isCapacitorNativeEnvironment(),
+    isInIframe: isWindowInIframe(),
+    isStandalonePwa: isStandalonePwaMode(),
+    userAgent: typeof navigator !== 'undefined' ? navigator.userAgent : '',
+  });
+}
+
+function savePendingNativeAuthState(state: string): void {
+  const payload: StoredNativeAuthState = { state, createdAt: Date.now() };
+  try {
+    localStorage.setItem(NATIVE_AUTH_STATE_STORAGE_KEY, JSON.stringify(payload));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function readPendingNativeAuthState(): StoredNativeAuthState | null {
+  try {
+    const raw = localStorage.getItem(NATIVE_AUTH_STATE_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<StoredNativeAuthState>;
+    if (
+      !isValidAuthState(parsed.state) ||
+      typeof parsed.createdAt !== 'number' ||
+      Date.now() - parsed.createdAt > NATIVE_AUTH_STATE_TTL_MS
+    ) {
+      localStorage.removeItem(NATIVE_AUTH_STATE_STORAGE_KEY);
+      return null;
+    }
+    return { state: parsed.state, createdAt: parsed.createdAt };
+  } catch {
+    return null;
+  }
+}
+
+function clearPendingNativeAuthState(): void {
+  try {
+    localStorage.removeItem(NATIVE_AUTH_STATE_STORAGE_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function isPopupFallbackError(err: unknown): boolean {
+  const code =
+    typeof err === 'object' && err !== null && 'code' in err
+      ? String((err as { code?: unknown }).code ?? '')
+      : '';
+  const msg = err instanceof Error ? err.message : '';
+  return (
+    code === 'auth/popup-blocked' ||
+    code === 'auth/operation-not-supported-in-this-environment' ||
+    msg.includes('popup-blocked') ||
+    msg.includes('operation-not-supported-in-this-environment')
+  );
+}
 
 export function handleFirestoreError(
   error: unknown,
@@ -129,7 +276,8 @@ export async function testFirebaseConnection(): Promise<void> {
   if (connectionTested || !db) return;
   connectionTested = true;
   try {
-    await getDocFromServer(doc(db, 'test', 'connection'));
+    // In firebase/firestore/lite, getDoc always hits the server directly over HTTPS REST
+    await getDoc(doc(db, 'test', 'connection'));
   } catch (error) {
     if (error instanceof Error && error.message.includes('the client is offline')) {
       console.error('Please check your Firebase configuration.');
@@ -138,12 +286,207 @@ export async function testFirebaseConnection(): Promise<void> {
   }
 }
 
-export async function signInWithGoogle(): Promise<User> {
+export function extractGoogleOAuthTokens(result: UserCredential): {
+  idToken: string | null;
+  accessToken: string | null;
+} {
+  const credential = GoogleAuthProvider.credentialFromResult(result);
+  return {
+    idToken: credential?.idToken ?? null,
+    accessToken: credential?.accessToken ?? null,
+  };
+}
+
+export async function signInWithGoogleForBridge(): Promise<UserCredential | null> {
   if (!auth) {
     throw new Error('Firebase Auth is not initialized.');
   }
-  const cred = await signInWithPopup(auth, googleProvider);
-  return cred.user;
+  try {
+    return await signInWithPopup(auth, googleProvider);
+  } catch (err) {
+    if (isPopupFallbackError(err)) {
+      await signInWithRedirect(auth, googleProvider);
+      return null;
+    }
+    throw err;
+  }
+}
+
+export async function completeGoogleRedirectSignIn(): Promise<UserCredential | null> {
+  if (!auth) return null;
+  return await getRedirectResult(auth);
+}
+
+export async function signInWithGoogle(
+  lang?: string
+): Promise<{ user: User | null; pendingExternal: boolean }> {
+  if (!auth) {
+    throw new Error('Firebase Auth is not initialized.');
+  }
+
+  const env = getCurrentAuthEnvironment();
+
+  if (env === 'capacitor-native') {
+    const state = createAuthStateNonce();
+    savePendingNativeAuthState(state);
+    const bridgeUrl = buildNativeAuthBridgeUrl(state, lang);
+    const cap = getCapacitorRuntime();
+
+    // Launch full Android browser first so Google Sign-In works with popup + returns via zomshot://auth deep link.
+    // Fallback to Capacitor Browser plugin if direct external navigation is blocked.
+    try {
+      const anchor = document.createElement('a');
+      anchor.href = bridgeUrl;
+      anchor.target = '_blank';
+      anchor.rel = 'noopener noreferrer';
+      anchor.style.display = 'none';
+      document.body.appendChild(anchor);
+      anchor.click();
+      document.body.removeChild(anchor);
+    } catch {
+      if (cap?.Plugins?.Browser?.open) {
+        await cap.Plugins.Browser.open({ url: bridgeUrl });
+      } else {
+        window.location.href = bridgeUrl;
+      }
+    }
+
+    return { user: null, pendingExternal: true };
+  }
+
+  try {
+    const cred = await signInWithPopup(auth, googleProvider);
+    return { user: cred.user, pendingExternal: false };
+  } catch (err) {
+    if (env !== 'iframe' && isPopupFallbackError(err)) {
+      await signInWithRedirect(auth, googleProvider);
+      return { user: null, pendingExternal: true };
+    }
+    throw err;
+  }
+}
+
+export async function signInWithNativeCallbackUrl(rawUrl: string): Promise<User | null> {
+  const parsed = parseNativeAuthCallbackUrl(rawUrl);
+  if (!parsed) return null;
+
+  const pending = readPendingNativeAuthState();
+  if (!pending || !parsed.state || pending.state !== parsed.state) {
+    throw new Error('auth/invalid-native-state');
+  }
+  clearPendingNativeAuthState();
+
+  const cap = getCapacitorRuntime();
+  if (cap?.Plugins?.Browser?.close) {
+    void cap.Plugins.Browser.close().catch(() => {
+      // Ignore if Browser plugin was not used
+    });
+  }
+
+  if (parsed.error) {
+    if (parsed.error === 'cancelled') {
+      throw new Error('auth/popup-closed-by-user');
+    }
+    throw new Error(`auth/${parsed.error}`);
+  }
+
+  if (!auth) {
+    throw new Error('Firebase Auth is not initialized.');
+  }
+  if (!parsed.idToken && !parsed.accessToken) {
+    throw new Error('auth/missing-native-token');
+  }
+
+  try {
+    const credential = GoogleAuthProvider.credential(
+      parsed.idToken ?? null,
+      parsed.accessToken ?? null
+    );
+    const result = await signInWithCredential(auth, credential);
+    return result.user;
+  } catch (err) {
+    // If idToken encounters a nonce/validation mismatch while accessToken is available, retry with accessToken.
+    if (parsed.idToken && parsed.accessToken) {
+      const fallbackCredential = GoogleAuthProvider.credential(null, parsed.accessToken);
+      const result = await signInWithCredential(auth, fallbackCredential);
+      return result.user;
+    }
+    throw err;
+  }
+}
+
+export function subscribeToNativeAuthDeepLinks(callbacks: {
+  onStart?: () => void;
+  onSuccess?: (user: User) => void;
+  onError?: (err: unknown) => void;
+}): () => void {
+  if (!isCapacitorNativeEnvironment()) {
+    return () => {};
+  }
+
+  const appPlugin = getCapacitorRuntime()?.Plugins?.App;
+  if (!appPlugin) {
+    return () => {};
+  }
+
+  let disposed = false;
+  const processedUrls = new Set<string>();
+
+  const handleIncomingUrl = async (url?: string | null) => {
+    if (disposed || !url || processedUrls.has(url)) return;
+    if (!parseNativeAuthCallbackUrl(url)) return;
+    processedUrls.add(url);
+    callbacks.onStart?.();
+    try {
+      const signedInUser = await signInWithNativeCallbackUrl(url);
+      if (!disposed && signedInUser) {
+        callbacks.onSuccess?.(signedInUser);
+      }
+    } catch (err) {
+      if (!disposed) {
+        callbacks.onError?.(err);
+      }
+    }
+  };
+
+  let listenerHandle: CapacitorPluginListenerHandle | null = null;
+  if (typeof appPlugin.addListener === 'function') {
+    const maybePromise = appPlugin.addListener('appUrlOpen', (event) => {
+      void handleIncomingUrl(event?.url);
+    });
+    if (maybePromise && typeof (maybePromise as Promise<CapacitorPluginListenerHandle>).then === 'function') {
+      void (maybePromise as Promise<CapacitorPluginListenerHandle>)
+        .then((handle) => {
+          if (disposed) {
+            void handle.remove();
+          } else {
+            listenerHandle = handle;
+          }
+        })
+        .catch(() => {});
+    } else if (maybePromise) {
+      listenerHandle = maybePromise as CapacitorPluginListenerHandle;
+    }
+  }
+
+  // Also check cold-start launch URL in case Android recreated the Activity while Chrome was open.
+  if (typeof appPlugin.getLaunchUrl === 'function') {
+    void appPlugin
+      .getLaunchUrl()
+      .then((launch) => {
+        if (launch?.url) {
+          void handleIncomingUrl(launch.url);
+        }
+      })
+      .catch(() => {});
+  }
+
+  return () => {
+    disposed = true;
+    if (listenerHandle) {
+      void listenerHandle.remove();
+    }
+  };
 }
 
 export async function signOutGoogle(): Promise<void> {
@@ -158,3 +501,4 @@ export function subscribeToAuth(callback: (user: User | null) => void): () => vo
   }
   return onAuthStateChanged(auth, callback);
 }
+

@@ -1,4 +1,5 @@
 import {
+  getHordeAlarmProfile,
   getWeaponAcousticProfile,
   getZombieVocalProfile,
 } from './soundProfiles';
@@ -34,6 +35,14 @@ export class SoundEngine {
   private musicTimer: number | null = null;
   private musicStep = 0;
 
+  // High-tempo tense Zombie Horde quarantine alarm loop
+  private hordeAlarmActive = false;
+  private hordeAlarmPhase: 'warning' | 'active' = 'warning';
+  private hordeAlarmDanger = 0.5;
+  private hordeAlarmWave = 1;
+  private hordeAlarmStep = 0;
+  private hordeAlarmTimer: number | null = null;
+
   private muted = false;
   private musicEnabled = true;
   private sfxEnabled = true;
@@ -59,6 +68,9 @@ export class SoundEngine {
     this.updateMusicGain();
     if (m) {
       this.updateVehicleEngine(false, 0, 1);
+      this.stopHordeAlarmTimer();
+    } else if (this.hordeAlarmActive) {
+      this.scheduleNextHordeAlarmBeat(true);
     }
   }
 
@@ -74,9 +86,12 @@ export class SoundEngine {
     this.sfxEnabled = enabled;
     if (!enabled) {
       this.updateVehicleEngine(false, 0, 1);
+      this.stopHordeAlarmTimer();
       if (this.windGain && this.ctx) {
         this.windGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.15);
       }
+    } else if (this.hordeAlarmActive && !this.muted) {
+      this.scheduleNextHordeAlarmBeat(true);
     }
   }
 
@@ -161,6 +176,7 @@ export class SoundEngine {
       window.clearInterval(this.musicTimer);
       this.musicTimer = null;
     }
+    this.setHordeAlarmActive(false);
     this.updateVehicleEngine(false, 0, 1);
   }
 
@@ -1128,8 +1144,174 @@ export class SoundEngine {
     });
   }
 
+  private stopHordeAlarmTimer(): void {
+    if (this.hordeAlarmTimer !== null && typeof window !== 'undefined') {
+      window.clearTimeout(this.hordeAlarmTimer);
+      this.hordeAlarmTimer = null;
+    }
+  }
+
+  private playHordeAlarmBeat(): void {
+    const ctx = this.ready();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const out = this.getOutputNode()!;
+    const profile = getHordeAlarmProfile(
+      this.hordeAlarmPhase,
+      this.hordeAlarmDanger,
+      this.hordeAlarmWave
+    );
+    const step = this.hordeAlarmStep++;
+    const isAccent = step % 2 === 0;
+    const beatDur = Math.min(0.24, profile.pulseIntervalSec * 0.66);
+
+    // 1. High-tempo industrial quarantine klaxon pulse (sawtooth + tritone tension harmonic)
+    const klaxonOsc = ctx.createOscillator();
+    klaxonOsc.type = 'sawtooth';
+    const startHz = isAccent ? profile.sirenLowHz : profile.sirenHighHz * 0.88;
+    const endHz = isAccent ? profile.sirenHighHz : profile.sirenLowHz * 0.94;
+    klaxonOsc.frequency.setValueAtTime(startHz, now);
+    klaxonOsc.frequency.exponentialRampToValueAtTime(Math.max(120, endHz), now + beatDur * 0.85);
+
+    const tritoneOsc = ctx.createOscillator();
+    tritoneOsc.type = 'square';
+    tritoneOsc.frequency.setValueAtTime(startHz * profile.dissonanceRatio, now);
+    tritoneOsc.frequency.exponentialRampToValueAtTime(
+      Math.max(160, endHz * profile.dissonanceRatio),
+      now + beatDur * 0.85
+    );
+
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(profile.filterCutoffHz, now);
+    bp.Q.setValueAtTime(2.4, now);
+
+    const shaper = ctx.createWaveShaper();
+    if (this.throatCurve) shaper.curve = this.throatCurve;
+
+    const kGain = ctx.createGain();
+    const peakKlaxon = profile.klaxonGain * (isAccent ? 1.0 : 0.72);
+    kGain.gain.setValueAtTime(0.0008, now);
+    kGain.gain.linearRampToValueAtTime(peakKlaxon, now + 0.016);
+    kGain.gain.exponentialRampToValueAtTime(0.0008, now + beatDur);
+
+    const triMix = ctx.createGain();
+    triMix.gain.setValueAtTime(0.32, now);
+
+    klaxonOsc.connect(bp);
+    tritoneOsc.connect(triMix);
+    triMix.connect(bp);
+    bp.connect(shaper);
+    shaper.connect(kGain);
+    kGain.connect(out);
+
+    klaxonOsc.start(now);
+    tritoneOsc.start(now);
+    klaxonOsc.stop(now + beatDur + 0.02);
+    tritoneOsc.stop(now + beatDur + 0.02);
+
+    // 2. Racing adrenaline sub-bass double-beat heartbeat ('lub-dub')
+    if (isAccent) {
+      [0, Math.min(0.14, profile.pulseIntervalSec * 0.38)].forEach((offset, idx) => {
+        const t = now + offset;
+        const sub = ctx.createOscillator();
+        sub.type = 'sine';
+        sub.frequency.setValueAtTime(idx === 0 ? 92 : 76, t);
+        sub.frequency.exponentialRampToValueAtTime(34, t + 0.11);
+        const sg = ctx.createGain();
+        sg.gain.setValueAtTime(0.001, t);
+        sg.gain.linearRampToValueAtTime(
+          profile.heartbeatGain * (idx === 0 ? 1 : 0.72),
+          t + 0.012
+        );
+        sg.gain.exponentialRampToValueAtTime(0.0008, t + 0.13);
+        sub.connect(sg);
+        sg.connect(out);
+        sub.start(t);
+        sub.stop(t + 0.14);
+      });
+    } else {
+      // 3. Sharp metallic off-beat tactical radar ping for relentless urgency
+      const ping = ctx.createOscillator();
+      ping.type = 'triangle';
+      ping.frequency.setValueAtTime(profile.pingFreqHz, now);
+      ping.frequency.exponentialRampToValueAtTime(profile.pingFreqHz * 0.86, now + 0.075);
+      const pg = ctx.createGain();
+      pg.gain.setValueAtTime(0.0008, now);
+      pg.gain.linearRampToValueAtTime(profile.klaxonGain * 0.42, now + 0.006);
+      pg.gain.exponentialRampToValueAtTime(0.0008, now + 0.085);
+      ping.connect(pg);
+      pg.connect(out);
+      ping.start(now);
+      ping.stop(now + 0.095);
+    }
+  }
+
+  private scheduleNextHordeAlarmBeat(immediate = false): void {
+    if (typeof window === 'undefined' || !this.hordeAlarmActive || this.muted || !this.sfxEnabled) {
+      this.stopHordeAlarmTimer();
+      return;
+    }
+    this.stopHordeAlarmTimer();
+
+    const runTick = () => {
+      this.hordeAlarmTimer = null;
+      if (!this.hordeAlarmActive || this.muted || !this.sfxEnabled) return;
+      this.playHordeAlarmBeat();
+      const profile = getHordeAlarmProfile(
+        this.hordeAlarmPhase,
+        this.hordeAlarmDanger,
+        this.hordeAlarmWave
+      );
+      const delayMs = Math.max(240, Math.round(profile.pulseIntervalSec * 1000));
+      this.hordeAlarmTimer = window.setTimeout(runTick, delayMs);
+    };
+
+    if (immediate) {
+      runTick();
+    } else {
+      const profile = getHordeAlarmProfile(
+        this.hordeAlarmPhase,
+        this.hordeAlarmDanger,
+        this.hordeAlarmWave
+      );
+      const delayMs = Math.max(240, Math.round(profile.pulseIntervalSec * 1000));
+      this.hordeAlarmTimer = window.setTimeout(runTick, delayMs);
+    }
+  }
+
   /**
-   * Low civil-defense horn & distant undead surge roar when a Zombie Horde event triggers.
+   * Starts, modulates, or cleanly stops the live high-tempo tense Zombie Horde alarm loop.
+   */
+  public setHordeAlarmActive(
+    active: boolean,
+    phase: 'warning' | 'active' = 'active',
+    dangerIntensity = 0.5,
+    waveNumber = 1
+  ): void {
+    this.hordeAlarmPhase = phase;
+    this.hordeAlarmDanger = Math.max(0, Math.min(1, dangerIntensity));
+    this.hordeAlarmWave = Math.max(1, waveNumber);
+
+    if (!active) {
+      this.hordeAlarmActive = false;
+      this.stopHordeAlarmTimer();
+      return;
+    }
+
+    const wasActive = this.hordeAlarmActive;
+    this.hordeAlarmActive = true;
+    if (!wasActive) {
+      this.hordeAlarmStep = 0;
+      // Delay first loop beat slightly so the initial breach/warning stinger hits cleanly first
+      this.scheduleNextHordeAlarmBeat(false);
+    } else if (this.hordeAlarmTimer === null && !this.muted && this.sfxEnabled) {
+      this.scheduleNextHordeAlarmBeat(false);
+    }
+  }
+
+  /**
+   * High-tempo urgent quarantine breach alarm & distant undead surge roar when a Zombie Horde warning triggers.
    */
   public playHordeAlert(): void {
     const ctx = this.ready();
@@ -1137,50 +1319,140 @@ export class SoundEngine {
     const now = ctx.currentTime;
     const out = this.getOutputNode()!;
 
-    // Deep brass-like warning horn sweep
-    [0, 0.42].forEach((offset) => {
+    // Rapid 4-pulse rising emergency klaxon (165 BPM tension)
+    [0, 0.22, 0.44, 0.66].forEach((offset, idx) => {
       const t = now + offset;
+      const baseHz = 520 + idx * 55;
+      const peakHz = 840 + idx * 80;
+
       const osc = ctx.createOscillator();
       osc.type = 'sawtooth';
-      osc.frequency.setValueAtTime(118, t);
-      osc.frequency.linearRampToValueAtTime(156, t + 0.18);
-      osc.frequency.linearRampToValueAtTime(104, t + 0.36);
+      osc.frequency.setValueAtTime(baseHz, t);
+      osc.frequency.exponentialRampToValueAtTime(peakHz, t + 0.14);
+      osc.frequency.exponentialRampToValueAtTime(baseHz * 0.9, t + 0.19);
+
+      const dissonance = ctx.createOscillator();
+      dissonance.type = 'square';
+      dissonance.frequency.setValueAtTime(baseHz * 1.414, t);
+      dissonance.frequency.exponentialRampToValueAtTime(peakHz * 1.414, t + 0.14);
 
       const filter = ctx.createBiquadFilter();
-      filter.type = 'lowpass';
-      filter.frequency.setValueAtTime(460, t);
-      filter.Q.setValueAtTime(2.6, t);
+      filter.type = 'bandpass';
+      filter.frequency.setValueAtTime(1650 + idx * 140, t);
+      filter.Q.setValueAtTime(2.5, t);
+
+      const dMix = ctx.createGain();
+      dMix.gain.setValueAtTime(0.35, t);
 
       const gain = ctx.createGain();
       gain.gain.setValueAtTime(0.001, t);
-      gain.gain.linearRampToValueAtTime(0.18, t + 0.06);
-      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.38);
+      gain.gain.linearRampToValueAtTime(0.18, t + 0.018);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.2);
 
       osc.connect(filter);
+      dissonance.connect(dMix);
+      dMix.connect(filter);
       filter.connect(gain);
       gain.connect(out);
+
       osc.start(t);
-      osc.stop(t + 0.4);
+      dissonance.start(t);
+      osc.stop(t + 0.21);
+      dissonance.stop(t + 0.21);
+
+      // Tight low-end urgency thump synced to each alarm pulse
+      const sub = ctx.createOscillator();
+      sub.type = 'sine';
+      sub.frequency.setValueAtTime(104, t);
+      sub.frequency.exponentialRampToValueAtTime(38, t + 0.13);
+      const sg = ctx.createGain();
+      sg.gain.setValueAtTime(0.22, t);
+      sg.gain.exponentialRampToValueAtTime(0.001, t + 0.14);
+      sub.connect(sg);
+      sg.connect(out);
+      sub.start(t);
+      sub.stop(t + 0.15);
     });
 
-    // Distant rumble noise swell
+    // Distant undead surge roar underneath the klaxon
     if (this.brownNoiseBuffer) {
       const roar = ctx.createBufferSource();
       roar.buffer = this.brownNoiseBuffer;
       const bp = ctx.createBiquadFilter();
       bp.type = 'bandpass';
-      bp.frequency.setValueAtTime(220, now);
-      bp.frequency.linearRampToValueAtTime(340, now + 0.45);
-      bp.Q.setValueAtTime(2.0, now);
+      bp.frequency.setValueAtTime(210, now);
+      bp.frequency.linearRampToValueAtTime(380, now + 0.55);
+      bp.Q.setValueAtTime(2.2, now);
       const rGain = ctx.createGain();
       rGain.gain.setValueAtTime(0.001, now);
-      rGain.gain.linearRampToValueAtTime(0.22, now + 0.25);
-      rGain.gain.exponentialRampToValueAtTime(0.001, now + 0.9);
+      rGain.gain.linearRampToValueAtTime(0.22, now + 0.22);
+      rGain.gain.exponentialRampToValueAtTime(0.001, now + 0.95);
       roar.connect(bp);
       bp.connect(rGain);
       rGain.connect(out);
-      roar.start(now, 0, 0.92);
+      roar.start(now, 0, 0.98);
     }
+  }
+
+  /**
+   * Dramatic high-tension red-alert breach stinger when the Zombie Horde wave erupts.
+   */
+  public playHordeBreachStinger(): void {
+    const ctx = this.ready();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const out = this.getOutputNode()!;
+
+    // Deep cinematic sub-bass breach drop
+    const sub = ctx.createOscillator();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(135, now);
+    sub.frequency.exponentialRampToValueAtTime(28, now + 0.48);
+    const subG = ctx.createGain();
+    subG.gain.setValueAtTime(0.36, now);
+    subG.gain.exponentialRampToValueAtTime(0.001, now + 0.52);
+    sub.connect(subG);
+    subG.connect(out);
+    sub.start(now);
+    sub.stop(now + 0.54);
+
+    // High-tempo double red-alert siren blast
+    [0, 0.18].forEach((offset, idx) => {
+      const t = now + offset;
+      const osc1 = ctx.createOscillator();
+      osc1.type = 'sawtooth';
+      osc1.frequency.setValueAtTime(idx === 0 ? 740 : 880, t);
+      osc1.frequency.exponentialRampToValueAtTime(idx === 0 ? 1120 : 620, t + 0.16);
+
+      const osc2 = ctx.createOscillator();
+      osc2.type = 'square';
+      osc2.frequency.setValueAtTime((idx === 0 ? 740 : 880) * 1.414, t);
+      osc2.frequency.exponentialRampToValueAtTime((idx === 0 ? 1120 : 620) * 1.414, t + 0.16);
+
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(2100, t);
+      bp.Q.setValueAtTime(2.0, t);
+
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.linearRampToValueAtTime(0.2, t + 0.014);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.17);
+
+      const m2 = ctx.createGain();
+      m2.gain.setValueAtTime(0.35, t);
+
+      osc1.connect(bp);
+      osc2.connect(m2);
+      m2.connect(bp);
+      bp.connect(g);
+      g.connect(out);
+
+      osc1.start(t);
+      osc2.start(t);
+      osc1.stop(t + 0.18);
+      osc2.stop(t + 0.18);
+    });
   }
 
   /**

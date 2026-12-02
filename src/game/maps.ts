@@ -117,8 +117,8 @@ export const GAME_MAPS: readonly GameMapSpec[] = [
     priceTl: 100,
     worldSeedSalt: 19231,
     previewImage: '/src/assets/images/map_industrial_foundry_1795774432521.jpg',
-    zombieCountMult: 1.32,
-    spawnRateMult: 1.22,
+    zombieCountMult: 1.35,
+    spawnRateMult: 1.3,
     zombieHpMult: 1.22,
     zombieSpeedMult: 1.08,
     zombieDamageMult: 1.18,
@@ -155,8 +155,8 @@ export const GAME_MAPS: readonly GameMapSpec[] = [
     priceTl: 175,
     worldSeedSalt: 34817,
     previewImage: '/src/assets/images/map_toxic_harbor_1795774432939.jpg',
-    zombieCountMult: 1.52,
-    spawnRateMult: 1.36,
+    zombieCountMult: 1.6,
+    spawnRateMult: 1.6,
     zombieHpMult: 1.36,
     zombieSpeedMult: 1.14,
     zombieDamageMult: 1.28,
@@ -193,8 +193,8 @@ export const GAME_MAPS: readonly GameMapSpec[] = [
     priceTl: 260,
     worldSeedSalt: 51973,
     previewImage: '/src/assets/images/map_frozen_outpost_1795774433882.jpg',
-    zombieCountMult: 1.72,
-    spawnRateMult: 1.52,
+    zombieCountMult: 1.85,
+    spawnRateMult: 1.95,
     zombieHpMult: 1.52,
     zombieSpeedMult: 1.22,
     zombieDamageMult: 1.38,
@@ -231,8 +231,8 @@ export const GAME_MAPS: readonly GameMapSpec[] = [
     priceTl: 360,
     worldSeedSalt: 72461,
     previewImage: '/src/assets/images/map_crimson_desert_1795774433896.jpg',
-    zombieCountMult: 1.95,
-    spawnRateMult: 1.68,
+    zombieCountMult: 2.15,
+    spawnRateMult: 2.35,
     zombieHpMult: 1.72,
     zombieSpeedMult: 1.28,
     zombieDamageMult: 1.5,
@@ -269,8 +269,8 @@ export const GAME_MAPS: readonly GameMapSpec[] = [
     priceTl: 500,
     worldSeedSalt: 98317,
     previewImage: '/src/assets/images/map_obsidian_citadel_1795774433687.jpg',
-    zombieCountMult: 2.25,
-    spawnRateMult: 1.9,
+    zombieCountMult: 2.5,
+    spawnRateMult: 2.8,
     zombieHpMult: 2.0,
     zombieSpeedMult: 1.34,
     zombieDamageMult: 1.68,
@@ -345,10 +345,10 @@ export function applyMapDifficultyToWave(
   weights: Record<ZombieArchetype, number>;
 } {
   const maxActiveZombies = Math.min(
-    96,
+    115,
     Math.max(base.maxActiveZombies, Math.round(base.maxActiveZombies * mapSpec.zombieCountMult))
   );
-  const spawnInterval = Math.max(0.24, base.spawnInterval / mapSpec.spawnRateMult);
+  const spawnInterval = Math.max(0.16, base.spawnInterval / mapSpec.spawnRateMult);
   const hpScale = base.hpScale * mapSpec.zombieHpMult;
   const speedScale = base.speedScale * mapSpec.zombieSpeedMult;
 
@@ -372,6 +372,36 @@ export function applyMapDifficultyToWave(
       boss: 0,
     },
   };
+}
+
+/**
+ * Returns how many zombies spawn per off-screen spawn tick based on map tier.
+ * Standard (order 0) uses normal single spawns; higher map tiers increasingly emit multi-zombie batches.
+ */
+export function computeMapSpawnBatch(
+  mapSpec: GameMapSpec,
+  activeCount: number,
+  roll: number
+): number {
+  if (activeCount < 4) return mapSpec.order >= 4 ? 3 : 2;
+  if (mapSpec.order <= 0) return 1;
+  if (mapSpec.order === 1) return roll < 0.25 ? 2 : 1;
+  if (mapSpec.order === 2) return roll < 0.48 ? 2 : 1;
+  if (mapSpec.order === 3) return roll < 0.72 ? 2 : 1;
+  if (mapSpec.order === 4) return roll < 0.4 ? 3 : 2;
+  return roll < 0.65 ? 3 : 2; // Tier VI (Obsidian Citadel)
+}
+
+/**
+ * Returns how many roaming zombies populate a newly entered city chunk based on map tier.
+ */
+export function computeChunkRoamPackSize(mapSpec: GameMapSpec, roll: number): number {
+  if (mapSpec.order <= 0) return 1 + (roll < 0.65 ? 1 : 0);
+  if (mapSpec.order === 1) return 2;
+  if (mapSpec.order === 2) return 2 + (roll < 0.55 ? 1 : 0);
+  if (mapSpec.order === 3) return 3;
+  if (mapSpec.order === 4) return 3 + (roll < 0.6 ? 1 : 0);
+  return 4;
 }
 
 export function scaleZombieStatsForMap(

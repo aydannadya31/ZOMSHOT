@@ -212,3 +212,58 @@ export function shouldTriggerAmbientGrowl(
   const probability = Math.min(0.85, 0.22 + nearbyZombieCount * 0.08);
   return rngValue < probability;
 }
+
+export interface HordeAlarmProfile {
+  bpm: number;
+  pulseIntervalSec: number;
+  sirenLowHz: number;
+  sirenHighHz: number;
+  dissonanceRatio: number; // tritone (~1.414) for maximum urgency/tension
+  klaxonGain: number;
+  heartbeatGain: number;
+  pingFreqHz: number;
+  filterCutoffHz: number;
+}
+
+/**
+ * Computes dynamic high-tempo, tense industrial quarantine alarm parameters
+ * for both the Horde 'warning' countdown and 'active' surge phases.
+ * Tempo and pitch urgency escalate smoothly with live dangerIntensity & waveNumber.
+ */
+export function getHordeAlarmProfile(
+  phase: 'warning' | 'active',
+  dangerIntensity = 0.5,
+  waveNumber = 1
+): HordeAlarmProfile {
+  const danger = Math.max(0, Math.min(1, Number.isFinite(dangerIntensity) ? dangerIntensity : 0));
+  const waveBoost = Math.min(1, Math.max(0, (Math.max(1, waveNumber) - 1) / 6));
+
+  if (phase === 'warning') {
+    const bpm = Math.round(150 + waveBoost * 12 + danger * 8);
+    return {
+      bpm,
+      pulseIntervalSec: Number((60 / bpm).toFixed(3)),
+      sirenLowHz: Math.round(540 + waveBoost * 40),
+      sirenHighHz: Math.round(820 + waveBoost * 55),
+      dissonanceRatio: 1.414,
+      klaxonGain: Number((0.125 + waveBoost * 0.02).toFixed(3)),
+      heartbeatGain: Number((0.16 + waveBoost * 0.03).toFixed(3)),
+      pingFreqHz: 1480,
+      filterCutoffHz: 1750,
+    };
+  }
+
+  const bpm = Math.round(168 + danger * 24 + waveBoost * 10);
+  return {
+    bpm,
+    pulseIntervalSec: Number((60 / bpm).toFixed(3)),
+    sirenLowHz: Math.round(610 + danger * 95 + waveBoost * 35),
+    sirenHighHz: Math.round(940 + danger * 150 + waveBoost * 45),
+    dissonanceRatio: 1.414,
+    klaxonGain: Number(Math.min(0.19, 0.135 + danger * 0.045 + waveBoost * 0.01).toFixed(3)),
+    heartbeatGain: Number(Math.min(0.24, 0.18 + danger * 0.055).toFixed(3)),
+    pingFreqHz: Math.round(1660 + danger * 220),
+    filterCutoffHz: Math.round(1950 + danger * 650),
+  };
+}
+

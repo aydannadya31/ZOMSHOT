@@ -475,3 +475,84 @@ test('hasClearLineOfSight blocks targeting zombies behind buildings while allowi
   assert.equal(hasClearLineOfSight(120, 160, 180, 160, [building], 3), true);
 });
 
+test('vehicle spawn density is reduced to ~1/4 across world chunks and starter chunk has 1 vehicle', async () => {
+  const { getChunkVehicleSpecs } = await import('./cityGen');
+  const starter = generateCityChunk(0, 0);
+  const starterVehicles = getChunkVehicleSpecs(0, 0, starter);
+  assert.equal(starterVehicles.length, 1);
+
+  let totalVehicles = 0;
+  let checkedChunks = 0;
+  for (let cx = -10; cx <= 10; cx++) {
+    for (let cy = -10; cy <= 10; cy++) {
+      if (cx === 0 && cy === 0) continue;
+      const chunk = generateCityChunk(cx, cy);
+      totalVehicles += getChunkVehicleSpecs(cx, cy, chunk).length;
+      checkedChunks++;
+    }
+  }
+  const density = totalVehicles / checkedChunks;
+  // Previously ~0.78; now 1/4 (~0.195, slightly lower after roadblock avoidance)
+  assert.ok(density >= 0.08 && density <= 0.28, `Expected ~1/4 vehicle density, got ${density.toFixed(3)}`);
+});
+
+test('maps generate impassable full-width roadblock barricades while keeping spawn open and >=2 exits per chunk', async () => {
+  const { ROAD_WIDTH } = await import('./cityGen');
+
+  // Spawn chunk (0,0) must have no roadblocks
+  const spawn = generateCityChunk(0, 0);
+  assert.equal(spawn.obstacles.some((o) => o.isRoadblock), false);
+
+  let roadblockCount = 0;
+  const blockedEast = new Set<string>();
+  const blockedSouth = new Set<string>();
+
+  for (let cx = -6; cx <= 6; cx++) {
+    for (let cy = -6; cy <= 6; cy++) {
+      const chunk = generateCityChunk(cx, cy);
+      const rbs = chunk.obstacles.filter((o) => o.isRoadblock);
+      assert.ok(rbs.length <= 1, 'Each chunk places at most 1 roadblock');
+      for (const rb of rbs) {
+        roadblockCount++;
+        const span = Math.max(rb.w, rb.h);
+        assert.ok(span >= ROAD_WIDTH, `Roadblock must span full road width (${span} >= ${ROAD_WIDTH})`);
+        if (rb.h > rb.w) {
+          blockedEast.add(`${cx},${cy}`);
+        } else {
+          blockedSouth.add(`${cx},${cy}`);
+        }
+      }
+    }
+  }
+
+  // Meaningful number of roadblocks across the city forcing detours
+  assert.ok(roadblockCount >= 20, `Expected frequent roadblocks across 13x13 grid, got ${roadblockCount}`);
+
+  // Every interior chunk must retain at least 2 open exits (never trapped)
+  for (let cx = -5; cx <= 5; cx++) {
+    for (let cy = -5; cy <= 5; cy++) {
+      const eastBlocked = blockedEast.has(`${cx},${cy}`);
+      const southBlocked = blockedSouth.has(`${cx},${cy}`);
+      const westBlocked = blockedEast.has(`${cx - 1},${cy}`);
+      const northBlocked = blockedSouth.has(`${cx},${cy - 1}`);
+      const openExits =
+        (eastBlocked ? 0 : 1) +
+        (southBlocked ? 0 : 1) +
+        (westBlocked ? 0 : 1) +
+        (northBlocked ? 0 : 1);
+      assert.ok(openExits >= 2, `Chunk (${cx},${cy}) must have >=2 open exits, got ${openExits}`);
+    }
+  }
+});
+
+test('safe-house survivor interaction uses gift-request labels instead of kiss labels', async () => {
+  const { getTranslations } = await import('./i18n');
+  const tr = getTranslations('tr');
+  const en = getTranslations('en');
+  assert.equal(tr.kissSurvivorBtn, 'Hediye İste');
+  assert.equal(tr.kissedBadge, 'Hediye Alındı');
+  assert.equal(en.kissSurvivorBtn, 'Ask for Gift');
+  assert.equal(en.kissedBadge, 'Gift Claimed');
+});
+
+

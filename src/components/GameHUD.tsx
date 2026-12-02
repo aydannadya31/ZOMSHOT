@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Coins, Crosshair, Crown, Flame, Shield, Sparkles } from 'lucide-react';
 import { computeAccountLevelBonus } from '../game/accountLevel';
 import { getEquippedTitleLabel } from '../game/achievements';
@@ -1083,7 +1083,10 @@ export function GameHUD({
       {/* Bottom Controls: Touch Joystick + Weapon Quick-Switch + Chrono Watch + Action Buttons */}
       <div className="flex items-end justify-between gap-1.5 sm:gap-2 pb-0.5 sm:pb-2 px-0.5 sm:px-2">
         <div className="flex items-end gap-2">
-          <VirtualJoystick onMove={onTouchMove} />
+          <VirtualJoystick
+            onMove={onTouchMove}
+            disabled={hud.timeFrozen || Boolean(hud.houseInterior)}
+          />
 
           {/* Desktop/Tablet In-Game Weapon Hotbar + Arsenal Button */}
           <div className="hidden md:flex short:hidden items-center gap-1.5 pointer-events-auto bg-[#121518]/90 border border-[#3d372e] rounded-md p-1.5 shadow-[0_6px_18px_rgba(0,0,0,0.65)]">
@@ -1230,12 +1233,140 @@ export function GameHUD({
   );
 }
 
-function VirtualJoystick({ onMove }: { onMove: (dx: number, dy: number) => void }) {
+function VirtualJoystick({
+  onMove,
+  disabled = false,
+}: {
+  onMove: (dx: number, dy: number) => void;
+  disabled?: boolean;
+}) {
   const padRef = useRef<HTMLDivElement | null>(null);
   const pointerIdRef = useRef<number | null>(null);
-  const [knob, setKnob] = useState({ x: 0, y: 0, active: false });
+  const modeRef = useRef<'none' | 'floating' | 'docked'>('none');
+  const originRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  const onMoveRef = useRef(onMove);
+  onMoveRef.current = onMove;
 
-  const updateFromClient = (clientX: number, clientY: number) => {
+  const [dockKnob, setDockKnob] = useState({ x: 0, y: 0, active: false });
+  const [floating, setFloating] = useState({
+    active: false,
+    originX: 0,
+    originY: 0,
+    knobX: 0,
+    knobY: 0,
+  });
+
+  const resetAll = useCallback(() => {
+    pointerIdRef.current = null;
+    modeRef.current = 'none';
+    setDockKnob({ x: 0, y: 0, active: false });
+    setFloating((prev) => (prev.active ? { ...prev, active: false, knobX: 0, knobY: 0 } : prev));
+    onMoveRef.current(0, 0);
+  }, []);
+
+  useEffect(() => {
+    if (disabled) {
+      resetAll();
+    }
+  }, [disabled, resetAll]);
+
+  useEffect(() => {
+    return () => {
+      onMoveRef.current(0, 0);
+    };
+  }, []);
+
+  // Full-screen floating touch/pen joystick: touch ANY open spot on the screen to steer!
+  useEffect(() => {
+    if (disabled) return;
+    const MAX_RADIUS = 46;
+    const FOLLOW_LIMIT = 64;
+    const DEADZONE = 4;
+
+    const isInteractiveTarget = (target: EventTarget | null): boolean => {
+      if (!(target instanceof Element)) return false;
+      return Boolean(
+        target.closest(
+          'button, a, input, select, textarea, [role="button"], [data-no-joystick], [data-testid="touch-fire"]'
+        )
+      );
+    };
+
+    const handleWindowPointerDown = (e: PointerEvent) => {
+      // Only handle touch/pen globally so desktop mouse aiming & shooting remain untouched
+      if (e.pointerType !== 'touch' && e.pointerType !== 'pen') return;
+      if (pointerIdRef.current !== null) return;
+      if (isInteractiveTarget(e.target)) return;
+
+      pointerIdRef.current = e.pointerId;
+      modeRef.current = 'floating';
+      originRef.current = { x: e.clientX, y: e.clientY };
+      setFloating({
+        active: true,
+        originX: e.clientX,
+        originY: e.clientY,
+        knobX: 0,
+        knobY: 0,
+      });
+      onMoveRef.current(0, 0);
+    };
+
+    const handleWindowPointerMove = (e: PointerEvent) => {
+      if (pointerIdRef.current !== e.pointerId || modeRef.current !== 'floating') return;
+      let ox = originRef.current.x;
+      let oy = originRef.current.y;
+      let dx = e.clientX - ox;
+      let dy = e.clientY - oy;
+      let dist = Math.hypot(dx, dy);
+
+      // Subtle dynamic anchor follow when thumb moves far, making direction reversals instant
+      if (dist > FOLLOW_LIMIT) {
+        const pull = dist - FOLLOW_LIMIT;
+        const angle = Math.atan2(dy, dx);
+        ox += Math.cos(angle) * pull;
+        oy += Math.sin(angle) * pull;
+        originRef.current = { x: ox, y: oy };
+        dx = e.clientX - ox;
+        dy = e.clientY - oy;
+        dist = Math.hypot(dx, dy);
+      }
+
+      const clampedDist = Math.min(MAX_RADIUS, dist);
+      const angle = Math.atan2(dy, dx);
+      const kx = dist > DEADZONE ? Math.cos(angle) * clampedDist : 0;
+      const ky = dist > DEADZONE ? Math.sin(angle) * clampedDist : 0;
+
+      setFloating({
+        active: true,
+        originX: ox,
+        originY: oy,
+        knobX: kx,
+        knobY: ky,
+      });
+      onMoveRef.current(kx / MAX_RADIUS, ky / MAX_RADIUS);
+    };
+
+    const handleWindowPointerEnd = (e: PointerEvent) => {
+      if (pointerIdRef.current !== e.pointerId || modeRef.current !== 'floating') return;
+      resetAll();
+    };
+
+    window.addEventListener('pointerdown', handleWindowPointerDown);
+    window.addEventListener('pointermove', handleWindowPointerMove);
+    window.addEventListener('pointerup', handleWindowPointerEnd);
+    window.addEventListener('pointercancel', handleWindowPointerEnd);
+    window.addEventListener('blur', resetAll);
+
+    return () => {
+      window.removeEventListener('pointerdown', handleWindowPointerDown);
+      window.removeEventListener('pointermove', handleWindowPointerMove);
+      window.removeEventListener('pointerup', handleWindowPointerEnd);
+      window.removeEventListener('pointercancel', handleWindowPointerEnd);
+      window.removeEventListener('blur', resetAll);
+    };
+  }, [disabled, resetAll]);
+
+  const updateDockedFromClient = (clientX: number, clientY: number) => {
     const el = padRef.current;
     if (!el) return;
     const rect = el.getBoundingClientRect();
@@ -1249,52 +1380,70 @@ function VirtualJoystick({ onMove }: { onMove: (dx: number, dy: number) => void 
     const angle = Math.atan2(dy, dx);
     const kx = dist > 2 ? Math.cos(angle) * clampedDist : 0;
     const ky = dist > 2 ? Math.sin(angle) * clampedDist : 0;
-    setKnob({ x: kx, y: ky, active: true });
-    onMove(kx / maxRadius, ky / maxRadius);
-  };
-
-  const reset = () => {
-    pointerIdRef.current = null;
-    setKnob({ x: 0, y: 0, active: false });
-    onMove(0, 0);
+    setDockKnob({ x: kx, y: ky, active: true });
+    onMoveRef.current(kx / maxRadius, ky / maxRadius);
   };
 
   return (
-    <div
-      ref={padRef}
-      role="application"
-      aria-label="Movement Joystick"
-      data-testid="touch-joystick"
-      onPointerDown={(e) => {
-        if (pointerIdRef.current !== null) return;
-        pointerIdRef.current = e.pointerId;
-        e.currentTarget.setPointerCapture(e.pointerId);
-        updateFromClient(e.clientX, e.clientY);
-      }}
-      onPointerMove={(e) => {
-        if (pointerIdRef.current !== e.pointerId) return;
-        updateFromClient(e.clientX, e.clientY);
-      }}
-      onPointerUp={(e) => {
-        if (pointerIdRef.current !== e.pointerId) return;
-        reset();
-      }}
-      onPointerCancel={(e) => {
-        if (pointerIdRef.current !== e.pointerId) return;
-        reset();
-      }}
-      className="lg:hidden pointer-events-auto relative w-[88px] h-[88px] sm:w-[104px] sm:h-[104px] short:w-[82px] short:h-[82px] rounded-full bg-[#141719]/55 border-2 border-[#4f473b]/85 flex items-center justify-center touch-none select-none shadow-[0_4px_14px_rgba(0,0,0,0.48)]"
-    >
-      <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-full border border-[#332e26]/80" />
+    <>
+      {/* Dynamic Floating Joystick Ring: appears right under the thumb anywhere on screen */}
+      {floating.active && (
+        <div
+          aria-hidden="true"
+          data-testid="floating-touch-joystick"
+          className="pointer-events-none fixed z-30 -translate-x-1/2 -translate-y-1/2 w-[108px] h-[108px] rounded-full bg-[#101417]/42 border-2 border-[#f2c14e]/68 flex items-center justify-center shadow-[0_0_24px_rgba(242,193,78,0.22)]"
+          style={{ left: `${floating.originX}px`, top: `${floating.originY}px` }}
+        >
+          <div className="w-12 h-12 rounded-full border border-[#f2c14e]/25" />
+          <div
+            className="absolute w-11 h-11 rounded-full bg-[#d4963a]/90 border-2 border-[#ffe08a] shadow-[0_4px_14px_rgba(0,0,0,0.55)]"
+            style={{ transform: `translate(${floating.knobX}px, ${floating.knobY}px)` }}
+          />
+        </div>
+      )}
+
+      {/* Subtle Idle Bottom-Left Guide Pad (still draggable directly, fades while floating joystick is active) */}
       <div
-        className={`absolute w-9 h-9 sm:w-11 sm:h-11 rounded-full border-2 shadow-md transition-colors ${
-          knob.active
-            ? 'bg-[#c98b34]/90 border-[#f7cf6a]'
-            : 'bg-[#2c312e]/85 border-[#6e6454]'
+        ref={padRef}
+        role="application"
+        aria-label="Movement Joystick"
+        data-testid="touch-joystick"
+        onPointerDown={(e) => {
+          // On touch/pen, let the full-screen floating joystick spawn right at the finger!
+          if (e.pointerType === 'touch' || e.pointerType === 'pen') return;
+          if (pointerIdRef.current !== null || disabled) return;
+          pointerIdRef.current = e.pointerId;
+          modeRef.current = 'docked';
+          e.currentTarget.setPointerCapture(e.pointerId);
+          updateDockedFromClient(e.clientX, e.clientY);
+        }}
+        onPointerMove={(e) => {
+          if (pointerIdRef.current !== e.pointerId || modeRef.current !== 'docked') return;
+          updateDockedFromClient(e.clientX, e.clientY);
+        }}
+        onPointerUp={(e) => {
+          if (pointerIdRef.current !== e.pointerId || modeRef.current !== 'docked') return;
+          resetAll();
+        }}
+        onPointerCancel={(e) => {
+          if (pointerIdRef.current !== e.pointerId || modeRef.current !== 'docked') return;
+          resetAll();
+        }}
+        className={`lg:hidden pointer-events-auto relative w-[82px] h-[82px] sm:w-[96px] sm:h-[96px] short:w-[76px] short:h-[76px] rounded-full bg-[#141719]/42 border-2 border-[#4f473b]/70 flex items-center justify-center touch-none select-none shadow-[0_4px_14px_rgba(0,0,0,0.38)] transition-opacity duration-150 ${
+          floating.active ? 'opacity-15' : 'opacity-80'
         }`}
-        style={{ transform: `translate(${knob.x}px, ${knob.y}px)` }}
-      />
-    </div>
+      >
+        <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-full border border-[#332e26]/70" />
+        <div
+          className={`absolute w-8 h-8 sm:w-10 sm:h-10 rounded-full border-2 shadow-md transition-colors ${
+            dockKnob.active
+              ? 'bg-[#c98b34]/90 border-[#f7cf6a]'
+              : 'bg-[#2c312e]/80 border-[#6e6454]'
+          }`}
+          style={{ transform: `translate(${dockKnob.x}px, ${dockKnob.y}px)` }}
+        />
+      </div>
+    </>
   );
 }
 

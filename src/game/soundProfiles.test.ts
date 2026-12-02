@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   computeSpatialAudioMix,
+  getHordeAlarmProfile,
   getWeaponAcousticProfile,
   getZombieVocalProfile,
   shouldTriggerAmbientGrowl,
@@ -62,4 +63,18 @@ test('ambient growl throttling prevents spam when few zombies are nearby', () =>
   assert.equal(shouldTriggerAmbientGrowl(0.8, 8, 0.01), false);
   assert.equal(shouldTriggerAmbientGrowl(3.2, 2, 0.1), true);
   assert.equal(shouldTriggerAmbientGrowl(3.2, 2, 0.99), false);
+});
+
+test('horde alarm profile produces high-tempo tense siren pulses escalating from warning to peak active danger', () => {
+  const warning = getHordeAlarmProfile('warning', 0.2, 1);
+  const activeLow = getHordeAlarmProfile('active', 0.25, 1);
+  const activePeak = getHordeAlarmProfile('active', 0.95, 4);
+
+  assert.ok(warning.bpm >= 145, 'warning alarm should already be high-tempo');
+  assert.ok(activeLow.bpm > warning.bpm, 'active horde alarm should accelerate beyond warning tempo');
+  assert.ok(activePeak.bpm > activeLow.bpm, 'peak danger + later waves should further accelerate tempo');
+  assert.ok(activePeak.pulseIntervalSec < activeLow.pulseIntervalSec);
+  assert.ok(activePeak.sirenHighHz > activeLow.sirenHighHz);
+  assert.ok(warning.dissonanceRatio > 1.35 && warning.dissonanceRatio < 1.48, 'tritone tension harmonic');
+  assert.ok(activePeak.klaxonGain <= 0.2 && activePeak.heartbeatGain <= 0.25, 'safe gain bounds');
 });

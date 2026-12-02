@@ -77,6 +77,43 @@ test('all 5 paid arenas are strictly harder than Standard across swarm, spawn, H
   }
 });
 
+test('zombie spawn frequency escalates monotonically from Standard through Tier VI across intervals, batches, and roaming packs', async () => {
+  const { computeChunkRoamPackSize, computeMapSpawnBatch } = await import('./maps');
+  const ordered = [...GAME_MAPS].sort((a, b) => a.order - b.order);
+  const baseWave = computeWaveDifficulty(2, 30);
+
+  assert.equal(ordered[0].id, 'standard');
+  assert.equal(ordered[0].spawnRateMult, 1.0);
+
+  for (let i = 1; i < ordered.length; i++) {
+    const prev = ordered[i - 1];
+    const curr = ordered[i];
+    assert.ok(
+      curr.spawnRateMult > prev.spawnRateMult,
+      `${curr.id} spawnRateMult (${curr.spawnRateMult}) must exceed ${prev.id} (${prev.spawnRateMult})`
+    );
+    const prevWave = applyMapDifficultyToWave(baseWave, prev);
+    const currWave = applyMapDifficultyToWave(baseWave, curr);
+    assert.ok(
+      currWave.spawnInterval < prevWave.spawnInterval,
+      `${curr.id} spawnInterval (${currWave.spawnInterval}) must be faster than ${prev.id} (${prevWave.spawnInterval})`
+    );
+    assert.ok(
+      currWave.maxActiveZombies > prevWave.maxActiveZombies,
+      `${curr.id} maxActiveZombies (${currWave.maxActiveZombies}) must exceed ${prev.id} (${prevWave.maxActiveZombies})`
+    );
+  }
+
+  // Average spawn batch and chunk roam pack size must be strictly higher on top tiers than Standard
+  const stdBatch = computeMapSpawnBatch(ordered[0], 10, 0.2);
+  const topBatch = computeMapSpawnBatch(ordered[ordered.length - 1], 10, 0.2);
+  assert.ok(topBatch > stdBatch);
+
+  const stdPack = computeChunkRoamPackSize(ordered[0], 0.8);
+  const topPack = computeChunkRoamPackSize(ordered[ordered.length - 1], 0.8);
+  assert.ok(topPack > stdPack);
+});
+
 test('paid maps require individual purchase in Market before selection', () => {
   let profile = createInitialMarketProfile();
   assert.equal(isMapUnlocked('standard', profile.unlockedMapIds), true);

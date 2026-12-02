@@ -309,6 +309,7 @@ export interface RectObstacle {
   roofTone: number;
   floors: number;
   isSafeHouse?: boolean;
+  isRoadblock?: boolean;
   architecture?: ObstacleArchitecture;
   accentColor?: string;
 }

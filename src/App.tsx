@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type { User } from 'firebase/auth';
-import type { Timestamp } from 'firebase/firestore';
+import type { Timestamp } from 'firebase/firestore/lite';
 import { Clock, Play, ScanEye } from 'lucide-react';
 import { AccountLevelModal } from './components/AccountLevelModal';
 import { AchievementsModal } from './components/AchievementsModal';
@@ -16,9 +16,11 @@ import { GameOverModal, PauseModal } from './components/StatusModals';
 import { TitleScreen } from './components/TitleScreen';
 import { ZombieInspectModal } from './components/ZombieInspectModal';
 import {
+  completeGoogleRedirectSignIn,
   signInWithGoogle,
   signOutGoogle,
   subscribeToAuth,
+  subscribeToNativeAuthDeepLinks,
   testFirebaseConnection,
 } from './firebase';
 import {
@@ -448,9 +450,39 @@ export default function App() {
     []
   );
 
-  // Firebase connection test + Auth state listener
+  // Firebase connection test + Auth state listener + Redirect / Android Deep-Link completion
   useEffect(() => {
     void testFirebaseConnection();
+
+    void completeGoogleRedirectSignIn().catch((err) => {
+      const msg = err instanceof Error ? err.message : '';
+      if (msg.includes('popup-closed-by-user') || msg.includes('cancelled-popup-request')) {
+        setAuthError(getTranslations(settingsRef.current.language).authPopupClosed);
+      } else {
+        setAuthError(getTranslations(settingsRef.current.language).authErrorGeneric);
+      }
+    });
+
+    const unsubscribeNativeLinks = subscribeToNativeAuthDeepLinks({
+      onStart: () => {
+        setAuthError(null);
+        setAuthLoading(true);
+      },
+      onSuccess: () => {
+        setAuthError(null);
+        setAuthLoading(false);
+      },
+      onError: (err) => {
+        const msg = err instanceof Error ? err.message : '';
+        const tr = getTranslations(settingsRef.current.language);
+        if (msg.includes('popup-closed-by-user') || msg.includes('cancelled-popup-request')) {
+          setAuthError(tr.authPopupClosed);
+        } else {
+          setAuthError(tr.authErrorGeneric);
+        }
+        setAuthLoading(false);
+      },
+    });
 
     const unsubscribe = subscribeToAuth((nextUser) => {
       userRef.current = nextUser;
@@ -546,7 +578,10 @@ export default function App() {
       })();
     });
 
-    return () => unsubscribe();
+    return () => {
+      unsubscribeNativeLinks();
+      unsubscribe();
+    };
   }, [persistCloudProgress]);
 
   useEffect(() => {
@@ -719,7 +754,12 @@ export default function App() {
     setAuthError(null);
     setAuthLoading(true);
     try {
-      await signInWithGoogle();
+      const result = await signInWithGoogle(settingsRef.current.language);
+      if (result.pendingExternal) {
+        // Handed off to external browser (Android APK deep-link bridge) or redirect flow.
+        // Release the button spinner so the user isn't stuck if they cancel back manually.
+        setAuthLoading(false);
+      }
     } catch (err) {
       const msg = err instanceof Error ? err.message : '';
       if (msg.includes('popup-closed-by-user') || msg.includes('cancelled-popup-request')) {
@@ -1143,7 +1183,7 @@ export default function App() {
           ref={canvasRef}
           tabIndex={0}
           data-testid="game-canvas"
-          className={`block w-full h-full outline-none ${
+          className={`block w-full h-full outline-none touch-none select-none ${
             phase === 'playing' || phase === 'time_freeze' ? 'cursor-crosshair' : 'cursor-default'
           }`}
         />

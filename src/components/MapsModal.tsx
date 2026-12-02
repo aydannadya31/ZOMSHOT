@@ -168,6 +168,12 @@ export function MapsModal({
 
                       <div className="mt-3 pt-2.5 border-t border-[#282621] grid grid-cols-2 gap-x-3 gap-y-1.5 text-[11px]">
                         <div className="flex items-center justify-between text-[#a89e8c]">
+                          <span>{isTr ? 'Doğma Sıklığı' : 'Spawn Rate'}</span>
+                          <strong className="font-mono-num text-[#ffae66]">
+                            {m.spawnRateMult <= 1 ? (isTr ? 'Normal' : 'Normal') : `×${m.spawnRateMult.toFixed(2)}`}
+                          </strong>
+                        </div>
+                        <div className="flex items-center justify-between text-[#a89e8c]">
                           <span>{isTr ? 'Zombi Sayısı' : 'Zombie Count'}</span>
                           <strong className="font-mono-num text-[#f5edd8]">
                             ×{m.zombieCountMult.toFixed(2)}
@@ -177,12 +183,6 @@ export function MapsModal({
                           <span>{isTr ? 'Zombi Canı' : 'Zombie HP'}</span>
                           <strong className="font-mono-num text-[#f5edd8]">
                             ×{m.zombieHpMult.toFixed(2)}
-                          </strong>
-                        </div>
-                        <div className="flex items-center justify-between text-[#a89e8c]">
-                          <span>{isTr ? 'Hız / Hasar' : 'Speed / Dmg'}</span>
-                          <strong className="font-mono-num text-[#f2a05e]">
-                            ×{m.zombieSpeedMult.toFixed(2)} / ×{m.zombieDamageMult.toFixed(2)}
                           </strong>
                         </div>
                         <div className="flex items-center justify-between text-[#a89e8c]">

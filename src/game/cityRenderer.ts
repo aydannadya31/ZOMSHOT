@@ -2286,6 +2286,165 @@ export class CityRenderer {
     const y = o.y * S;
     const w = o.w;
     const h = o.h * S;
+
+    if (o.isRoadblock) {
+      const ext = 24;
+      const horizontal = w >= h;
+      const pulse = 0.55 + 0.45 * Math.sin(performance.now() * 0.0085 + (o.x + o.y) * 0.01);
+
+      ctx.save();
+      // Heavy ground cast shadow
+      ctx.fillStyle = 'rgba(5, 7, 10, 0.58)';
+      ctx.fillRect(x + 6, y + 6, w + 4, h + 4);
+
+      // Dark outer contour
+      ctx.fillStyle = '#101215';
+      ctx.fillRect(x - 2, y - ext - 2, w + 4, h + ext + 4);
+
+      // Front 3D extruded concrete face
+      ctx.fillStyle = '#4e545c';
+      ctx.fillRect(x, y + h - ext, w, ext);
+      ctx.fillStyle = '#383d44';
+      ctx.fillRect(x, y + h - 6, w, 6);
+
+      // Top concrete Jersey barrier deck
+      ctx.fillStyle = '#757c85';
+      ctx.fillRect(x, y - ext, w, h);
+      ctx.fillStyle = '#8b939c';
+      if (horizontal) {
+        ctx.fillRect(x + 3, y - ext + 3, w - 6, Math.max(5, h * 0.36));
+      } else {
+        ctx.fillRect(x + 3, y - ext + 3, Math.max(6, w * 0.38), h - 6);
+      }
+
+      // Concrete Jersey block vertical / horizontal segment joints
+      ctx.strokeStyle = 'rgba(20, 24, 28, 0.65)';
+      ctx.lineWidth = 2;
+      if (horizontal) {
+        for (let sx = x + 36; sx < x + w - 18; sx += 38) {
+          ctx.beginPath();
+          ctx.moveTo(sx, y - ext);
+          ctx.lineTo(sx, y + h);
+          ctx.stroke();
+        }
+      } else {
+        for (let sy = y - ext + 34; sy < y + h - 18; sy += 36) {
+          ctx.beginPath();
+          ctx.moveTo(x, sy);
+          ctx.lineTo(x + w, sy);
+          ctx.stroke();
+        }
+      }
+
+      // High-visibility diagonal yellow & black hazard caution stripes
+      ctx.save();
+      if (horizontal) {
+        const bandY = y + h - ext + 4;
+        const bandH = 12;
+        ctx.beginPath();
+        ctx.rect(x + 2, bandY, w - 4, bandH);
+        ctx.clip();
+        ctx.fillStyle = '#f2b824';
+        ctx.fillRect(x + 2, bandY, w - 4, bandH);
+        ctx.fillStyle = '#17191c';
+        for (let sx = x - 16; sx < x + w + 16; sx += 20) {
+          ctx.beginPath();
+          ctx.moveTo(sx, bandY + bandH);
+          ctx.lineTo(sx + 10, bandY + bandH);
+          ctx.lineTo(sx + 18, bandY);
+          ctx.lineTo(sx + 8, bandY);
+          ctx.closePath();
+          ctx.fill();
+        }
+      } else {
+        const bandX = x + 6;
+        const bandW = w - 12;
+        ctx.beginPath();
+        ctx.rect(bandX, y - ext + 4, bandW, h - 8);
+        ctx.clip();
+        ctx.fillStyle = '#f2b824';
+        ctx.fillRect(bandX, y - ext + 4, bandW, h - 8);
+        ctx.fillStyle = '#17191c';
+        for (let sy = y - ext - 16; sy < y + h + 16; sy += 20) {
+          ctx.beginPath();
+          ctx.moveTo(bandX, sy + 10);
+          ctx.lineTo(bandX, sy + 20);
+          ctx.lineTo(bandX + bandW, sy + 10);
+          ctx.lineTo(bandX + bandW, sy);
+          ctx.closePath();
+          ctx.fill();
+        }
+      }
+      ctx.restore();
+
+      // Barbed wire steel X-coils across top of barricade
+      ctx.strokeStyle = '#c4ccd4';
+      ctx.lineWidth = 1.4;
+      if (horizontal) {
+        const wireY = y - ext + h * 0.45;
+        ctx.beginPath();
+        for (let wx = x + 10; wx < x + w - 16; wx += 18) {
+          ctx.moveTo(wx, wireY - 6);
+          ctx.lineTo(wx + 14, wireY + 6);
+          ctx.moveTo(wx + 14, wireY - 6);
+          ctx.lineTo(wx, wireY + 6);
+        }
+        ctx.stroke();
+      } else {
+        const wireX = x + w * 0.5;
+        ctx.beginPath();
+        for (let wy = y - ext + 12; wy < y - ext + h - 16; wy += 18) {
+          ctx.moveTo(wireX - 8, wy);
+          ctx.lineTo(wireX + 8, wy + 14);
+          ctx.moveTo(wireX + 8, wy);
+          ctx.lineTo(wireX - 8, wy + 14);
+        }
+        ctx.stroke();
+      }
+
+      // Red/white road-closed warning sign plate
+      const midX = x + w * 0.5;
+      const midY = y - ext + h * 0.5;
+      ctx.fillStyle = '#1b1d21';
+      ctx.fillRect(midX - 38, midY - 9, 76, 18);
+      ctx.strokeStyle = '#e8483c';
+      ctx.lineWidth = 1.6;
+      ctx.strokeRect(midX - 38, midY - 9, 76, 18);
+      ctx.font = '800 10px "Barlow Condensed", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#ffe3b3';
+      ctx.fillText('YOL KAPALI', midX, midY + 0.5);
+
+      // Pulsing amber warning beacons on both ends of the roadblock
+      const beacons = horizontal
+        ? [
+            { bx: x + 20, by: y - ext + 6 },
+            { bx: x + w - 20, by: y - ext + 6 },
+          ]
+        : [
+            { bx: x + w * 0.5, by: y - ext + 16 },
+            { bx: x + w * 0.5, by: y - ext + h - 16 },
+          ];
+      for (const b of beacons) {
+        const grad = ctx.createRadialGradient(b.bx, b.by, 1, b.bx, b.by, 16);
+        grad.addColorStop(0, `rgba(255, 188, 46, ${0.82 * pulse})`);
+        grad.addColorStop(1, 'rgba(255, 120, 20, 0)');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(b.bx, b.by, 16, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = '#ffcb47';
+        ctx.beginPath();
+        ctx.arc(b.bx, b.by, 4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      ctx.restore();
+      return;
+    }
+
     const ext = 14;
 
     ctx.fillStyle = '#141517';

@@ -661,6 +661,20 @@ export function generateCityChunk(
   const chunkHasSafeHouse = isSpawnChunk || hashCoords(cx, cy, worldSeed + 4123) % 3 === 0;
   const safeHouseCorner = isSpawnChunk ? 0 : hashCoords(cx, cy, worldSeed + 7121) % 4;
 
+  // Deterministic impassable full-width roadblock barricades on some city road arms.
+  // Checkerboard ownership (even chunks may block East arm; odd chunks may block South arm)
+  // plus open 3x3 anchor intersections mathematically guarantees every intersection has
+  // >= 2 open exits and global connectivity with zero trapped pockets while forcing real detours.
+  const parity = (((cx + cy) % 2) + 2) % 2;
+  const rbHash = hashCoords(cx, cy, worldSeed ^ mapSpec.worldSeedSalt ^ 0x51a7);
+  const isAnchorIntersection = cx % 3 === 0 && cy % 3 === 0;
+  const roadblockArm: 'east' | 'south' | null =
+    !isSpawnChunk && !isAnchorIntersection && rbHash % 100 < 44
+      ? parity === 0
+        ? 'east'
+        : 'south'
+      : null;
+
   const baseBuildingChance =
     district === 'courtyard' ? 0.38 : district === 'avenue' ? 0.68 : 0.84;
   const buildingChance = Math.max(0.28, Math.min(0.94, baseBuildingChance + mapSpec.buildingDensityBias));
@@ -668,6 +682,10 @@ export function generateCityChunk(
   for (let i = 0; i < corners.length; i++) {
     const corner = corners[i];
     const isSafeCorner = chunkHasSafeHouse && i === safeHouseCorner;
+    // Guarantee solid flanking buildings on both sides of a roadblock so players cannot cut around it
+    const flanksRoadblock =
+      (roadblockArm === 'east' && (i === 1 || i === 3)) ||
+      (roadblockArm === 'south' && (i === 2 || i === 3));
     populateMapCorner({
       mapId,
       cornerX: corner.x,
@@ -677,10 +695,37 @@ export function generateCityChunk(
       cx,
       cy,
       isSafeCorner,
-      buildingChance,
+      buildingChance: flanksRoadblock ? 1.0 : buildingChance,
       rand,
       obstacles,
       props,
+    });
+  }
+
+  // Place full-width impassable street roadblock spanning road + sidewalk margins into flanking buildings
+  if (roadblockArm === 'east') {
+    obstacles.push({
+      x: ox + CHUNK_SIZE - 88,
+      y: oy + blockSize - 38,
+      w: 42,
+      h: ROAD_WIDTH + 76,
+      kind: 'barricade',
+      isRoadblock: true,
+      variant: rbHash % 3,
+      roofTone: 0,
+      floors: 1,
+    });
+  } else if (roadblockArm === 'south') {
+    obstacles.push({
+      x: ox + blockSize - 38,
+      y: oy + CHUNK_SIZE - 88,
+      w: ROAD_WIDTH + 76,
+      h: 42,
+      kind: 'barricade',
+      isRoadblock: true,
+      variant: rbHash % 3,
+      roofTone: 0,
+      floors: 1,
     });
   }
 
@@ -864,22 +909,18 @@ export function getChunkVehicleSpecs(
   const oy = chunk.cy * CHUNK_SIZE;
 
   if (cx === 0 && cy === 0) {
-    // Starter chunk features the Turkish POLIS cruiser on the eastbound avenue & a Yellow Taxi south
+    // Starter chunk features a single Turkish POLIS cruiser on the eastbound avenue
     const specs: Array<{ x: number; y: number; angle: number; variant: number }> = [];
     const sx = ox + CHUNK_SIZE * 0.5 + 104;
     const sy = oy + CHUNK_SIZE * 0.5 + 8;
     if (!pointCollidesWithObstacles(sx, sy, 44, chunk.obstacles)) {
       specs.push({ x: sx, y: sy, angle: 0, variant: 7 }); // POLİS Aracı
     }
-    const tx = ox + CHUNK_SIZE * 0.5 - 122;
-    const ty = oy + CHUNK_SIZE * 0.5 + 16;
-    if (!pointCollidesWithObstacles(tx, ty, 44, chunk.obstacles)) {
-      specs.push({ x: tx, y: ty, angle: Math.PI, variant: 1 }); // Sarı Taksi
-    }
     return specs;
   }
 
-  if (rand() > 0.78) return [];
+  // Reduced to 1/4 of original 78% spawn density (~19.5% of chunks) so streets feel less cluttered
+  if (rand() > 0.195) return [];
 
   // Higher chunk distance unlocks more heavy armored war rigs (variants 8..14) alongside street vehicles (0..7)
   const distChunks = Math.abs(cx) + Math.abs(cy);

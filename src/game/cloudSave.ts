@@ -4,8 +4,6 @@ import {
   collection,
   doc,
   getDoc,
-  getDocFromCache,
-  getDocFromServer,
   getDocs,
   limit,
   orderBy,
@@ -13,7 +11,7 @@ import {
   serverTimestamp,
   setDoc,
   updateDoc,
-} from 'firebase/firestore';
+} from 'firebase/firestore/lite';
 import { db, handleFirestoreError, isFirestoreOfflineError, OperationType } from '../firebase';
 import {
   MAX_ACCOUNT_LEVEL,
@@ -150,21 +148,7 @@ export async function loadUserCloudSave(user: User): Promise<CloudUserSave | nul
   const docPath = `users/${user.uid}`;
   try {
     const userRef = doc(db, 'users', user.uid);
-    let snap;
-    try {
-      snap = await getDoc(userRef);
-    } catch (readErr) {
-      if (isFirestoreOfflineError(readErr)) {
-        try {
-          snap = await getDocFromCache(userRef);
-        } catch {
-          console.warn('Cloud save unavailable while offline; continuing with local save.');
-          return null;
-        }
-      } else {
-        throw readErr;
-      }
-    }
+    const snap = await getDoc(userRef);
     if (!snap.exists()) return null;
     const d = snap.data();
 
@@ -450,19 +434,11 @@ export async function syncUserCloudSave(
 
     const readServerUserMeta = async (): Promise<{ exists: boolean; createdAt: Timestamp | null }> => {
       const userRef = doc(firestore, 'users', user.uid);
-      try {
-        const serverSnap = await getDocFromServer(userRef);
-        if (serverSnap.exists()) {
-          return { exists: true, createdAt: asValidTimestamp(serverSnap.data()?.createdAt) };
-        }
-        return { exists: false, createdAt: null };
-      } catch {
-        const fallbackSnap = await getDoc(userRef);
-        if (fallbackSnap.exists()) {
-          return { exists: true, createdAt: asValidTimestamp(fallbackSnap.data()?.createdAt) };
-        }
-        return { exists: false, createdAt: null };
+      const serverSnap = await getDoc(userRef);
+      if (serverSnap.exists()) {
+        return { exists: true, createdAt: asValidTimestamp(serverSnap.data()?.createdAt) };
       }
+      return { exists: false, createdAt: null };
     };
 
     try {

@@ -251,7 +251,7 @@ export const FEMALE_SURVIVORS: HouseSurvivorProfile[] = [
     greeting:
       'Sonunda yaşayan birini görmek ne güzel... Bu binayı haftalardır güçlendiriyordum, senin için ayırdığım özel bir zırh paketim var.',
     kissReply:
-      'İçim ısındı... Bu özel kalkan ve sağlık paketini al, dışarıda kendine mutlaka dikkat et!',
+      'Elbette! Bu özel kalkan ve sağlık paketini senin için ayırdım, dışarıda kendine mutlaka dikkat et!',
     giftCategory: 'shield',
     secondaryCategory: 'health',
     giftTitle: 'Defne’nin Güçlü Zırh ve Şifa Paketi',
@@ -265,7 +265,7 @@ export const FEMALE_SURVIVORS: HouseSurvivorProfile[] = [
     greeting:
       'Kapıyı tıklattığında çok korktum ama sensin... Çantamda yüksek doz adrenalin ve özel can serumları sakladım.',
     kissReply:
-      'Beni yalnız bırakmadığın için teşekkürler... Serumlar ve hız takviyesi artık senin!',
+      'Buyur, hepsi senin için hazırlandı! Serumlar ve hız takviyesi artık senin!',
     giftCategory: 'health',
     secondaryCategory: 'speed',
     giftTitle: 'Selin’in Güçlü Adrenalin ve Serum Kiti',
@@ -279,7 +279,7 @@ export const FEMALE_SURVIVORS: HouseSurvivorProfile[] = [
     greeting:
       'Sıcak bir çay demlemiştim, tam zamanında geldin. Yaralılar için sakladığım en sağlam medikal kalkan bende.',
     kissReply:
-      'Bu gece umut yeniden yeşerdi. En güçlü iyileştirme ve koruma kalkanımı sana emanet ediyorum.',
+      'Şehri kurtaran bir avcıya seve seve veririm. En güçlü iyileştirme ve koruma kalkanımı sana emanet ediyorum.',
     giftCategory: 'health',
     secondaryCategory: 'shield',
     giftTitle: 'Zeynep’in Sahra Şifa ve Koruma Sandığı',
@@ -293,7 +293,7 @@ export const FEMALE_SURVIVORS: HouseSurvivorProfile[] = [
     greeting:
       'Silahının sesini sokaktan duydum! Burada özel namlu parçaları ve yüksek kaliteli cephane biriktirmiştim.',
     kissReply:
-      'Gülümsemen her şeye bedel... Bu özel modifiye parçalarıyla zombilere şans tanıma!',
+      'Al bakalım, atölyedeki en iyi parçalar bunlar! Bu özel modifiye parçalarıyla zombilere şans tanıma!',
     giftCategory: 'weapon',
     secondaryCategory: 'shield',
     giftTitle: 'Aylin’in Özel Modifiye Silah Sandığı',
@@ -307,7 +307,7 @@ export const FEMALE_SURVIVORS: HouseSurvivorProfile[] = [
     greeting:
       'Çatıdan indiğini görünce hemen feneri yaktım! Şehrin en gizli zulasından topladığım hız ve silah paketim hazır.',
     kissReply:
-      'Tekrar karşılaşacağız, söz ver! Bu güçlü paket seni gecenin en hızlı avcısı yapacak.',
+      'İşte gizli zulamın hediyesi! Bu güçlü paket seni gecenin en hızlı avcısı yapacak.',
     giftCategory: 'speed',
     secondaryCategory: 'weapon',
     giftTitle: 'Ece’nin Gizli Kaşif ve Silah Zulası',
@@ -327,7 +327,7 @@ export const MALE_SURVIVORS: HouseSurvivorProfile[] = [
     greeting:
       'İyi ki geldin, günlerdir tek bir dost yüz görmemiştim. Senin için güçlendirilmiş çelik kalkan ve ilk yardım çantası hazırladım.',
     kissReply:
-      'Varlığın bana yeniden güç verdi. Bu özel koruma paketiyle dışarıda hep güvende kal!',
+      'İstemen yeterli! Bu özel koruma paketiyle dışarıda hep güvende kal!',
     giftCategory: 'shield',
     secondaryCategory: 'health',
     giftTitle: 'Emre’nin Güçlü Çelik Kalkan Paketi',
@@ -341,7 +341,7 @@ export const MALE_SURVIVORS: HouseSurvivorProfile[] = [
     greeting:
       'Telsizde adım seslerini takip ettim, kapıyı senin için araladım. Özel keskin nişancı mühimmatım ve çeviklik ekipmanım burada.',
     kissReply:
-      'Bunu hiç unutmayacağım... En özel mühimmatım ve hız ekipmanım artık seninle!',
+      'Bunu senin gibi bir avcı için saklamıştım! En özel mühimmatım ve hız ekipmanım artık seninle!',
     giftCategory: 'speed',
     secondaryCategory: 'weapon',
     giftTitle: 'Kerem’in Gece İzcisi Mühimmat Paketi',
@@ -355,7 +355,7 @@ export const MALE_SURVIVORS: HouseSurvivorProfile[] = [
     greeting:
       'Böyle cesur bir avcıyı bu dairede görmek büyük şans. Kilitli kasamda askeri sınıf silah ve zırh güçlendiricisi var.',
     kissReply:
-      'Şimdi içim rahat... Bu askeri güçlendirici paketle ana boss bile karşında duramayacak!',
+      'Kasayı açtım, hepsi senin! Bu askeri güçlendirici paketle ana boss bile karşında duramayacak!',
     giftCategory: 'weapon',
     secondaryCategory: 'shield',
     giftTitle: 'Mert’in Askeri Cephane ve Zırh Kasası',
@@ -369,7 +369,7 @@ export const MALE_SURVIVORS: HouseSurvivorProfile[] = [
     greeting:
       'Sakin ol, burası tamamen güvenli. Evdeki malzemelerle özel iyileştirme serumu ve yüksek enerjili fişek hazırladım.',
     kissReply:
-      'Kalbim yerinden çıkacak gibi... Bütün formüllerim ve destek paketim senin olsun!',
+      'Memnuniyetle! Hazırladığım bütün formüller ve destek paketi senin olsun!',
     giftCategory: 'health',
     secondaryCategory: 'weapon',
     giftTitle: 'Burak’ın Özel Formül ve Silah Paketi',
@@ -383,7 +383,7 @@ export const MALE_SURVIVORS: HouseSurvivorProfile[] = [
     greeting:
       'Yağmur altında çatıya çıktığını pencereden gördüm. Senin gibi biri için sakladığım en hızlı ekipman ve can kiti burada.',
     kissReply:
-      'Güvende dönmeni bekleyeceğim... Bu güçlü sürpriz hediye seni sokaklarda yenilmez kılacak!',
+      'Hemen teslim ediyorum! Bu güçlü sürpriz hediye seni sokaklarda yenilmez kılacak!',
     giftCategory: 'speed',
     secondaryCategory: 'health',
     giftTitle: 'Arda’nın Güçlü Hız ve Can Kiti',
