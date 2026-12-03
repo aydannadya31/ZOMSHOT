@@ -47,6 +47,8 @@ import {
 } from './settings';
 import {
   CHUNK_SIZE,
+  canPlaceBarricadeAt,
+  computeBarricadePlacement,
   findOpenSpotsInChunk,
   generateCityChunk,
   getChunkChronoWatchSpec,
@@ -349,6 +351,8 @@ export class GameEngine {
   private explosiveBarrels = new Map<string, ExplosiveBarrel[]>();
   private playerBarricades: PlayerBarricade[] = [];
   private materials = 2;
+  private barricadePlacementMode = false;
+  private barricadeOrientationOverride: boolean | null = null;
   private nearbySafeHouse: RectObstacle | null = null;
   private isRestingOnRoof = false;
   private restingBuilding: RectObstacle | null = null;
@@ -2132,33 +2136,83 @@ export class GameEngine {
     this.returnToTitle();
   }
 
-  public placeBarricade(): boolean {
-    if (this.phase !== 'playing' || this.isRestingOnRoof || this.activeVehicle || this.materials <= 0) {
+  public toggleBarricadePlacementMode(force?: boolean): boolean {
+    const target = force !== undefined ? force : !this.barricadePlacementMode;
+    if (!target) {
+      if (this.barricadePlacementMode || this.barricadeOrientationOverride !== null) {
+        this.barricadePlacementMode = false;
+        this.barricadeOrientationOverride = null;
+        this.pushHudSnapshot();
+      }
       return false;
     }
-    this.sound.unlock();
-    const p = this.player;
-    const horizontal = Math.abs(Math.sin(p.aimAngle)) > Math.abs(Math.cos(p.aimAngle));
-    const w = horizontal ? 72 : 26;
-    const h = horizontal ? 26 : 72;
 
-    const distances = [58, 38];
-    let placedX: number | null = null;
-    let placedY: number | null = null;
-
-    for (const d of distances) {
-      const cx = p.x + Math.cos(p.aimAngle) * d;
-      const cy = p.y + Math.sin(p.aimAngle) * d;
-      const obs = this.getNearbyObstacles(cx, cy);
-      if (!pointCollidesWithObstacles(cx, cy, 18, obs)) {
-        placedX = cx - w * 0.5;
-        placedY = cy - h * 0.5;
-        break;
+    if (
+      this.phase !== 'playing' ||
+      this.isRestingOnRoof ||
+      this.activeVehicle ||
+      this.activeHouseInterior ||
+      this.materials <= 0
+    ) {
+      if (this.barricadePlacementMode) {
+        this.barricadePlacementMode = false;
+        this.barricadeOrientationOverride = null;
+        this.pushHudSnapshot();
       }
+      return false;
     }
 
-    if (placedX === null || placedY === null) {
-      this.addFloatingText(p.x, p.y - 34, 'YER UYGUN DEĞİL', '#f2a154', 0.92);
+    this.sound.unlock();
+    this.barricadePlacementMode = true;
+    this.barricadeOrientationOverride = null;
+    this.mouseDown = false;
+    this.touchMoveX = 0;
+    this.touchMoveY = 0;
+    this.pushHudSnapshot();
+    return true;
+  }
+
+  public placeBarricadeAtScreen(
+    clientX: number,
+    clientY: number,
+    keepModeOpen = false
+  ): boolean {
+    const worldPt = this.screenToWorld(clientX, clientY);
+    return this.placeBarricadeAtWorld(worldPt.x, worldPt.y, keepModeOpen);
+  }
+
+  public placeBarricadeAtWorld(
+    worldX: number,
+    worldY: number,
+    keepModeOpen = false
+  ): boolean {
+    if (
+      this.phase !== 'playing' ||
+      this.isRestingOnRoof ||
+      this.activeVehicle ||
+      this.activeHouseInterior ||
+      this.materials <= 0
+    ) {
+      if (this.barricadePlacementMode) {
+        this.barricadePlacementMode = false;
+        this.barricadeOrientationOverride = null;
+        this.pushHudSnapshot();
+      }
+      return false;
+    }
+
+    this.sound.unlock();
+    const p = this.player;
+    const box = computeBarricadePlacement(
+      worldX,
+      worldY,
+      p.x,
+      p.y,
+      this.barricadeOrientationOverride
+    );
+    const obs = this.getNearbyObstacles(box.cx, box.cy);
+    if (!canPlaceBarricadeAt(box, obs)) {
+      this.addFloatingText(box.cx, box.cy - 22, 'YER UYGUN DEĞİL', '#f2a154', 0.92);
       return false;
     }
 
@@ -2168,19 +2222,19 @@ export class GameEngine {
     }
     this.playerBarricades.push({
       id: this.nextEntityId++,
-      x: placedX,
-      y: placedY,
-      w,
-      h,
+      x: box.x,
+      y: box.y,
+      w: box.w,
+      h: box.h,
       hp: 135,
       maxHp: 135,
-      horizontal,
+      horizontal: box.horizontal,
       hitFlash: 0,
     });
 
     this.burstParticles(
-      placedX + w * 0.5,
-      placedY + h * 0.5,
+      box.cx,
+      box.cy,
       10,
       ['#c9a06a', '#8c643f', '#e8b43c', '#5c666e'],
       45,
@@ -2190,10 +2244,31 @@ export class GameEngine {
       0.18,
       0.38
     );
-    this.addFloatingText(placedX + w * 0.5, placedY - 12, 'BARİKAT KURULDU!', '#7be8f5', 0.98);
+    this.addFloatingText(box.cx, box.y - 12, 'BARİKAT KURULDU!', '#7be8f5', 0.98);
     this.sound.playUpgradeBuy();
+
+    if (!keepModeOpen || this.materials <= 0) {
+      this.barricadePlacementMode = false;
+      this.barricadeOrientationOverride = null;
+    }
     this.pushHudSnapshot();
     return true;
+  }
+
+  public placeBarricade(): boolean {
+    if (
+      this.phase !== 'playing' ||
+      this.isRestingOnRoof ||
+      this.activeVehicle ||
+      this.activeHouseInterior ||
+      this.materials <= 0
+    ) {
+      return false;
+    }
+    const p = this.player;
+    const cx = p.x + Math.cos(p.aimAngle) * 58;
+    const cy = p.y + Math.sin(p.aimAngle) * 58;
+    return this.placeBarricadeAtWorld(cx, cy, false);
   }
 
   public toggleRoofRest(): boolean {
@@ -2289,6 +2364,8 @@ export class GameEngine {
       this.roofExitY = this.player.y;
       this.restingBuilding = this.nearbySafeHouse;
       this.isRestingOnRoof = true;
+      this.barricadePlacementMode = false;
+      this.barricadeOrientationOverride = null;
       this.clearInputs();
       for (let i = 0; i < this.zombies.length; i++) {
         const z = this.zombies[i];
@@ -2455,6 +2532,8 @@ export class GameEngine {
   private enterVehicle(v: DrivableVehicle): void {
     this.activeVehicle = v;
     this.nearbyVehicle = null;
+    this.barricadePlacementMode = false;
+    this.barricadeOrientationOverride = null;
     this.player.x = v.x;
     this.player.y = v.y;
     this.player.vx = 0;
@@ -2600,6 +2679,10 @@ export class GameEngine {
   private setPhase(next: GamePhase, summary: RunSummary | null): void {
     this.phase = next;
     const activePlay = next === 'playing';
+    if (!activePlay) {
+      this.barricadePlacementMode = false;
+      this.barricadeOrientationOverride = null;
+    }
     this.sound.setAmbienceActive(activePlay);
     if (!activePlay) {
       this.sound.updateVehicleEngine(false, 0, 1);
@@ -2635,6 +2718,11 @@ export class GameEngine {
     }
 
     if (code === 'Escape' || code === 'KeyP') {
+      if (code === 'Escape' && this.phase === 'playing' && this.barricadePlacementMode) {
+        e.preventDefault();
+        this.toggleBarricadePlacementMode(false);
+        return;
+      }
       if (this.phase === 'playing' || this.phase === 'paused') {
         e.preventDefault();
         this.togglePause();
@@ -2691,12 +2779,30 @@ export class GameEngine {
           this.enterSafeHouseInterior();
           return;
         }
-        this.placeBarricade();
+        this.toggleBarricadePlacementMode();
         return;
       }
       if (code === 'KeyB') {
         e.preventDefault();
-        this.placeBarricade();
+        this.toggleBarricadePlacementMode();
+        return;
+      }
+      if (code === 'KeyR' && this.barricadePlacementMode) {
+        e.preventDefault();
+        const worldPt = this.hasMouseMoved
+          ? this.screenToWorld(this.mouseClientX, this.mouseClientY)
+          : {
+              x: this.player.x + Math.cos(this.player.aimAngle) * 58,
+              y: this.player.y + Math.sin(this.player.aimAngle) * 58,
+            };
+        const current = computeBarricadePlacement(
+          worldPt.x,
+          worldPt.y,
+          this.player.x,
+          this.player.y,
+          this.barricadeOrientationOverride
+        );
+        this.barricadeOrientationOverride = !current.horizontal;
         return;
       }
       if (code === 'KeyF') {
@@ -2726,9 +2832,23 @@ export class GameEngine {
     this.keysPressed.delete(e.code);
   };
 
-  private onTouchStart = () => {
+  private onTouchStart = (e: TouchEvent) => {
     this.isTouchDevice = true;
     this.lastTouchInputAt = performance.now();
+
+    if (
+      this.phase === 'playing' &&
+      this.barricadePlacementMode &&
+      !this.isRestingOnRoof &&
+      !this.activeVehicle &&
+      !this.activeHouseInterior &&
+      e.target === this.canvas
+    ) {
+      const touch = e.changedTouches[0];
+      if (touch) {
+        this.placeBarricadeAtScreen(touch.clientX, touch.clientY, false);
+      }
+    }
   };
 
   private onMouseMove = (e: MouseEvent) => {
@@ -2740,8 +2860,18 @@ export class GameEngine {
   };
 
   private onMouseDown = (e: MouseEvent) => {
-    if (e.button !== 0) return;
     if (e.target !== this.canvas) return;
+
+    if (
+      e.button === 2 &&
+      this.phase === 'playing' &&
+      this.barricadePlacementMode
+    ) {
+      this.toggleBarricadePlacementMode(false);
+      return;
+    }
+
+    if (e.button !== 0) return;
 
     if (this.phase === 'time_freeze' && !this.zombieInspection) {
       const worldPt = this.screenToWorld(e.clientX, e.clientY);
@@ -2769,7 +2899,20 @@ export class GameEngine {
     this.mouseClientX = e.clientX;
     this.mouseClientY = e.clientY;
     this.hasMouseMoved = true;
+
+    if (this.barricadePlacementMode) {
+      this.placeBarricadeAtScreen(e.clientX, e.clientY, e.shiftKey);
+      return;
+    }
+
     this.mouseDown = true;
+  };
+
+  private onContextMenu = (e: MouseEvent) => {
+    if (this.phase === 'playing' && this.barricadePlacementMode) {
+      e.preventDefault();
+      this.toggleBarricadePlacementMode(false);
+    }
   };
 
   private onMouseUp = (e: MouseEvent) => {
@@ -2796,6 +2939,7 @@ export class GameEngine {
     window.addEventListener('mousemove', this.onMouseMove);
     window.addEventListener('mousedown', this.onMouseDown);
     window.addEventListener('mouseup', this.onMouseUp);
+    this.canvas.addEventListener('contextmenu', this.onContextMenu);
     window.addEventListener('blur', this.onWindowBlur);
     document.addEventListener('visibilitychange', this.onVisibilityChange);
 
@@ -2813,6 +2957,7 @@ export class GameEngine {
     window.removeEventListener('mousemove', this.onMouseMove);
     window.removeEventListener('mousedown', this.onMouseDown);
     window.removeEventListener('mouseup', this.onMouseUp);
+    this.canvas.removeEventListener('contextmenu', this.onContextMenu);
     window.removeEventListener('blur', this.onWindowBlur);
     document.removeEventListener('visibilitychange', this.onVisibilityChange);
     window.removeEventListener('resize', this.handleResize);
@@ -5626,6 +5771,7 @@ export class GameEngine {
       chestToast: this.activeToast,
       materials: this.materials,
       activeBarricadeCount: this.playerBarricades.length,
+      barricadePlacementMode: this.barricadePlacementMode,
       nearSafeHouse: this.nearbySafeHouse !== null,
       isRestingOnRoof: this.isRestingOnRoof,
       houseInterior: this.activeHouseInterior
@@ -6068,6 +6214,82 @@ export class GameEngine {
       drawList.push({
         sortY: bar.y + bar.h,
         draw: () => this.cityRenderer.renderPlayerBarricade3D(ctx, bar),
+      });
+    }
+
+    // 2b. Live mouse-cursor ghost preview while Web barricade placement mode is active
+    if (
+      this.phase === 'playing' &&
+      this.barricadePlacementMode &&
+      !this.isTouchDevice &&
+      this.hasMouseMoved &&
+      !this.isRestingOnRoof &&
+      !this.activeVehicle &&
+      !this.activeHouseInterior &&
+      this.materials > 0
+    ) {
+      const worldPt = this.screenToWorld(this.mouseClientX, this.mouseClientY);
+      const preview = computeBarricadePlacement(
+        worldPt.x,
+        worldPt.y,
+        this.player.x,
+        this.player.y,
+        this.barricadeOrientationOverride
+      );
+      const previewValid = canPlaceBarricadeAt(
+        preview,
+        this.getNearbyObstacles(preview.cx, preview.cy)
+      );
+      drawList.push({
+        sortY: preview.y + preview.h + 1,
+        draw: () => {
+          const S = WORLD_PERSPECTIVE_Y;
+          const py = preview.y * S;
+          const ph = preview.h * S;
+          const ext = 20;
+          const pulse = 0.72 + Math.sin(this.worldTime * 8) * 0.16;
+
+          ctx.save();
+          // Ground footprint shadow/glow
+          ctx.fillStyle = previewValid
+            ? `rgba(88, 232, 255, ${(0.22 * pulse).toFixed(3)})`
+            : `rgba(255, 74, 74, ${(0.24 * pulse).toFixed(3)})`;
+          ctx.fillRect(preview.x - 4, py - 3, preview.w + 8, ph + 6);
+
+          // Front vertical extrusion face
+          ctx.fillStyle = previewValid
+            ? 'rgba(42, 168, 196, 0.42)'
+            : 'rgba(196, 48, 48, 0.42)';
+          ctx.fillRect(preview.x, py + ph - ext, preview.w, ext);
+
+          // Top surface
+          ctx.fillStyle = previewValid
+            ? 'rgba(110, 238, 255, 0.34)'
+            : 'rgba(255, 92, 92, 0.34)';
+          ctx.fillRect(preview.x, py - ext, preview.w, ph);
+
+          // Crisp dashed outline on top & footprint
+          ctx.strokeStyle = previewValid ? '#7df2ff' : '#ff6b6b';
+          ctx.lineWidth = 2;
+          ctx.setLineDash([6, 4]);
+          ctx.strokeRect(preview.x, py - ext, preview.w, ph);
+          ctx.strokeRect(preview.x, py, preview.w, ph);
+          ctx.setLineDash([]);
+
+          if (!previewValid) {
+            const cx = preview.cx;
+            const cy = py - ext + ph * 0.5;
+            ctx.strokeStyle = '#ff9c9c';
+            ctx.lineWidth = 2.4;
+            ctx.beginPath();
+            ctx.moveTo(cx - 8, cy - 8);
+            ctx.lineTo(cx + 8, cy + 8);
+            ctx.moveTo(cx + 8, cy - 8);
+            ctx.lineTo(cx - 8, cy + 8);
+            ctx.stroke();
+          }
+          ctx.restore();
+        },
       });
     }
 

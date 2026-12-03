@@ -1038,6 +1038,78 @@ export function pointCollidesWithObstacles(
   return false;
 }
 
+export const BARRICADE_LONG_SIDE = 72;
+export const BARRICADE_SHORT_SIDE = 26;
+
+export interface BarricadePlacementBox {
+  cx: number;
+  cy: number;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  horizontal: boolean;
+}
+
+/**
+ * Computes the world-space barricade rectangle centered at (targetX, targetY).
+ * By default it orients perpendicular to the player->target direction so the
+ * barricade forms a blocking wall across the lane; callers may override orientation.
+ */
+export function computeBarricadePlacement(
+  targetX: number,
+  targetY: number,
+  playerX: number,
+  playerY: number,
+  orientationOverride: boolean | null = null
+): BarricadePlacementBox {
+  const dx = targetX - playerX;
+  const dy = targetY - playerY;
+  const horizontal =
+    orientationOverride !== null ? orientationOverride : Math.abs(dy) >= Math.abs(dx);
+  const w = horizontal ? BARRICADE_LONG_SIDE : BARRICADE_SHORT_SIDE;
+  const h = horizontal ? BARRICADE_SHORT_SIDE : BARRICADE_LONG_SIDE;
+  return {
+    cx: targetX,
+    cy: targetY,
+    x: targetX - w * 0.5,
+    y: targetY - h * 0.5,
+    w,
+    h,
+    horizontal,
+  };
+}
+
+/**
+ * Checks whether a barricade centered at placement fits without colliding
+ * with static buildings or obstacles along its center and both outer ends.
+ */
+export function canPlaceBarricadeAt(
+  placement: BarricadePlacementBox,
+  obstacles: RectObstacle[]
+): boolean {
+  if (pointCollidesWithObstacles(placement.cx, placement.cy, 15, obstacles)) {
+    return false;
+  }
+  const endOffset = (BARRICADE_LONG_SIDE - BARRICADE_SHORT_SIDE) * 0.5;
+  if (placement.horizontal) {
+    if (pointCollidesWithObstacles(placement.cx - endOffset, placement.cy, 11, obstacles)) {
+      return false;
+    }
+    if (pointCollidesWithObstacles(placement.cx + endOffset, placement.cy, 11, obstacles)) {
+      return false;
+    }
+  } else {
+    if (pointCollidesWithObstacles(placement.cx, placement.cy - endOffset, 11, obstacles)) {
+      return false;
+    }
+    if (pointCollidesWithObstacles(placement.cx, placement.cy + endOffset, 11, obstacles)) {
+      return false;
+    }
+  }
+  return true;
+}
+
 /**
  * Resolves circle-vs-AABB collision smoothly so player and zombies slide along walls
  * without snagging on building corners.

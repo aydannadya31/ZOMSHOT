@@ -1092,12 +1092,46 @@ export function GameHUD({
         </div>
       )}
 
+      {/* Barricade Placement Mode Banner (Web click / Android touch-to-place cue) */}
+      {hud.barricadePlacementMode && !hud.houseInterior && !hud.isRestingOnRoof && !hud.inVehicle && (
+        <div
+          data-testid="barricade-mode-banner"
+          className="pointer-events-auto absolute bottom-[96px] md:bottom-20 short:bottom-[82px] left-1/2 -translate-x-1/2 z-20 flex items-center gap-2 bg-[#0d2833]/94 border border-[#72ebff] rounded-md px-2.5 sm:px-3.5 py-1.5 shadow-[0_8px_24px_rgba(0,0,0,0.75),0_0_18px_rgba(88,232,255,0.3)] max-w-[92vw]"
+        >
+          <span className="inline-block w-2 h-2 rounded-full bg-[#72ebff] animate-pulse shrink-0" />
+          <span className="text-[11px] sm:text-xs font-semibold text-[#e6fbff] leading-tight">
+            <span className="sm:hidden">
+              {isTr
+                ? 'Barikat koymak istediğin yere dokun'
+                : 'Tap map to place barricade'}
+            </span>
+            <span className="hidden sm:inline">
+              {isTr
+                ? 'Barikat için haritada tıkla · R: Döndür · Sağ Tık/ESC: İptal'
+                : 'Click map to place barricade · R: Rotate · Right-Click/ESC: Cancel'}
+            </span>
+          </span>
+          <button
+            type="button"
+            tabIndex={-1}
+            data-testid="cancel-barricade-mode"
+            onClick={(e) => {
+              e.currentTarget.blur();
+              onPlaceBarricade();
+            }}
+            className="px-2 py-0.5 rounded bg-[#233942] hover:bg-[#2f4c58] border border-[#72ebff]/60 text-[10px] sm:text-xs font-bold text-[#d8f9ff] cursor-pointer shrink-0"
+          >
+            {isTr ? 'İptal' : 'Cancel'}
+          </button>
+        </div>
+      )}
+
       {/* Bottom Controls: Touch Joystick + Weapon Quick-Switch + Chrono Watch + Action Buttons */}
       <div className="flex items-end justify-between gap-1.5 sm:gap-2 pb-0.5 sm:pb-2 px-0.5 sm:px-2">
         <div className="flex items-end gap-2">
           <VirtualJoystick
             onMove={onTouchMove}
-            disabled={hud.timeFrozen || Boolean(hud.houseInterior)}
+            disabled={hud.timeFrozen || Boolean(hud.houseInterior) || hud.barricadePlacementMode}
           />
 
           {/* Desktop/Tablet In-Game Weapon Hotbar + Arsenal Button */}
@@ -1223,21 +1257,41 @@ export function GameHUD({
             <button
               type="button"
               tabIndex={-1}
-              disabled={hud.materials <= 0 || hud.isRestingOnRoof || hud.inVehicle}
+              aria-pressed={hud.barricadePlacementMode}
+              disabled={
+                !hud.barricadePlacementMode &&
+                (hud.materials <= 0 || hud.isRestingOnRoof || hud.inVehicle)
+              }
               data-testid="place-barricade"
               onClick={(e) => {
                 e.currentTarget.blur();
                 onPlaceBarricade();
               }}
-              className={`min-h-[34px] sm:min-h-[38px] px-2 sm:px-3 rounded-md border text-[10px] sm:text-xs font-semibold tracking-wide whitespace-nowrap transition-colors ${
-                hud.materials > 0 && !hud.isRestingOnRoof && !hud.inVehicle
-                  ? 'bg-[#2a383f]/90 border-[#68cce0] text-[#dcf7ff] hover:bg-[#354852] active:scale-95 cursor-pointer'
-                  : 'bg-[#141719]/75 border-[#2d3033] text-[#7a756c] cursor-not-allowed'
+              className={`min-h-[34px] sm:min-h-[38px] px-2 sm:px-3 rounded-md border text-[10px] sm:text-xs font-semibold tracking-wide whitespace-nowrap transition-all ${
+                hud.barricadePlacementMode
+                  ? 'bg-[#126278]/95 border-[#84f4ff] text-[#f0feff] shadow-[0_0_16px_rgba(92,234,255,0.55)] ring-1 ring-[#84f4ff]/70 active:scale-95 cursor-pointer'
+                  : hud.materials > 0 && !hud.isRestingOnRoof && !hud.inVehicle
+                    ? 'bg-[#2a383f]/90 border-[#68cce0] text-[#dcf7ff] hover:bg-[#354852] active:scale-95 cursor-pointer'
+                    : 'bg-[#141719]/75 border-[#2d3033] text-[#7a756c] cursor-not-allowed'
               }`}
             >
-              <span className="sm:hidden">{isTr ? 'Barikat' : 'Wall'}</span>
-              <span className="hidden sm:inline">{t.placeBarricade}</span> ·{' '}
-              <span className="font-mono-num font-bold">{hud.materials}</span>
+              <span className="sm:hidden">
+                {hud.barricadePlacementMode
+                  ? isTr
+                    ? 'Barikat ✓'
+                    : 'Wall ✓'
+                  : isTr
+                    ? 'Barikat'
+                    : 'Wall'}
+              </span>
+              <span className="hidden sm:inline">
+                {hud.barricadePlacementMode
+                  ? isTr
+                    ? 'Barikat Seçili'
+                    : 'Placing Wall'
+                  : t.placeBarricade}
+              </span>{' '}
+              · <span className="font-mono-num font-bold">{hud.materials}</span>
             </button>
 
             <button

@@ -34,7 +34,11 @@ import {
 } from './rules';
 import { resolveMassZombieInspectSweep } from './arsenal';
 import {
+  BARRICADE_LONG_SIDE,
+  BARRICADE_SHORT_SIDE,
   CHUNK_SIZE,
+  canPlaceBarricadeAt,
+  computeBarricadePlacement,
   findOpenSpotsInChunk,
   generateCityChunk,
   getChunkExplosiveBarrelSpecs,
@@ -617,6 +621,54 @@ test('resolveMassZombieInspectSweep collects all 7 gifts (5 Super + 2 Mega = 384
   assert.equal(sweep.grantsProtection, true);
   assert.deepEqual(sweep.upgrades, maxed);
 });
+
+test('computeBarricadePlacement centers on clicked/tapped target, auto-orients perpendicular, and validates obstacle clearance', () => {
+  // Click/tap north of player -> horizontal wall centered on exact target
+  const north = computeBarricadePlacement(500, 320, 500, 500);
+  assert.equal(north.horizontal, true);
+  assert.equal(north.w, BARRICADE_LONG_SIDE);
+  assert.equal(north.h, BARRICADE_SHORT_SIDE);
+  assert.equal(north.cx, 500);
+  assert.equal(north.cy, 320);
+  assert.equal(north.x + north.w * 0.5, 500);
+  assert.equal(north.y + north.h * 0.5, 320);
+
+  // Click/tap east of player -> vertical wall centered on exact target
+  const east = computeBarricadePlacement(720, 500, 500, 500);
+  assert.equal(east.horizontal, false);
+  assert.equal(east.w, BARRICADE_SHORT_SIDE);
+  assert.equal(east.h, BARRICADE_LONG_SIDE);
+  assert.equal(east.cx, 720);
+  assert.equal(east.cy, 500);
+
+  // Explicit orientation override flips horizontal/vertical cleanly
+  const forcedHorizontal = computeBarricadePlacement(720, 500, 500, 500, true);
+  assert.equal(forcedHorizontal.horizontal, true);
+  assert.equal(forcedHorizontal.w, BARRICADE_LONG_SIDE);
+
+  const building = {
+    x: 450,
+    y: 260,
+    w: 120,
+    h: 120,
+    kind: 'building' as const,
+    variant: 0,
+    roofTone: 0,
+    floors: 2,
+  };
+
+  // Placing directly on top of a building is rejected
+  assert.equal(canPlaceBarricadeAt(north, [building]), false);
+
+  // Placing cleanly on open street away from building is accepted
+  const openRoad = computeBarricadePlacement(300, 320, 500, 500);
+  assert.equal(canPlaceBarricadeAt(openRoad, [building]), true);
+
+  // Placing so an outer end clips deep into a building wall is rejected
+  const clippedEnd = computeBarricadePlacement(432, 320, 432, 500, true);
+  assert.equal(canPlaceBarricadeAt(clippedEnd, [building]), false);
+});
+
 
 
 

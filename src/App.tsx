@@ -149,6 +149,7 @@ const INITIAL_HUD: HudSnapshot = {
   chestToast: null,
   materials: 2,
   activeBarricadeCount: 0,
+  barricadePlacementMode: false,
   nearSafeHouse: false,
   isRestingOnRoof: false,
   houseInterior: null,
@@ -1222,7 +1223,7 @@ export default function App() {
   };
 
   const handlePlaceBarricade = () => {
-    engineRef.current?.placeBarricade();
+    engineRef.current?.toggleBarricadePlacementMode();
     canvasRef.current?.focus();
   };
 
@@ -1277,7 +1278,11 @@ export default function App() {
           tabIndex={0}
           data-testid="game-canvas"
           className={`block w-full h-full outline-none touch-none select-none ${
-            phase === 'playing' || phase === 'time_freeze' ? 'cursor-crosshair' : 'cursor-default'
+            phase === 'playing' && hud.barricadePlacementMode
+              ? 'cursor-cell'
+              : phase === 'playing' || phase === 'time_freeze'
+                ? 'cursor-crosshair'
+                : 'cursor-default'
           }`}
         />
         <div

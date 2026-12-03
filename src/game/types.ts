@@ -447,6 +447,7 @@ export interface HudSnapshot {
   chestToast: ChestToast | null;
   materials: number;
   activeBarricadeCount: number;
+  barricadePlacementMode: boolean;
   nearSafeHouse: boolean;
   isRestingOnRoof: boolean;
   houseInterior: HouseInteriorSession | null;
