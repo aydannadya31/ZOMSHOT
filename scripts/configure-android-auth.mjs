@@ -7,7 +7,6 @@ import android.content.Intent;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Bundle;
-import android.view.View;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebView;
 import androidx.browser.customtabs.CustomTabColorSchemeParams;
@@ -28,7 +27,6 @@ public class MainActivity extends BridgeActivity {
 
         if (getBridge() != null && getBridge().getWebView() != null) {
             WebView webView = getBridge().getWebView();
-            webView.setLayerType(View.LAYER_TYPE_HARDWARE, null);
             webView.addJavascriptInterface(new ZomshotAuthBridge(), "ZomshotAndroidAuth");
         }
     }

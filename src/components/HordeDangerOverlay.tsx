@@ -106,22 +106,30 @@ export function HordeDangerOverlay({ enabled, intensity, phase }: HordeDangerOve
 
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const ctx = canvas.getContext('2d', { alpha: true, desynchronized: true });
+    // Avoid desynchronized: true on Android WebView (known to cause front-buffer surface stalls/freezes)
+    const ctx = canvas.getContext('2d', { alpha: true });
     if (!ctx) return;
 
     const prefersReducedMotion =
       typeof window !== 'undefined' &&
       typeof window.matchMedia === 'function' &&
       window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const isMobilePerf =
+      typeof window !== 'undefined' &&
+      ('ontouchstart' in window ||
+        navigator.maxTouchPoints > 0 ||
+        window.innerWidth < 900 ||
+        /Android|iPhone|iPad|Mobile|wv\b/i.test(navigator.userAgent));
+    const maxDpr = isMobilePerf ? 1.0 : 1.5;
 
     let cssW = Math.max(1, window.innerWidth);
     let cssH = Math.max(1, window.innerHeight);
-    let dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    let dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
 
     const rebuildSizeAndGradients = () => {
       cssW = Math.max(1, window.innerWidth);
       cssH = Math.max(1, window.innerHeight);
-      dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+      dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
       canvas.width = Math.round(cssW * dpr);
       canvas.height = Math.round(cssH * dpr);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -237,7 +245,8 @@ export function HordeDangerOverlay({ enabled, intensity, phase }: HordeDangerOve
       }
 
       // 3. Thick horror blood trails flowing inward from all 4 edges toward center
-      const streamCount = Math.min(BLOOD_STREAMS.length, frameVisuals.activeStreamCount);
+      const rawStreamCount = Math.min(BLOOD_STREAMS.length, frameVisuals.activeStreamCount);
+      const streamCount = isMobilePerf ? Math.max(4, Math.ceil(rawStreamCount * 0.5)) : rawStreamCount;
       const maxReachPx = minDim * frameVisuals.inwardReachRatio;
       const motionClock = prefersReducedMotion ? 0.55 : nowSec;
 
@@ -351,9 +360,10 @@ export function HordeDangerOverlay({ enabled, intensity, phase }: HordeDangerOve
         const scale = 0.82 + reveal * 0.48;
         const alpha = Math.min(0.92, (0.34 + reveal * 0.48) * (0.86 + beat * 0.2));
 
+        const lobeCount = isMobilePerf ? 3 : 5;
         ctx.globalAlpha = alpha;
         ctx.fillStyle = '#58050b';
-        for (let lobe = 0; lobe < 5; lobe++) {
+        for (let lobe = 0; lobe < lobeCount; lobe++) {
           const ang = c.seed + lobe * 1.26;
           const dist = c.r * 0.34 * scale;
           const rx = c.r * (0.42 + (lobe % 2) * 0.18) * scale;
@@ -371,9 +381,10 @@ export function HordeDangerOverlay({ enabled, intensity, phase }: HordeDangerOve
           ctx.fill();
         }
 
+        const dropCount = isMobilePerf ? 2 : 4;
         ctx.globalAlpha = alpha * 0.9;
         ctx.fillStyle = '#b00e16';
-        for (let d = 0; d < 4; d++) {
+        for (let d = 0; d < dropCount; d++) {
           const dang = c.seed * 1.7 + d * 1.55;
           const ddist = c.r * (0.78 + d * 0.28) * scale;
           const dr = (2.6 + (d % 3) * 1.8) * scale;
@@ -386,6 +397,9 @@ export function HordeDangerOverlay({ enabled, intensity, phase }: HordeDangerOve
       ctx.restore();
     };
 
+    let lastDrawTs = 0;
+    const minFrameMs = isMobilePerf ? 42 : 0;
+
     const tick = (ts: number) => {
       if (isDisposed) return;
       if (document.hidden) {
@@ -393,7 +407,14 @@ export function HordeDangerOverlay({ enabled, intensity, phase }: HordeDangerOve
         rafId = 0;
         return;
       }
-      const dt = lastTs === 0 ? 1 / 60 : Math.min(0.05, Math.max(0.001, (ts - lastTs) / 1000));
+
+      if (minFrameMs > 0 && lastDrawTs > 0 && ts - lastDrawTs < minFrameMs) {
+        rafId = window.requestAnimationFrame(tick);
+        return;
+      }
+      lastDrawTs = ts;
+
+      const dt = lastTs === 0 ? 1 / 60 : Math.min(0.08, Math.max(0.001, (ts - lastTs) / 1000));
       lastTs = ts;
       animTime += dt;
 
@@ -419,6 +440,7 @@ export function HordeDangerOverlay({ enabled, intensity, phase }: HordeDangerOve
       }
       if (rafId === 0) {
         lastTs = 0;
+        lastDrawTs = 0;
         rafId = window.requestAnimationFrame(tick);
       }
     };
@@ -452,6 +474,10 @@ export function HordeDangerOverlay({ enabled, intensity, phase }: HordeDangerOve
       }
       window.removeEventListener('resize', onResize);
       document.removeEventListener('visibilitychange', onVisibility);
+      // Release GPU framebuffer immediately when overlay unmounts
+      canvas.width = 0;
+      canvas.height = 0;
+      gradientsRef.current = null;
     };
   }, [isActive]);
 

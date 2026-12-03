@@ -443,10 +443,18 @@ export default function App() {
 
   // Public leaderboard loader: readable by everyone (including guests), auto-refreshes every 5 minutes
   const refreshPublicLeaderboard = useCallback(async () => {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      setLeaderboardNextRefreshAt(Date.now() + LEADERBOARD_REFRESH_INTERVAL_MS);
+      return;
+    }
     setLeaderboardRefreshing(true);
     try {
       const top = await fetchTopLeaderboard(LEADERBOARD_TOP_LIMIT);
-      setLeaderboard(top);
+      if (top.length > 0) {
+        setLeaderboard(top);
+      } else {
+        setLeaderboard((prev) => (prev.length > 0 ? prev : top));
+      }
     } catch (err) {
       console.warn('Leaderboard refresh skipped:', err);
     } finally {

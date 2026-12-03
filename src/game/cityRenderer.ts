@@ -53,9 +53,29 @@ export class CityRenderer {
   >();
   private mapId: GameMapId = 'standard';
   private palette: MapBiomePalette = getGameMapSpec('standard').palette;
+  private isMobilePerfMode = false;
+  private groundBakesThisFrame = 0;
+  private buildingBakesThisFrame = 0;
 
   constructor() {
     this.initPatterns();
+  }
+
+  public setMobilePerfMode(enabled: boolean): void {
+    if (this.isMobilePerfMode === enabled) return;
+    this.isMobilePerfMode = enabled;
+    this.clearCache();
+  }
+
+  public beginFrame(): void {
+    this.groundBakesThisFrame = 0;
+    this.buildingBakesThisFrame = 0;
+  }
+
+  private releaseCanvas(canvas: HTMLCanvasElement | undefined): void {
+    if (!canvas) return;
+    canvas.width = 0;
+    canvas.height = 0;
   }
 
   public setMapId(mapId: GameMapId): void {
@@ -71,7 +91,13 @@ export class CityRenderer {
   }
 
   public clearCache(): void {
+    for (const canvas of this.groundCache.values()) {
+      this.releaseCanvas(canvas);
+    }
     this.groundCache.clear();
+    for (const entry of this.buildingCache.values()) {
+      this.releaseCanvas(entry.canvas);
+    }
     this.buildingCache.clear();
   }
 
@@ -324,24 +350,43 @@ export class CityRenderer {
     this.roofTarOverlayPattern = tctx.createPattern(roof, 'repeat');
   }
 
-  private getOrBakeGround(chunk: CityChunk): HTMLCanvasElement {
+  private getOrBakeGround(chunk: CityChunk): HTMLCanvasElement | null {
     const cacheKey = `${this.mapId}:${chunk.key}`;
     const existing = this.groundCache.get(cacheKey);
-    if (existing) return existing;
+    if (existing) {
+      // Refresh LRU order so active viewport chunks are never evicted prematurely
+      this.groundCache.delete(cacheKey);
+      this.groundCache.set(cacheKey, existing);
+      return existing;
+    }
 
-    if (this.groundCache.size > 48) {
+    // Per-frame bake budget prevents multi-chunk crossing hitches/freezes on Android WebView
+    const maxBakesPerFrame = this.isMobilePerfMode ? 1 : 2;
+    if (this.groundBakesThisFrame >= maxBakesPerFrame) {
+      return null;
+    }
+    this.groundBakesThisFrame++;
+
+    const maxGroundCache = this.isMobilePerfMode ? 16 : 36;
+    while (this.groundCache.size >= maxGroundCache) {
       const oldestKey = this.groundCache.keys().next().value;
-      if (oldestKey !== undefined) this.groundCache.delete(oldestKey);
+      if (oldestKey === undefined) break;
+      this.releaseCanvas(this.groundCache.get(oldestKey));
+      this.groundCache.delete(oldestKey);
     }
 
     const ox = chunk.cx * CHUNK_SIZE;
     const oy = chunk.cy * CHUNK_SIZE;
     const blockSize = (CHUNK_SIZE - ROAD_WIDTH) / 2;
 
+    const bakeScale = this.isMobilePerfMode ? 0.75 : 1;
     const ground = document.createElement('canvas');
-    ground.width = CHUNK_SIZE;
-    ground.height = CHUNK_SIZE;
+    ground.width = Math.round(CHUNK_SIZE * bakeScale);
+    ground.height = Math.round(CHUNK_SIZE * bakeScale);
     const gctx = ground.getContext('2d')!;
+    if (bakeScale !== 1) {
+      gctx.scale(bakeScale, bakeScale);
+    }
     const rand = seededRandom((chunk.cx * 73856093) ^ (chunk.cy * 19349663) ^ 911);
 
     const corners = [
@@ -812,9 +857,24 @@ export class CityRenderer {
     return ground;
   }
 
+  private renderQuickGroundFallback(ctx: CanvasRenderingContext2D, chunk: CityChunk): void {
+    const ox = chunk.cx * CHUNK_SIZE;
+    const oy = chunk.cy * CHUNK_SIZE;
+    const blockSize = (CHUNK_SIZE - ROAD_WIDTH) / 2;
+    ctx.fillStyle = this.palette.sidewalkBase;
+    ctx.fillRect(ox, oy, CHUNK_SIZE, CHUNK_SIZE);
+    ctx.fillStyle = this.palette.asphaltBase;
+    ctx.fillRect(ox, oy + blockSize, CHUNK_SIZE, ROAD_WIDTH);
+    ctx.fillRect(ox + blockSize, oy, ROAD_WIDTH, CHUNK_SIZE);
+  }
+
   public renderChunkGround(ctx: CanvasRenderingContext2D, chunk: CityChunk): void {
     const ground = this.getOrBakeGround(chunk);
-    ctx.drawImage(ground, chunk.cx * CHUNK_SIZE, chunk.cy * CHUNK_SIZE);
+    if (!ground) {
+      this.renderQuickGroundFallback(ctx, chunk);
+      return;
+    }
+    ctx.drawImage(ground, chunk.cx * CHUNK_SIZE, chunk.cy * CHUNK_SIZE, CHUNK_SIZE, CHUNK_SIZE);
   }
 
   /**
@@ -966,24 +1026,35 @@ export class CityRenderer {
 
       const cacheKey = `${this.mapId}:${Math.round(o.x)}:${Math.round(o.y)}:${Math.round(o.w)}:${Math.round(o.h)}:${o.floors}:${o.variant}:${o.roofTone}:${o.architecture ?? 'apartment'}:${o.accentColor ?? ''}`;
       let entry = this.buildingCache.get(cacheKey);
-      if (!entry) {
-        if (this.buildingCache.size >= 96) {
-          const oldestKey = this.buildingCache.keys().next().value;
-          if (oldestKey !== undefined) this.buildingCache.delete(oldestKey);
-        }
-        const padLeft = Math.ceil(skewX + 16);
-        const padTop = Math.ceil(extH + 18);
-        const padRight = 16;
-        const padBottom = 18;
-        const off = document.createElement('canvas');
-        off.width = Math.max(1, Math.ceil(bw + padLeft + padRight));
-        off.height = Math.max(1, Math.ceil(bh + padTop + padBottom));
-        const bctx = off.getContext('2d');
-        if (bctx) {
-          bctx.translate(-bx + padLeft, -by + padTop);
-          this.renderBuilding3DDirect(bctx, o, 0, undefined);
-          entry = { canvas: off, padLeft, padTop };
-          this.buildingCache.set(cacheKey, entry);
+      if (entry) {
+        // Refresh LRU order
+        this.buildingCache.delete(cacheKey);
+        this.buildingCache.set(cacheKey, entry);
+      } else {
+        const maxBuildingBakes = this.isMobilePerfMode ? 2 : 4;
+        if (this.buildingBakesThisFrame < maxBuildingBakes) {
+          this.buildingBakesThisFrame++;
+          const maxBuildingCache = this.isMobilePerfMode ? 32 : 64;
+          while (this.buildingCache.size >= maxBuildingCache) {
+            const oldestKey = this.buildingCache.keys().next().value;
+            if (oldestKey === undefined) break;
+            this.releaseCanvas(this.buildingCache.get(oldestKey)?.canvas);
+            this.buildingCache.delete(oldestKey);
+          }
+          const padLeft = Math.ceil(skewX + 16);
+          const padTop = Math.ceil(extH + 18);
+          const padRight = 16;
+          const padBottom = 18;
+          const off = document.createElement('canvas');
+          off.width = Math.max(1, Math.ceil(bw + padLeft + padRight));
+          off.height = Math.max(1, Math.ceil(bh + padTop + padBottom));
+          const bctx = off.getContext('2d');
+          if (bctx) {
+            bctx.translate(-bx + padLeft, -by + padTop);
+            this.renderBuilding3DDirect(bctx, o, 0, undefined);
+            entry = { canvas: off, padLeft, padTop };
+            this.buildingCache.set(cacheKey, entry);
+          }
         }
       }
 

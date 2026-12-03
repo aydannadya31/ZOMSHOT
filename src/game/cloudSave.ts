@@ -154,6 +154,7 @@ function enqueueUserWrite(uid: string, task: () => Promise<void>): Promise<void>
  */
 export async function loadUserCloudSave(user: User): Promise<CloudUserSave | null> {
   if (!db) return null;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return null;
   const docPath = `users/${user.uid}`;
   try {
     const userRef = doc(db, 'users', user.uid);
@@ -678,6 +679,7 @@ export async function fetchTopLeaderboard(
   maxRows = LEADERBOARD_TOP_LIMIT
 ): Promise<LeaderboardRow[]> {
   if (!db) return [];
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return [];
   const boardPath = 'leaderboard';
   const fetchPoolSize = Math.min(50, Math.max(maxRows * 3, 50));
   try {

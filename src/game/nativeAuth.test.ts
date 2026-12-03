@@ -147,8 +147,21 @@ test('Android auth configurator patches Chrome Custom Tab overlay, deep link, ha
 
   assert.match(mod.MAIN_ACTIVITY_JAVA, /ZomshotAndroidAuth/);
   assert.match(mod.MAIN_ACTIVITY_JAVA, /CustomTabsIntent/);
-  assert.match(mod.MAIN_ACTIVITY_JAVA, /LAYER_TYPE_HARDWARE/);
+  assert.doesNotMatch(
+    mod.MAIN_ACTIVITY_JAVA,
+    /LAYER_TYPE_HARDWARE/,
+    'WebView must not override LAYER_TYPE_HARDWARE (causes double-FBO freezes on Android GPUs)'
+  );
   assert.match(mod.MAIN_ACTIVITY_JAVA, /__zomshotHandleNativeAuthUrl/);
+
+  // Ensure desynchronized: true is NOT passed to Canvas2D getContext calls (causes Android WebView freezes)
+  const engineSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/game/engine.ts'), 'utf8');
+  const overlaySrc = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/components/HordeDangerOverlay.tsx'),
+    'utf8'
+  );
+  assert.doesNotMatch(engineSrc, /getContext\([^)]*desynchronized:\s*true/);
+  assert.doesNotMatch(overlaySrc, /getContext\([^)]*desynchronized:\s*true/);
 
   // Ensure only a single Google Sign-In button exists on the TitleScreen
   const titleScreenSrc = fs.readFileSync(
@@ -159,4 +172,5 @@ test('Android auth configurator patches Chrome Custom Tab overlay, deep link, ha
   // 1 prop declaration + 1 destructured prop + 1 single top-bar button click handler
   assert.equal(googleSignInCalls.length, 3, 'TitleScreen should only wire one Google Sign-In button');
 });
+
 

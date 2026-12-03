@@ -47,6 +47,11 @@ export class SoundEngine {
   private musicEnabled = true;
   private sfxEnabled = true;
   private lastGrowlTime = 0;
+  private lastShotTime = 0;
+  private lastHitTime = 0;
+  private lastKillTime = 0;
+  private lastTelegraphTime = 0;
+  private lastCoinTime = 0;
 
   public isMuted(): boolean {
     return this.muted;
@@ -355,6 +360,8 @@ export class SoundEngine {
     if (!ctx || !this.whiteNoiseBuffer || !this.pinkNoiseBuffer) return;
 
     const now = ctx.currentTime;
+    if (now - this.lastShotTime < 0.045) return;
+    this.lastShotTime = now;
     const prof = getWeaponAcousticProfile(hunterId, weaponLevel);
     const pitchVar = 0.94 + Math.random() * 0.12;
     const out = this.getOutputNode()!;
@@ -596,6 +603,8 @@ export class SoundEngine {
     const ctx = this.ready();
     if (!ctx || !this.pinkNoiseBuffer) return;
     const now = ctx.currentTime;
+    if (now - this.lastHitTime < 0.055) return;
+    this.lastHitTime = now;
     const target = this.createPanNode(ctx, pan);
     const v = Math.max(0.15, Math.min(1, volume));
 
@@ -635,6 +644,8 @@ export class SoundEngine {
   ): void {
     const ctx = this.ready();
     if (!ctx || !this.brownNoiseBuffer) return;
+    if (ctx.currentTime - this.lastKillTime < 0.075) return;
+    this.lastKillTime = ctx.currentTime;
     // Dying throat rattle + wet exhale
     this.synthesizeZombieVocal(archetype, gender, 'death', pan, volume * 0.82);
 
@@ -730,6 +741,8 @@ export class SoundEngine {
     const ctx = this.ready();
     if (!ctx) return;
     const now = ctx.currentTime;
+    if (now - this.lastCoinTime < 0.05) return;
+    this.lastCoinTime = now;
     const out = this.getOutputNode()!;
     const base = 2150 + Math.random() * 220;
     // Realistic metallic coin ring overtones
@@ -839,6 +852,10 @@ export class SoundEngine {
     pan = 0,
     volume = 0.85
   ): void {
+    const ctx = this.ready();
+    if (!ctx) return;
+    if (ctx.currentTime - this.lastTelegraphTime < 0.16) return;
+    this.lastTelegraphTime = ctx.currentTime;
     // Organic aggressive zombie snarl instead of a synthetic warning beep!
     this.playZombieAggroSnarl(archetype, gender, pan, volume);
   }

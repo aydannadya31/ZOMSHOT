@@ -287,9 +287,6 @@ export class GameEngine {
   private cachedFlashlightMainGrad: CanvasGradient | null = null;
   private cachedFlashlightCoreGrad: CanvasGradient | null = null;
   private isMobilePerfMode = false;
-  private adaptiveDprScale = 1;
-  private emaFrameMs = 16.7;
-  private slowFrameAccumSec = 0;
   private highestLevelReached = 1;
   private accountLevel = 1;
   private bankedRunScore = 0;
@@ -319,6 +316,9 @@ export class GameEngine {
   private achievementsProfile: AchievementsProfileState = loadAchievementsProfile();
   private achievementToast: AchievementToast | null = null;
   private achievementToastTimer = 0;
+  private achievementsStorageDirty = false;
+  private missionStorageDirty = false;
+  private storageFlushTimer = 0;
   private hordeFrequency: HordeFrequency = 'medium';
   private zombieSpawnRate: ZombieSpawnRate = 'normal';
   private hordeConfigOverride?: Partial<HordeConfig>;
@@ -335,6 +335,10 @@ export class GameEngine {
 
   // World & entities
   private chunks = new Map<string, CityChunk>();
+  private nearbyStaticObsCache = new Map<string, RectObstacle[]>();
+  private frameVehicleObstacles: RectObstacle[] = [];
+  private frameBarricadeObstacles: RectObstacle[] = [];
+  private zombieObsScratch: RectObstacle[] = [];
   private discoveredChunks = new Set<string>();
   private populatedChunks = new Set<string>();
   private chests = new Map<string, SurpriseChest>();
@@ -413,10 +417,8 @@ export class GameEngine {
         }
   ) {
     this.canvas = canvas;
-    const ctx =
-      canvas.getContext('2d', { alpha: false, desynchronized: true }) ||
-      canvas.getContext('2d', { alpha: false }) ||
-      canvas.getContext('2d');
+    // Do NOT pass desynchronized: true on Android WebView — it causes front-buffer surface stalls & 1-3s freezes
+    const ctx = canvas.getContext('2d', { alpha: false }) || canvas.getContext('2d');
     if (!ctx) throw new Error('Canvas 2D context unavailable');
     this.ctx = ctx;
     this.callbacks = callbacks;
@@ -504,6 +506,7 @@ export class GameEngine {
     this.isMobilePerfMode =
       this.isTouchDevice ||
       (typeof navigator !== 'undefined' && /Android|iPhone|iPad|Mobile|wv\b/i.test(navigator.userAgent));
+    this.cityRenderer.setMobilePerfMode(this.isMobilePerfMode);
 
     // Pre-allocate zero-GC particle ring buffer
     for (let i = 0; i < PARTICLE_POOL_SIZE; i++) {
@@ -611,26 +614,12 @@ export class GameEngine {
       this.lastTimestamp = now;
       const dt = Math.min(Math.max(rawDt, 0), 0.05);
       if (
-        (this.phase === 'title' && !this.hasPausedRun) ||
-        (this.phase === 'playing' && !this.activeHouseInterior)
+        !document.hidden &&
+        ((this.phase === 'title' && !this.hasPausedRun) ||
+          (this.phase === 'playing' && !this.activeHouseInterior))
       ) {
         this.update(dt);
         this.render();
-
-        // Adaptive mobile resolution scaling: smoothly steps DPR down if Android frame times lag
-        if (this.isMobilePerfMode && this.phase === 'playing' && rawDt > 0 && rawDt < 0.15) {
-          this.emaFrameMs = this.emaFrameMs * 0.92 + rawDt * 1000 * 0.08;
-          if (this.emaFrameMs > 24 && this.adaptiveDprScale > 0.78) {
-            this.slowFrameAccumSec += dt;
-            if (this.slowFrameAccumSec >= 1.5) {
-              this.slowFrameAccumSec = 0;
-              this.adaptiveDprScale = this.adaptiveDprScale > 0.9 ? 0.85 : 0.78;
-              this.handleResize();
-            }
-          } else {
-            this.slowFrameAccumSec = Math.max(0, this.slowFrameAccumSec - dt * 0.5);
-          }
-        }
       }
       this.rafId = requestAnimationFrame(tick);
     };
@@ -638,10 +627,12 @@ export class GameEngine {
   }
 
   public destroy(): void {
+    this.flushDeferredPersistence(true);
     if (this.rafId !== null) {
       cancelAnimationFrame(this.rafId);
       this.rafId = null;
     }
+    this.cityRenderer.clearCache();
     this.sound.setAmbienceActive(false);
     this.sound.dispose();
     this.unbindEvents();
@@ -700,6 +691,7 @@ export class GameEngine {
       this.activeRunMapId = mapId;
       this.cityRenderer.setMapId(mapId);
       this.chunks.clear();
+      this.nearbyStaticObsCache.clear();
       this.ensureSurroundingChunks(this.player.x, this.player.y, 2);
       this.continuousMission = syncContinuousMissionContext(
         this.continuousMission,
@@ -1162,6 +1154,7 @@ export class GameEngine {
     this.cityRenderer.setMapId(this.activeRunMapId);
     this.worldSeed = mapSpec.worldSeedSalt + Math.floor(Math.random() * 5000);
     this.chunks.clear();
+    this.nearbyStaticObsCache.clear();
     this.cityRenderer.clearCache();
     this.discoveredChunks.clear();
     this.populatedChunks.clear();
@@ -1679,6 +1672,7 @@ export class GameEngine {
   public togglePause(): void {
     if (this.phase === 'playing') {
       this.flushSurvivalSeconds(true);
+      this.flushDeferredPersistence(true);
       this.clearInputs();
       this.setPhase('paused', null);
     } else if (this.phase === 'paused') {
@@ -1691,7 +1685,7 @@ export class GameEngine {
   public suspendToTitle(): void {
     // Pause -> Main Menu keeps the live run suspended so the player can resume right where they left off
     this.flushSurvivalSeconds(true);
-    this.flushEarnedScorePoints();
+    this.flushDeferredPersistence(true);
     this.clearInputs();
     this.hasPausedRun = true;
     this.setPhase('title', null);
@@ -1719,7 +1713,7 @@ export class GameEngine {
       return null;
     }
     if (this.pendingGameOver || this.lives <= 0) return null;
-    this.flushEarnedScorePoints();
+    this.flushDeferredPersistence(true);
 
     return sanitizeSavedRunSnapshot({
       version: 1,
@@ -1801,6 +1795,7 @@ export class GameEngine {
     this.tookDamageThisRound = false;
 
     this.chunks.clear();
+    this.nearbyStaticObsCache.clear();
     this.cityRenderer.clearCache();
     this.discoveredChunks.clear();
     this.populatedChunks.clear();
@@ -2620,6 +2615,7 @@ export class GameEngine {
   private onVisibilityChange = () => {
     if (document.hidden) {
       this.clearInputs();
+      this.flushDeferredPersistence(true);
     }
   };
 
@@ -2662,8 +2658,9 @@ export class GameEngine {
     const height = parent ? parent.clientHeight : window.innerHeight;
     this.viewWidth = Math.max(320, width);
     this.viewHeight = Math.max(320, height);
-    const maxDpr = this.isMobilePerfMode ? 1.25 : 2;
-    this.dpr = Math.max(0.85, Math.min(window.devicePixelRatio || 1, maxDpr) * this.adaptiveDprScale);
+    // Stable 1.0 DPR cap on mobile avoids GPU framebuffer reallocation & cuts Android fill-rate pressure
+    const maxDpr = this.isMobilePerfMode ? 1.0 : 2;
+    this.dpr = Math.max(0.85, Math.min(window.devicePixelRatio || 1, maxDpr));
 
     this.canvas.width = Math.round(this.viewWidth * this.dpr);
     this.canvas.height = Math.round(this.viewHeight * this.dpr);
@@ -2706,6 +2703,7 @@ export class GameEngine {
         if (!chunk) {
           chunk = generateCityChunk(cx, cy, this.worldSeed, this.activeRunMapId);
           this.chunks.set(key, chunk);
+          this.nearbyStaticObsCache.clear();
 
           const chestSpec = getChunkSurpriseChestSpec(cx, cy, chunk, this.worldSeed);
           if (chestSpec && !this.chests.has(key)) {
@@ -2834,11 +2832,37 @@ export class GameEngine {
         this.recordAchievementDelta({ areasDelta: 1 });
       }
     }
+
+    // Bound world memory on long runs by pruning chunks far from the player (discoveredChunks stays intact)
+    if (this.chunks.size > 49) {
+      let pruned = false;
+      for (const [k, c] of this.chunks.entries()) {
+        if (Math.max(Math.abs(c.cx - pcx), Math.abs(c.cy - pcy)) > 4) {
+          this.chunks.delete(k);
+          pruned = true;
+        }
+      }
+      if (pruned) {
+        this.nearbyStaticObsCache.clear();
+        // Prune distant unoccupied vehicles so obstacle scans & memory stay flat over long sessions
+        for (let i = this.vehicles.length - 1; i >= 0; i--) {
+          const v = this.vehicles[i];
+          if (v === this.activeVehicle) continue;
+          if (Math.abs(v.x - wx) > 2600 || Math.abs(v.y - wy) > 2600) {
+            this.vehicles.splice(i, 1);
+          }
+        }
+      }
+    }
   }
 
   private getNearbyObstacles(wx: number, wy: number): RectObstacle[] {
     const cx = worldToChunkCoord(wx);
     const cy = worldToChunkCoord(wy);
+    const cacheKey = getChunkKey(cx, cy);
+    const cached = this.nearbyStaticObsCache.get(cacheKey);
+    if (cached) return cached;
+
     const out: RectObstacle[] = [];
     for (let dy = -1; dy <= 1; dy++) {
       for (let dx = -1; dx <= 1; dx++) {
@@ -2850,7 +2874,46 @@ export class GameEngine {
         }
       }
     }
+    this.nearbyStaticObsCache.set(cacheKey, out);
     return out;
+  }
+
+  private rebuildFrameDynamicObstacles(): void {
+    this.frameBarricadeObstacles.length = 0;
+    for (let i = 0; i < this.playerBarricades.length; i++) {
+      const b = this.playerBarricades[i];
+      this.frameBarricadeObstacles.push({
+        x: b.x,
+        y: b.y,
+        w: b.w,
+        h: b.h,
+        kind: 'barricade',
+        variant: 0,
+        roofTone: 0,
+        floors: 1,
+      });
+    }
+
+    this.frameVehicleObstacles.length = 0;
+    const activeId = this.activeVehicle?.id;
+    for (let i = 0; i < this.vehicles.length; i++) {
+      const v = this.vehicles[i];
+      if (v.id === activeId) continue;
+      const cos = Math.abs(Math.cos(v.angle));
+      const sin = Math.abs(Math.sin(v.angle));
+      const bw = Math.max(36, v.length * cos + v.width * sin - 8);
+      const bh = Math.max(36, v.length * sin + v.width * cos - 8);
+      this.frameVehicleObstacles.push({
+        x: v.x - bw * 0.5,
+        y: v.y - bh * 0.5,
+        w: bw,
+        h: bh,
+        kind: 'car',
+        variant: v.variant,
+        roofTone: 0,
+        floors: 1,
+      });
+    }
   }
 
   private getVehicleObstacleRects(ignoreVehicleId?: number): RectObstacle[] {
@@ -2877,25 +2940,18 @@ export class GameEngine {
   }
 
   private getZombieObstacles(wx: number, wy: number): RectObstacle[] {
-    const out = this.getNearbyObstacles(wx, wy);
-    for (let i = 0; i < this.playerBarricades.length; i++) {
-      const b = this.playerBarricades[i];
-      out.push({
-        x: b.x,
-        y: b.y,
-        w: b.w,
-        h: b.h,
-        kind: 'barricade',
-        variant: 0,
-        roofTone: 0,
-        floors: 1,
-      });
+    const staticObs = this.getNearbyObstacles(wx, wy);
+    const out = this.zombieObsScratch;
+    out.length = 0;
+    for (let i = 0; i < staticObs.length; i++) {
+      out.push(staticObs[i]);
+    }
+    for (let i = 0; i < this.frameBarricadeObstacles.length; i++) {
+      out.push(this.frameBarricadeObstacles[i]);
     }
     // Unoccupied parked vehicles block zombies; active driven vehicle rams through zombies
-    const activeId = this.activeVehicle?.id;
-    const carRects = this.getVehicleObstacleRects(activeId);
-    for (let i = 0; i < carRects.length; i++) {
-      const c = carRects[i];
+    for (let i = 0; i < this.frameVehicleObstacles.length; i++) {
+      const c = this.frameVehicleObstacles[i];
       if (Math.abs(c.x - wx) < 320 && Math.abs(c.y - wy) < 320) {
         out.push(c);
       }
@@ -3108,7 +3164,7 @@ export class GameEngine {
             !this.achievementsProfile.unlockedIds.includes(spec.id) &&
             projected >= spec.target
         );
-        if (crossesThreshold || this.pendingSurvivalSeconds >= 2) {
+        if (crossesThreshold || this.pendingSurvivalSeconds >= 5) {
           this.flushSurvivalSeconds(false);
         }
       }
@@ -3125,6 +3181,12 @@ export class GameEngine {
           });
         }
       }
+
+      this.storageFlushTimer += dt;
+      if (this.storageFlushTimer >= 8) {
+        this.storageFlushTimer = 0;
+        this.flushDeferredPersistence(false);
+      }
     }
 
     // Handle defeat beat before showing Game Over modal
@@ -3133,7 +3195,7 @@ export class GameEngine {
       this.updateParticlesAndTexts(dt);
       if (this.defeatDelayTimer <= 0) {
         this.flushSurvivalSeconds(true);
-        this.flushEarnedScorePoints();
+        this.flushDeferredPersistence(true);
         this.pendingGameOver = false;
         const prevBest = this.bestScore;
         this.bestScore = saveBestScore(this.score);
@@ -3164,7 +3226,8 @@ export class GameEngine {
           type: 'round_survived',
           tookDamage: this.tookDamageThisRound,
         });
-        this.flushEarnedScorePoints();
+        this.flushSurvivalSeconds(true);
+        this.flushDeferredPersistence(true);
         this.bestScore = saveBestScore(this.score);
         this.setPhase('shop', null);
         this.pushHudSnapshot();
@@ -3186,6 +3249,7 @@ export class GameEngine {
       this.player.displayHp = this.player.hp;
       this.player.shield = Math.min(this.player.maxShield, this.player.shield + 18 * dt);
 
+      this.rebuildFrameDynamicObstacles();
       this.updateZombies(dt);
       this.updateParticlesAndTexts(dt);
 
@@ -3196,7 +3260,7 @@ export class GameEngine {
       this.camY += (targetCamY - this.camY) * followRate;
 
       this.hudSyncTimer += dt;
-      const hudInterval = this.isMobilePerfMode ? 0.1 : HUD_SYNC_INTERVAL;
+      const hudInterval = this.isMobilePerfMode ? 0.14 : HUD_SYNC_INTERVAL;
       if (this.hudSyncTimer >= hudInterval) {
         this.hudSyncTimer = 0;
         this.pushHudSnapshot();
@@ -3222,7 +3286,8 @@ export class GameEngine {
         tookDamage: this.tookDamageThisRound,
       });
       this.sound.playRoundComplete();
-      this.flushEarnedScorePoints();
+      this.flushSurvivalSeconds(true);
+      this.flushDeferredPersistence(true);
       this.bestScore = saveBestScore(this.score);
       this.setPhase('shop', null);
       this.pushHudSnapshot();
@@ -3241,6 +3306,7 @@ export class GameEngine {
     this.updateVehicleProximity(dt);
     this.updateMaterials(dt);
     this.updateBarricades(dt);
+    this.rebuildFrameDynamicObstacles();
     this.updateHordeEvent(dt);
     this.updateSpawning(dt);
     this.updateZombies(dt);
@@ -3270,9 +3336,9 @@ export class GameEngine {
     this.camX += (this.player.x + leadX - this.camX) * followRate;
     this.camY += (this.player.y + leadY - this.camY) * followRate;
 
-    // Throttled HUD update (~10Hz mobile / ~12Hz desktop)
+    // Throttled HUD update (~7Hz mobile / ~12Hz desktop)
     this.hudSyncTimer += dt;
-    const hudInterval = this.isMobilePerfMode ? 0.1 : HUD_SYNC_INTERVAL;
+    const hudInterval = this.isMobilePerfMode ? 0.14 : HUD_SYNC_INTERVAL;
     if (this.hudSyncTimer >= hudInterval) {
       this.hudSyncTimer = 0;
       this.pushHudSnapshot();
@@ -4396,19 +4462,23 @@ export class GameEngine {
         // Soft separation from neighboring zombies so hordes spread organically
         let sepX = 0;
         let sepY = 0;
-        for (let j = 0; j < this.zombies.length; j++) {
-          if (i === j) continue;
-          const other = this.zombies[j];
-          if (other.aiState === 'ko') continue;
-          const sdx = z.x - other.x;
-          const sdy = z.y - other.y;
-          const sDistSq = sdx * sdx + sdy * sdy;
-          const minSep = z.radius + other.radius + 6;
-          if (sDistSq > 0.1 && sDistSq < minSep * minSep) {
-            const sDist = Math.sqrt(sDistSq);
-            const push = (minSep - sDist) / minSep;
-            sepX += (sdx / sDist) * push;
-            sepY += (sdy / sDist) * push;
+        if (!this.isMobilePerfMode || dist < 620) {
+          for (let j = 0; j < this.zombies.length; j++) {
+            if (i === j) continue;
+            const other = this.zombies[j];
+            if (other.aiState === 'ko') continue;
+            const minSep = z.radius + other.radius + 6;
+            const sdx = z.x - other.x;
+            if (sdx >= minSep || sdx <= -minSep) continue;
+            const sdy = z.y - other.y;
+            if (sdy >= minSep || sdy <= -minSep) continue;
+            const sDistSq = sdx * sdx + sdy * sdy;
+            if (sDistSq > 0.1 && sDistSq < minSep * minSep) {
+              const sDist = Math.sqrt(sDistSq);
+              const push = (minSep - sDist) / minSep;
+              sepX += (sdx / sDist) * push;
+              sepY += (sdy / sDist) * push;
+            }
           }
         }
 
@@ -4422,7 +4492,9 @@ export class GameEngine {
       const nextY = z.y + (z.vy + z.knockVy) * dt;
       const obs = this.getZombieObstacles(nextX, nextY);
       const res = resolveCircleObstacles(nextX, nextY, z.radius, obs);
-      const step = Math.hypot(res.x - z.x, res.y - z.y);
+      const stepDx = res.x - z.x;
+      const stepDy = res.y - z.y;
+      const step = Math.sqrt(stepDx * stepDx + stepDy * stepDy);
       z.x = res.x;
       z.y = res.y;
       z.walkDist += step;
@@ -4432,7 +4504,10 @@ export class GameEngine {
         const bar = this.playerBarricades[bIdx];
         const nearX = Math.max(bar.x, Math.min(z.x, bar.x + bar.w));
         const nearY = Math.max(bar.y, Math.min(z.y, bar.y + bar.h));
-        if (Math.hypot(z.x - nearX, z.y - nearY) < z.radius + 9) {
+        const bdx = z.x - nearX;
+        const bdy = z.y - nearY;
+        const chewR = z.radius + 9;
+        if (bdx * bdx + bdy * bdy < chewR * chewR) {
           bar.hp -= z.damage * dt * 1.35;
           bar.hitFlash = 0.09;
           if (Math.random() < dt * 5) {
@@ -5422,10 +5497,27 @@ export class GameEngine {
     });
   }
 
-  private flushSurvivalSeconds(force: boolean): void {
+  private flushDeferredPersistence(force = false): void {
+    if (this.achievementsStorageDirty) {
+      this.achievementsStorageDirty = false;
+      saveAchievementsProfile(this.achievementsProfile);
+      if (force) {
+        this.callbacks.onAchievementsUpdated?.(this.achievementsProfile, [], 0);
+      }
+    }
+    if (this.missionStorageDirty) {
+      this.missionStorageDirty = false;
+      saveContinuousMissionState(this.continuousMission);
+    }
     this.flushEarnedScorePoints();
+  }
+
+  private flushSurvivalSeconds(force: boolean): void {
+    if (force) {
+      this.flushEarnedScorePoints();
+    }
     if (this.pendingSurvivalSeconds <= 0) return;
-    if (!force && this.pendingSurvivalSeconds < 1) return;
+    if (!force && this.pendingSurvivalSeconds < 5) return;
     const secs = this.pendingSurvivalSeconds;
     this.pendingSurvivalSeconds = 0;
     this.recordAchievementDelta({ survivalSecondsDelta: secs });
@@ -5445,9 +5537,11 @@ export class GameEngine {
   ): void {
     const res = evaluateAchievementProgress(this.achievementsProfile, delta);
     this.achievementsProfile = res.profile;
-    saveAchievementsProfile(res.profile);
+    this.achievementsStorageDirty = true;
 
     if (res.newlyUnlocked.length > 0) {
+      this.achievementsStorageDirty = false;
+      saveAchievementsProfile(res.profile);
       const lead = res.newlyUnlocked[res.newlyUnlocked.length - 1];
       this.achievementToast = {
         id: this.nextToastId++,
@@ -5483,8 +5577,6 @@ export class GameEngine {
       );
       this.callbacks.onAchievementsUpdated?.(res.profile, res.newlyUnlocked, res.bonusTl);
       this.pushHudSnapshot();
-    } else {
-      this.callbacks.onAchievementsUpdated?.(res.profile, [], 0);
     }
   }
 
@@ -5498,9 +5590,11 @@ export class GameEngine {
     if (!res.changed) return;
 
     this.continuousMission = res.state;
-    saveContinuousMissionState(this.continuousMission);
+    this.missionStorageDirty = true;
 
     if (res.justCompleted && res.rewardTl > 0) {
+      this.missionStorageDirty = false;
+      saveContinuousMissionState(this.continuousMission);
       this.callbacks.onMissionTlEarned?.(res.rewardTl, { ...this.continuousMission });
       this.missionToast = {
         id: this.nextToastId++,
@@ -5536,6 +5630,7 @@ export class GameEngine {
 
   // ---- 2.5D Oblique 3/4 Canvas2D Rendering ----
   private render(): void {
+    this.cityRenderer.beginFrame();
     const ctx = this.ctx;
     ctx.save();
     ctx.scale(this.dpr, this.dpr);

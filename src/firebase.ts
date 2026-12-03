@@ -18,6 +18,7 @@ import {
   doc,
   getDoc,
   getFirestore,
+  setLogLevel,
   type Firestore,
 } from 'firebase/firestore/lite';
 import firebaseConfig from '../firebase-applet-config.json';
@@ -99,6 +100,9 @@ let authInstance: Auth | null = null;
 let dbInstance: Firestore | null = null;
 
 try {
+  // Suppress noisy internal SDK console.error logs for transient fetch drops (e.g. RPC_ERROR HTTP error has no status);
+  // real application errors still reject Promises and are handled by handleFirestoreError / isFirestoreOfflineError.
+  setLogLevel('silent');
   appInstance = initializeApp(firebaseConfig);
   authInstance = getAuth(appInstance);
   void setPersistence(authInstance, browserLocalPersistence).catch(() => {
@@ -124,14 +128,26 @@ export function isFirestoreOfflineError(error: unknown): boolean {
     code === 'unavailable' ||
     code === 'failed-precondition' ||
     code === 'deadline-exceeded' ||
+    code === 'cancelled' ||
+    (code === 'unknown' &&
+      (message.includes('http error') ||
+        message.includes('rpc_error') ||
+        message.includes('fetch') ||
+        message.includes('network'))) ||
     message.includes('the client is offline') ||
     message.includes('client is offline') ||
     message.includes('could not reach cloud firestore') ||
     message.includes("backend didn't respond") ||
     message.includes('has not been used in project') ||
     message.includes('service_disabled') ||
+    message.includes('http error has no status') ||
+    message.includes('rpc_error') ||
     message.includes('network error') ||
-    message.includes('failed to fetch')
+    message.includes('networkerror') ||
+    message.includes('failed to fetch') ||
+    message.includes('load failed') ||
+    message.includes('err_network') ||
+    message.includes('err_internet_disconnected')
   );
 }
 
@@ -298,6 +314,7 @@ export function handleFirestoreError(
 let connectionTested = false;
 export async function testFirebaseConnection(): Promise<void> {
   if (connectionTested || !db) return;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
   connectionTested = true;
   try {
     // In firebase/firestore/lite, getDoc always hits the server directly over HTTPS REST
@@ -306,7 +323,7 @@ export async function testFirebaseConnection(): Promise<void> {
     if (error instanceof Error && error.message.includes('the client is offline')) {
       console.error('Please check your Firebase configuration.');
     }
-    // Permission errors on test/connection are expected when default-deny rules are active.
+    // Permission errors on test/connection or transient offline blips are non-fatal.
   }
 }
 
