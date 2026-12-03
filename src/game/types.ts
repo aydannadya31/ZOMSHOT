@@ -239,6 +239,7 @@ export interface Projectile {
   hitIds: number[];
   color: string;
   splashRadius?: number;
+  pierceWalls?: boolean;
 }
 
 export interface AcidPool {
@@ -432,6 +433,7 @@ export interface HudSnapshot {
   protectionActive: boolean;
   protectionRemaining: number;
   hasSuperOrb: boolean;
+  hasAllUpgradesMaxed: boolean;
   isBossRound: boolean;
   bossName: string | null;
   bossTier: number;

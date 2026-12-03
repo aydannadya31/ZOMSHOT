@@ -132,6 +132,7 @@ const INITIAL_HUD: HudSnapshot = {
   protectionActive: false,
   protectionRemaining: 0,
   hasSuperOrb: false,
+  hasAllUpgradesMaxed: false,
   isBossRound: false,
   bossName: null,
   bossTier: 0,

@@ -8,6 +8,7 @@ import {
   MAX_STARS,
   MAX_UPGRADE_LEVEL,
   canAffordUpgrade,
+  countMaxedUpgrades,
   formatUpgradeStatPreview,
   getUpgradeCost,
   getUpgradeMastery,
@@ -53,6 +54,8 @@ export function ShopModal({
   const isTr = language === 'tr';
   const activeWeapon = WEAPON_MAP[hud.equippedWeaponId];
   const activeOutfit = OUTFIT_MAP[hud.equippedOutfitId];
+  const maxedCount = countMaxedUpgrades(hud.upgrades);
+  const allFourMaxed = maxedCount >= 4;
 
   return (
     <div
@@ -368,6 +371,48 @@ export function ShopModal({
               </div>
             );
           })}
+        </div>
+
+        {/* 4/4 Full Upgrade Mastery Gift Banner */}
+        <div
+          data-testid="shop-master-gift-banner"
+          className={`mx-4 sm:mx-6 mb-3 rounded-lg border px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 ${
+            allFourMaxed
+              ? 'bg-gradient-to-r from-[#112a36] via-[#2b2210] to-[#1a1f26] border-[#ffd166]/80 shadow-[0_0_16px_rgba(255,209,102,0.18)]'
+              : 'bg-[#171b1f] border-[#34302a]'
+          }`}
+        >
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <span
+                className={`font-display text-sm sm:text-base font-bold tracking-wider uppercase ${
+                  allFourMaxed ? 'text-[#ffd166]' : 'text-[#84e6ff]'
+                }`}
+              >
+                {allFourMaxed
+                  ? isTr
+                    ? '4/4 Usta Gelişim Hediyesi Aktif!'
+                    : '4/4 Master Upgrade Gift Active!'
+                  : isTr
+                    ? `4/4 Gelişim Hediyesi (${maxedCount}/4)`
+                    : `4/4 Mastery Gift (${maxedCount}/4)`}
+              </span>
+            </div>
+            <p className="text-[11px] sm:text-xs text-[#cfc6b6] leading-snug mt-0.5">
+              {isTr
+                ? 'Tüm 4 gelişimi tamamla: Nesnelerin arkasındaki zombileri vur · En uzaktaki altınları bile çek · Üst taramada ekrandaki tüm zombilerin hediyelerini anında toplayıp onları alt et ve coin düşür.'
+                : 'Max all 4 upgrades: Shoot zombies behind any cover · Pull coins from unlimited range · Auto-sweep all visible zombies for gifts, eliminate them & drop coins.'}
+            </p>
+          </div>
+          <span
+            className={`shrink-0 self-start sm:self-center px-2.5 py-1 rounded font-mono-num text-xs font-bold border ${
+              allFourMaxed
+                ? 'bg-[#2a210d] border-[#ffd166] text-[#ffe58f]'
+                : 'bg-[#121619] border-[#3d3932] text-[#a8a092]'
+            }`}
+          >
+            {maxedCount}/4
+          </span>
         </div>
 
         {/* Continue CTA Footer */}

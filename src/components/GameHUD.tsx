@@ -233,14 +233,26 @@ export function GameHUD({
               </div>
             )}
 
-            {(hud.weaponBoostActive || hud.speedBoostActive || hud.protectionActive || hud.hasSuperOrb) && (
+            {(hud.weaponBoostActive ||
+              hud.speedBoostActive ||
+              hud.protectionActive ||
+              hud.hasSuperOrb ||
+              hud.hasAllUpgradesMaxed) && (
               <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 mt-0.5 sm:mt-1 text-[9px] sm:text-[11px] font-semibold">
+                {hud.hasAllUpgradesMaxed && (
+                  <span
+                    data-testid="hud-master-gift"
+                    className="bg-gradient-to-r from-[#6ef2ff] via-[#ffd166] to-[#ff85c0] bg-clip-text text-transparent font-bold"
+                  >
+                    {isTr ? '4/4 USTA GÜÇ' : '4/4 MASTER'}
+                  </span>
+                )}
                 {hud.protectionActive && (
                   <span className="text-[#6ef2ff]" data-testid="hud-protection">
                     {t.superProtection} (-60% · {hud.protectionRemaining}s)
                   </span>
                 )}
-                {hud.hasSuperOrb && (
+                {hud.hasSuperOrb && !hud.hasAllUpgradesMaxed && (
                   <span className="bg-gradient-to-r from-[#ff7ab6] via-[#ffe066] to-[#6ef2ff] bg-clip-text text-transparent font-bold">
                     {t.superOrb}
                   </span>
@@ -1138,7 +1150,7 @@ export function GameHUD({
         </div>
 
         <div className="ml-auto flex flex-col items-end gap-1.5 sm:gap-2 pointer-events-auto">
-          {/* Chrono Watch ("Zaman Saati") Freeze Activation Button */}
+          {/* Chrono Watch ("Zaman Saati") Freeze / 4/4 Master Auto-Sweep Button */}
           {hud.timeWatchCharges > 0 && !hud.isRestingOnRoof && (
             <button
               type="button"
@@ -1148,7 +1160,11 @@ export function GameHUD({
                 e.currentTarget.blur();
                 onActivateTimeFreeze();
               }}
-              className="min-h-[34px] sm:min-h-[42px] px-2.5 sm:px-3.5 py-1 sm:py-1.5 rounded-md bg-gradient-to-r from-[#0e425c] via-[#135c7d] to-[#0e425c] hover:brightness-115 active:scale-[0.98] border border-[#6bf0ff] text-[#ebfcff] shadow-[0_0_16px_rgba(74,232,255,0.45)] inline-flex items-center gap-1.5 cursor-pointer transition-all whitespace-nowrap"
+              className={`min-h-[34px] sm:min-h-[42px] px-2.5 sm:px-3.5 py-1 sm:py-1.5 rounded-md hover:brightness-115 active:scale-[0.98] inline-flex items-center gap-1.5 cursor-pointer transition-all whitespace-nowrap ${
+                hud.hasAllUpgradesMaxed
+                  ? 'bg-gradient-to-r from-[#124d66] via-[#5e3d12] to-[#124d66] border border-[#ffd166] text-[#fff8dc] shadow-[0_0_18px_rgba(255,209,102,0.5)]'
+                  : 'bg-gradient-to-r from-[#0e425c] via-[#135c7d] to-[#0e425c] border border-[#6bf0ff] text-[#ebfcff] shadow-[0_0_16px_rgba(74,232,255,0.45)]'
+              }`}
             >
               <img
                 src={CHRONO_WATCH_IMAGE}
@@ -1157,12 +1173,32 @@ export function GameHUD({
                 draggable={false}
               />
               <span className="font-display text-xs sm:text-base font-bold tracking-wider uppercase">
-                <span className="sm:hidden">{isTr ? 'Dondur' : 'Freeze'}</span>
+                <span className="sm:hidden">
+                  {hud.hasAllUpgradesMaxed
+                    ? isTr
+                      ? 'Toplu Tara'
+                      : 'Sweep'
+                    : isTr
+                      ? 'Dondur'
+                      : 'Freeze'}
+                </span>
                 <span className="hidden sm:inline">
-                  {isTr ? 'Zamanı Dondur (T)' : 'Freeze Time (T)'}
+                  {hud.hasAllUpgradesMaxed
+                    ? isTr
+                      ? 'Toplu Tara (T)'
+                      : 'Auto-Sweep (T)'
+                    : isTr
+                      ? 'Zamanı Dondur (T)'
+                      : 'Freeze Time (T)'}
                 </span>
               </span>
-              <span className="px-1 py-0.5 rounded bg-[#071d2b] border border-[#72f0ff] font-mono-num text-[10px] sm:text-xs font-bold text-[#8cf8ff]">
+              <span
+                className={`px-1 py-0.5 rounded font-mono-num text-[10px] sm:text-xs font-bold ${
+                  hud.hasAllUpgradesMaxed
+                    ? 'bg-[#211909] border border-[#ffd166] text-[#ffe58f]'
+                    : 'bg-[#071d2b] border border-[#72f0ff] text-[#8cf8ff]'
+                }`}
+              >
                 ×{hud.timeWatchCharges}
               </span>
             </button>

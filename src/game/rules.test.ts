@@ -20,16 +20,19 @@ import {
   computeWaveDifficulty,
   computeZombieMaxHp,
   computeZombieShotsToKill,
+  countMaxedUpgrades,
   createInitialUpgrades,
   formatTimer,
   getDistrictArchetypeWeights,
   getUpgradeCost,
   getUpgradeMastery,
+  hasAllFourUpgradesMaxed,
   hasSuperOrb,
   isBossRound,
   pickZombieArchetype,
   resolvePlayerDeathLife,
 } from './rules';
+import { resolveMassZombieInspectSweep } from './arsenal';
 import {
   CHUNK_SIZE,
   findOpenSpotsInChunk,
@@ -554,5 +557,66 @@ test('safe-house survivor interaction uses gift-request labels instead of kiss l
   assert.equal(en.kissSurvivorBtn, 'Ask for Gift');
   assert.equal(en.kissedBadge, 'Gift Claimed');
 });
+
+test('hasAllFourUpgradesMaxed requires all 4 upgrades at max without altering hasSuperOrb', () => {
+  const noneMax = createInitialUpgrades();
+  assert.equal(countMaxedUpgrades(noneMax), 0);
+  assert.equal(hasAllFourUpgradesMaxed(noneMax), false);
+
+  const oneMax = { weapon: MAX_TOTAL_UPGRADE_LEVEL, health: 1, speed: 1, shield: 1 };
+  assert.equal(countMaxedUpgrades(oneMax), 1);
+  assert.equal(hasSuperOrb(oneMax), true);
+  assert.equal(hasAllFourUpgradesMaxed(oneMax), false);
+
+  const threeMax = {
+    weapon: MAX_TOTAL_UPGRADE_LEVEL,
+    health: MAX_TOTAL_UPGRADE_LEVEL,
+    speed: MAX_TOTAL_UPGRADE_LEVEL,
+    shield: MAX_TOTAL_UPGRADE_LEVEL - 1,
+  };
+  assert.equal(countMaxedUpgrades(threeMax), 3);
+  assert.equal(hasAllFourUpgradesMaxed(threeMax), false);
+
+  const allFourMax = {
+    weapon: MAX_TOTAL_UPGRADE_LEVEL,
+    health: MAX_TOTAL_UPGRADE_LEVEL,
+    speed: MAX_TOTAL_UPGRADE_LEVEL,
+    shield: MAX_TOTAL_UPGRADE_LEVEL,
+  };
+  assert.equal(countMaxedUpgrades(allFourMax), 4);
+  assert.equal(hasAllFourUpgradesMaxed(allFourMax), true);
+});
+
+test('resolveMassZombieInspectSweep collects all 7 gifts (5 Super + 2 Mega = 3840 coins) per visible zombie', () => {
+  const maxed = {
+    weapon: MAX_TOTAL_UPGRADE_LEVEL,
+    health: MAX_TOTAL_UPGRADE_LEVEL,
+    speed: MAX_TOTAL_UPGRADE_LEVEL,
+    shield: MAX_TOTAL_UPGRADE_LEVEL,
+  };
+
+  const empty = resolveMassZombieInspectSweep([], maxed);
+  assert.equal(empty.zombiesSwept, 0);
+  assert.equal(empty.totalGiftsFound, 0);
+  assert.equal(empty.totalCoinsGained, 0);
+  assert.equal(empty.grantsProtection, false);
+
+  const sweep = resolveMassZombieInspectSweep(
+    [
+      { zombieId: 101, archetype: 'walker', variant: 'male', extraSkinIdx: -1, zombieName: 'Aylak' },
+      { zombieId: 102, archetype: 'runner', variant: 'female', extraSkinIdx: 0, zombieName: 'Koşucu' },
+      { zombieId: 103, archetype: 'brute', variant: 'male', extraSkinIdx: 1, zombieName: 'Zırhlı Dev' },
+    ],
+    maxed
+  );
+  assert.equal(sweep.zombiesSwept, 3);
+  assert.equal(sweep.superFound, 15);
+  assert.equal(sweep.megaFound, 6);
+  assert.equal(sweep.totalGiftsFound, 21);
+  assert.equal(sweep.totalCoinsGained, 3840 * 3);
+  assert.equal(sweep.grantsProtection, true);
+  assert.deepEqual(sweep.upgrades, maxed);
+});
+
 
 

@@ -1283,3 +1283,70 @@ export function resolveZombieInspectSpot(
     summary,
   };
 }
+
+export interface MassZombieSweepTarget {
+  zombieId: number;
+  archetype: ZombieArchetype;
+  variant: ZombieGender;
+  extraSkinIdx: number;
+  zombieName: string;
+}
+
+export interface MassZombieSweepSummary {
+  zombiesSwept: number;
+  totalGiftsFound: number;
+  superFound: number;
+  megaFound: number;
+  totalCoinsGained: number;
+  grantsProtection: boolean;
+  upgrades: UpgradeLevels;
+}
+
+/**
+ * Resolves an instant, zero-selection mass X-Ray gift sweep over every visible zombie
+ * when the player has unlocked the 4/4 Mastery Gift.
+ * Uses the exact same 7-spot (5 Super + 2 Mega) inspection loot table per zombie.
+ */
+export function resolveMassZombieInspectSweep(
+  targets: readonly MassZombieSweepTarget[],
+  currentUpgrades: UpgradeLevels
+): MassZombieSweepSummary {
+  let upgrades: UpgradeLevels = { ...currentUpgrades };
+  let totalGiftsFound = 0;
+  let superFound = 0;
+  let megaFound = 0;
+  let totalCoinsGained = 0;
+
+  for (const target of targets) {
+    const session = createZombieInspectionSession(
+      target.zombieId,
+      target.archetype,
+      target.variant,
+      target.extraSkinIdx,
+      target.zombieName
+    );
+    for (const spot of session.spots) {
+      const res = resolveZombieInspectSpot(spot, upgrades);
+      if (!res.foundNow) continue;
+      upgrades = res.upgrades;
+      totalGiftsFound += 1;
+      if (spot.kind === 'mega') {
+        megaFound += 1;
+      } else {
+        superFound += 1;
+      }
+      totalCoinsGained += res.coinsGained;
+    }
+  }
+
+  return {
+    zombiesSwept: targets.length,
+    totalGiftsFound,
+    superFound,
+    megaFound,
+    totalCoinsGained,
+    grantsProtection: targets.length > 0 && megaFound > 0,
+    upgrades,
+  };
+}
+

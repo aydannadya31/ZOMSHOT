@@ -29,6 +29,7 @@ import {
   getWeaponHandHoldSpec,
   isOutfitUnlocked,
   isWeaponUnlocked,
+  resolveMassZombieInspectSweep,
   resolveZombieInspectSpot,
   type OutfitId,
   type OutfitLevelsMap,
@@ -85,6 +86,7 @@ import {
   createInitialUpgrades,
   getDistrictArchetypeWeights,
   getZombieArchetypeSpec,
+  hasAllFourUpgradesMaxed,
   hasSuperOrb,
   isBossRound,
   loadBestScore,
@@ -1002,6 +1004,39 @@ export class GameEngine {
     return true;
   }
 
+  private checkAllFourMasteryUnlocked(wasMaxed: boolean): void {
+    if (wasMaxed || !hasAllFourUpgradesMaxed(this.upgrades)) return;
+    this.sound.playRoundComplete();
+    triggerHaptic([45, 35, 85], this.vibrationEnabled);
+    this.burstParticles(
+      this.player.x,
+      this.player.y - 14,
+      30,
+      ['#6ef2ff', '#ffd166', '#ff7ab6', '#ffffff'],
+      75,
+      250,
+      3,
+      6,
+      0.28,
+      0.65
+    );
+    this.addFloatingText(
+      this.player.x,
+      this.player.y - 54,
+      '4/4 USTA GÜCÜ AÇILDI!',
+      '#6ef2ff',
+      1.32
+    );
+    this.activeToast = {
+      id: this.nextToastId++,
+      type: 'weapon',
+      title: '4/4 Gelişim Hediyesi Açıldı!',
+      detail:
+        'Duvar delen mermiler, sınırsız altın mıknatısı ve tek tıkla ekrandaki tüm zombileri tarayıp alt etme gücü aktif!',
+    };
+    this.toastTimer = 5.4;
+  }
+
   public activateTimeFreeze(): boolean {
     if (this.phase !== 'playing' || this.activeHouseInterior || this.pendingGameOver) return false;
     if (this.timeWatchCharges <= 0) return false;
@@ -1009,6 +1044,126 @@ export class GameEngine {
     if (living.length === 0) {
       this.addFloatingText(this.player.x, this.player.y - 44, 'YAKINDA ZOMBİ YOK!', '#7ef2ff', 1.05);
       return false;
+    }
+
+    // 4/4 Mastery Gift: Zero-selection instant sweep over ALL visible zombies on screen!
+    // Collects every gift from all visible zombies, kills them immediately, and drops coins.
+    if (hasAllFourUpgradesMaxed(this.upgrades)) {
+      const S = WORLD_PERSPECTIVE_Y;
+      const halfW = Math.max(480, this.viewWidth * 0.5) + 70;
+      const halfHWorld = Math.max(320, (this.viewHeight * 0.5) / S) + 70;
+      const visibleLiving = living.filter(
+        (z) =>
+          Math.abs(z.x - this.camX) <= halfW &&
+          Math.abs(z.y - this.camY) <= halfHWorld
+      );
+      if (visibleLiving.length === 0) {
+        this.addFloatingText(
+          this.player.x,
+          this.player.y - 44,
+          'EKRANDA GÖRÜNEN ZOMBİ YOK!',
+          '#7ef2ff',
+          1.05
+        );
+        return false;
+      }
+
+      this.timeWatchCharges = Math.max(0, this.timeWatchCharges - 1);
+      const targets = visibleLiving.map((z) => {
+        const spec = getZombieArchetypeSpec(z.archetype);
+        return {
+          zombieId: z.id,
+          archetype: z.archetype,
+          variant: z.variant,
+          extraSkinIdx: z.extraSkinIdx ?? -1,
+          zombieName: z.isBoss ? (z.bossName ?? spec.label) : spec.label,
+        };
+      });
+
+      const sweep = resolveMassZombieInspectSweep(targets, this.upgrades);
+      this.upgrades = sweep.upgrades;
+      this.coins += sweep.totalCoinsGained;
+      if (sweep.grantsProtection) {
+        this.player.protectionTimer = Math.max(this.player.protectionTimer, 22);
+      }
+
+      const nextStats = this.getEffectivePlayerStats(
+        this.player.weaponBoostTimer > 0,
+        this.player.speedBoostTimer > 0
+      );
+      this.player.maxHp = nextStats.maxHp;
+      this.player.maxShield = nextStats.maxShield;
+      this.player.hp = nextStats.maxHp;
+      this.player.displayHp = nextStats.maxHp;
+      this.player.shield = nextStats.maxShield;
+
+      // Subtle scan-pulse burst around the hunter
+      this.burstParticles(
+        this.player.x,
+        this.player.y - 12,
+        24,
+        ['#6ef2ff', '#ffd166', '#ffffff'],
+        90,
+        280,
+        3,
+        6,
+        0.24,
+        0.55
+      );
+
+      let sweptBoss = false;
+      for (let i = 0; i < visibleLiving.length; i++) {
+        const z = visibleLiving[i];
+        if (z.aiState === 'ko') continue;
+        if (z.isBoss) sweptBoss = true;
+        this.burstParticles(
+          z.x,
+          z.y - 12,
+          7,
+          ['#6ef2ff', '#ffd166', '#ffffff'],
+          55,
+          175,
+          2.5,
+          4.8,
+          0.16,
+          0.38
+        );
+        this.hitZombie(
+          z,
+          Math.max(z.maxHp * 20, 999999),
+          z.x - this.player.x || 1,
+          z.y - this.player.y || -1,
+          false
+        );
+      }
+
+      // Keep frame pacing silky smooth on mobile even when sweeping 20+ zombies at once
+      this.hitstopTimer = Math.min(this.hitstopTimer, 0.06);
+      this.trauma = Math.min(0.6, Math.max(this.trauma, 0.45));
+      this.sound.playRoundComplete();
+      triggerHaptic([35, 35, 75], this.vibrationEnabled);
+
+      this.addFloatingText(
+        this.player.x,
+        this.player.y - 52,
+        `TOPLU TARAMA: ${sweep.zombiesSwept} ZOMBİ · +${sweep.totalCoinsGained} ALTIN`,
+        '#6ef2ff',
+        1.26
+      );
+
+      if (!sweptBoss) {
+        this.activeToast = {
+          id: this.nextToastId++,
+          type: 'weapon',
+          title: `Toplu Tarama: ${sweep.zombiesSwept} Zombi Temizlendi!`,
+          detail: `${sweep.totalGiftsFound} hediye (+${sweep.totalCoinsGained} Altın) toplandı ve tüm hedefler alt edilip coin bıraktı.`,
+        };
+        this.toastTimer = 4.6;
+      }
+
+      this.pushHudSnapshot();
+      this.render();
+      return true;
     }
 
     this.timeWatchCharges = Math.max(0, this.timeWatchCharges - 1);
@@ -1063,6 +1218,7 @@ export class GameEngine {
     const spot = this.zombieInspection.spots[idx];
     if (spot.found) return false;
 
+    const wasAllMaxed = hasAllFourUpgradesMaxed(this.upgrades);
     const prevStats = this.getEffectivePlayerStats(
       this.player.weaponBoostTimer > 0,
       this.player.speedBoostTimer > 0
@@ -1098,6 +1254,7 @@ export class GameEngine {
     this.player.displayHp = this.player.hp;
     this.player.shield = Math.min(nextStats.maxShield, this.player.shield + Math.max(25, nextStats.maxShield - prevStats.maxShield));
 
+    this.checkAllFourMasteryUnlocked(wasAllMaxed);
     this.pushHudSnapshot();
     return true;
   }
@@ -1642,6 +1799,7 @@ export class GameEngine {
 
   public purchaseUpgrade(key: UpgradeKey): boolean {
     if (this.phase !== 'shop') return false;
+    const wasAllMaxed = hasAllFourUpgradesMaxed(this.upgrades);
     const res = applyUpgradePurchase(this.coins, this.upgrades, key);
     if (!res.ok) return false;
 
@@ -1665,6 +1823,7 @@ export class GameEngine {
     }
 
     this.sound.playUpgradeBuy();
+    this.checkAllFourMasteryUnlocked(wasAllMaxed);
     this.pushHudSnapshot();
     return true;
   }
@@ -2227,6 +2386,7 @@ export class GameEngine {
   }
 
   private applyHouseLootOutcome(outcome: HouseLootOutcome, toastTitle: string): void {
+    const wasAllMaxed = hasAllFourUpgradesMaxed(this.upgrades);
     this.upgrades = outcome.upgrades;
     this.coins += outcome.bonusCoins;
     this.materials += outcome.materialsGain;
@@ -2267,6 +2427,7 @@ export class GameEngine {
       detail: outcome.summaryText,
     };
     this.toastTimer = 4.2;
+    this.checkAllFourMasteryUnlocked(wasAllMaxed);
   }
 
   public toggleVehicle(): boolean {
@@ -3720,11 +3881,13 @@ export class GameEngine {
     if (spec.hasTurret && !v.depleted) {
       v.turretCooldown = Math.max(0, (v.turretCooldown ?? 0) - dt);
       if (v.turretCooldown <= 0) {
+        const allMaxed = hasAllFourUpgradesMaxed(this.upgrades);
         const target = this.findNearestVisibleZombie(420);
         if (target) {
           v.turretCooldown = 0.24;
           const a = Math.atan2(target.y - v.y, target.x - v.x);
           const dmg = Math.round(34 + this.upgrades.weapon * 4.5);
+          const life = allMaxed ? 0.85 : 0.6;
           this.projectiles.push({
             id: this.nextEntityId++,
             fromPlayer: true,
@@ -3734,11 +3897,12 @@ export class GameEngine {
             vy: Math.sin(a) * 920,
             radius: 4.5,
             damage: dmg,
-            life: 0.6,
-            maxLife: 0.6,
+            life,
+            maxLife: life,
             pierceLeft: 1,
             hitIds: [],
-            color: '#66f0ff',
+            color: allMaxed ? '#8af7ff' : '#66f0ff',
+            pierceWalls: allMaxed,
           });
           this.sound.playShot(Math.max(2, this.upgrades.weapon), 'female');
         }
@@ -3888,9 +4052,11 @@ export class GameEngine {
   private findNearestVisibleZombie(maxRange: number): ZombieEntity | null {
     const originX = this.player.x;
     const originY = this.player.y;
-    const nearbyObstacles = this.getNearbyObstacles(originX, originY);
+    const wallPierceMastery = hasAllFourUpgradesMaxed(this.upgrades);
+    const effectiveRange = wallPierceMastery ? Math.max(maxRange, 640) : maxRange;
+    const nearbyObstacles = wallPierceMastery ? null : this.getNearbyObstacles(originX, originY);
     let best: ZombieEntity | null = null;
-    let bestDistSq = maxRange * maxRange;
+    let bestDistSq = effectiveRange * effectiveRange;
     for (let i = 0; i < this.zombies.length; i++) {
       const z = this.zombies[i];
       if (z.aiState === 'ko') continue;
@@ -3898,10 +4064,11 @@ export class GameEngine {
       const dy = z.y - originY;
       const dSq = dx * dx + dy * dy;
       if (dSq >= bestDistSq) continue;
-      // Never auto-aim or auto-fire at zombies hidden behind buildings/solid walls since bullets cannot pass through them.
+      // With 4/4 Mastery Gift, shots pierce all objects so targeting ignores wall/building occlusion.
       if (
-        !hasClearLineOfSight(originX, originY, z.x, z.y, nearbyObstacles, 3) ||
-        !hasClearLineOfSight(originX, originY - 6, z.x, z.y, nearbyObstacles, 3)
+        nearbyObstacles &&
+        (!hasClearLineOfSight(originX, originY, z.x, z.y, nearbyObstacles, 3) ||
+          !hasClearLineOfSight(originX, originY - 6, z.x, z.y, nearbyObstacles, 3))
       ) {
         continue;
       }
@@ -3926,6 +4093,8 @@ export class GameEngine {
     this.muzzleY = my;
     this.muzzleFlashTimer = 0.055;
 
+    const allMaxed = hasAllFourUpgradesMaxed(this.upgrades);
+    const bulletLife = allMaxed ? 1.05 : 0.78;
     const count = stats.pellets;
     for (let i = 0; i < count; i++) {
       const t = count === 1 ? 0 : i / (count - 1) - 0.5;
@@ -3940,12 +4109,13 @@ export class GameEngine {
         vy: Math.sin(angle) * stats.bulletSpeed,
         radius: stats.splashRadius > 0 ? 7 : this.upgrades.weapon >= 5 ? 5 : 4,
         damage: stats.damage,
-        life: 0.78,
-        maxLife: 0.78,
+        life: bulletLife,
+        maxLife: bulletLife,
         pierceLeft: stats.pierce,
         hitIds: [],
         color: p.weaponBoostTimer > 0 ? '#ffcf56' : stats.bulletColor,
         splashRadius: stats.splashRadius,
+        pierceWalls: allMaxed,
       });
     }
 
@@ -4818,20 +4988,22 @@ export class GameEngine {
         continue;
       }
 
-      // Wall impact check
-      const obs = this.getNearbyObstacles(b.x, b.y);
-      if (pointCollidesWithObstacles(b.x, b.y, b.radius, obs)) {
-        if (!b.fromPlayer) {
-          this.spawnAcidPool(b.x, b.y, b.damage);
-        } else {
-          if (b.splashRadius && b.splashRadius > 0) {
-            this.detonateSplashShell(b.x, b.y, b.splashRadius, b.damage);
+      // Wall impact check (skipped for player wall-piercing mastery projectiles)
+      if (!(b.fromPlayer && b.pierceWalls)) {
+        const obs = this.getNearbyObstacles(b.x, b.y);
+        if (pointCollidesWithObstacles(b.x, b.y, b.radius, obs)) {
+          if (!b.fromPlayer) {
+            this.spawnAcidPool(b.x, b.y, b.damage);
           } else {
-            this.burstParticles(b.x, b.y, 5, ['#d6b87c', '#7a756c', '#e8a248'], 40, 140, 2, 3.5, 0.1, 0.25);
+            if (b.splashRadius && b.splashRadius > 0) {
+              this.detonateSplashShell(b.x, b.y, b.splashRadius, b.damage);
+            } else {
+              this.burstParticles(b.x, b.y, 5, ['#d6b87c', '#7a756c', '#e8a248'], 40, 140, 2, 3.5, 0.1, 0.25);
+            }
           }
+          this.projectiles.splice(i, 1);
+          continue;
         }
-        this.projectiles.splice(i, 1);
-        continue;
       }
 
       if (b.fromPlayer) {
@@ -4977,6 +5149,7 @@ export class GameEngine {
       // Drop collectible coins
       const coinCount = z.isBoss ? 8 : z.archetype === 'brute' ? 3 : z.archetype === 'spitter' ? 2 : 1;
       const valueEach = Math.max(2, Math.round(z.coinDrop / coinCount));
+      const autoMagnetize = Boolean(z.isBoss) || hasAllFourUpgradesMaxed(this.upgrades);
       for (let c = 0; c < coinCount; c++) {
         const a = Math.random() * Math.PI * 2;
         const sp = 55 + Math.random() * (z.isBoss ? 120 : 65);
@@ -4988,7 +5161,7 @@ export class GameEngine {
           vy: Math.sin(a) * sp,
           value: valueEach,
           age: 0,
-          magnetized: Boolean(z.isBoss),
+          magnetized: autoMagnetize,
         });
       }
 
@@ -5074,6 +5247,7 @@ export class GameEngine {
 
   // ---- Coins & Surprise Chests ----
   private updateCoins(dt: number): void {
+    const globalMagnet = hasAllFourUpgradesMaxed(this.upgrades);
     const magnetRange = 135;
     for (let i = this.coinPickups.length - 1; i >= 0; i--) {
       const c = this.coinPickups[i];
@@ -5087,14 +5261,17 @@ export class GameEngine {
       const dy = this.player.y - c.y;
       const dist = Math.hypot(dx, dy);
 
-      if (dist < magnetRange) {
+      if (globalMagnet || dist < magnetRange) {
         c.magnetized = true;
       }
 
       if (c.magnetized && dist > 1) {
-        const pullSpeed = 420;
-        c.x += (dx / dist) * pullSpeed * dt;
-        c.y += (dy / dist) * pullSpeed * dt;
+        const pullSpeed = globalMagnet
+          ? Math.max(620, Math.min(1450, dist * 2.5))
+          : 420;
+        const step = Math.min(dist, pullSpeed * dt);
+        c.x += (dx / dist) * step;
+        c.y += (dy / dist) * step;
       }
 
       if (dist < this.player.radius + 14) {
@@ -5104,7 +5281,7 @@ export class GameEngine {
         this.addFloatingText(c.x, c.y - 16, `+${c.value} Altın`, '#f5cb5c', 0.9);
         this.burstParticles(c.x, c.y, 4, ['#ffe285', '#e5a92e'], 40, 100, 2, 3, 0.15, 0.28);
         this.coinPickups.splice(i, 1);
-      } else if (c.age > 35) {
+      } else if (!globalMagnet && c.age > 35) {
         this.coinPickups.splice(i, 1);
       }
     }
@@ -5128,6 +5305,7 @@ export class GameEngine {
     chest.opened = true;
     chest.openAnim = 0.05;
 
+    const wasAllMaxed = hasAllFourUpgradesMaxed(this.upgrades);
     const outcome = applySurpriseChestReward(chest.rewardType, this.upgrades);
     this.upgrades = outcome.upgrades;
     const stats = computePlayerStats(this.upgrades, false, false, this.hunterId);
@@ -5192,6 +5370,7 @@ export class GameEngine {
       0.6
     );
     this.addFloatingText(chest.x, chest.y - 30, outcome.title, '#ffd166', 1.15);
+    this.checkAllFourMasteryUnlocked(wasAllMaxed);
     this.pushHudSnapshot();
   }
 
@@ -5424,6 +5603,7 @@ export class GameEngine {
       protectionActive: p.protectionTimer > 0,
       protectionRemaining: Math.ceil(p.protectionTimer),
       hasSuperOrb: hasSuperOrb(this.upgrades),
+      hasAllUpgradesMaxed: hasAllFourUpgradesMaxed(this.upgrades),
       isBossRound: isBossRound(this.round),
       bossName: activeBoss ? (activeBoss.bossName ?? getZombieArchetypeSpec('boss').label) : null,
       bossTier: activeBoss?.bossTier ?? 0,
@@ -6598,6 +6778,25 @@ export class GameEngine {
       ctx.beginPath();
       ctx.arc(orbX - 2, orbY - 2, 2.5, 0, Math.PI * 2);
       ctx.fill();
+
+      // Second counter-orbiting golden-cyan Mastery Orb when all 4 upgrades are maxed
+      if (hasAllFourUpgradesMaxed(this.upgrades)) {
+        const masterAngle = -this.worldTime * 3.8 + Math.PI;
+        const mx = px + Math.cos(masterAngle) * 40;
+        const my = py - 26 + Math.sin(masterAngle) * 16;
+        ctx.fillStyle = 'rgba(110, 242, 255, 0.34)';
+        ctx.beginPath();
+        ctx.arc(mx, my, 12, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#ffd166';
+        ctx.beginPath();
+        ctx.arc(mx, my, 6.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(mx - 1.5, my - 1.5, 2.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
       ctx.restore();
     }
 
@@ -6854,6 +7053,15 @@ export class GameEngine {
         const angle = Math.atan2(b.vy * S, b.vx);
         // Crisp luminous ballistic tracer
         ctx.save();
+        if (b.pierceWalls) {
+          ctx.strokeStyle = 'rgba(110, 242, 255, 0.48)';
+          ctx.lineWidth = b.radius * 1.65;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(bx, by);
+          ctx.lineTo(bx - Math.cos(angle) * 26, by - Math.sin(angle) * 26);
+          ctx.stroke();
+        }
         ctx.strokeStyle = b.color;
         ctx.lineWidth = b.radius * 0.85;
         ctx.lineCap = 'round';
@@ -6862,7 +7070,7 @@ export class GameEngine {
         ctx.lineTo(bx - Math.cos(angle) * 20, by - Math.sin(angle) * 20);
         ctx.stroke();
 
-        ctx.fillStyle = '#fff9de';
+        ctx.fillStyle = b.pierceWalls ? '#e6fcff' : '#fff9de';
         ctx.beginPath();
         ctx.arc(bx, by, b.radius * 0.72, 0, Math.PI * 2);
         ctx.fill();

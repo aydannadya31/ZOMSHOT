@@ -390,6 +390,19 @@ export function hasSuperOrb(upgrades: UpgradeLevels): boolean {
   );
 }
 
+export function countMaxedUpgrades(upgrades: UpgradeLevels): number {
+  let count = 0;
+  if (upgrades.weapon >= MAX_TOTAL_UPGRADE_LEVEL) count += 1;
+  if (upgrades.health >= MAX_TOTAL_UPGRADE_LEVEL) count += 1;
+  if (upgrades.speed >= MAX_TOTAL_UPGRADE_LEVEL) count += 1;
+  if (upgrades.shield >= MAX_TOTAL_UPGRADE_LEVEL) count += 1;
+  return count;
+}
+
+export function hasAllFourUpgradesMaxed(upgrades: UpgradeLevels): boolean {
+  return countMaxedUpgrades(upgrades) >= 4;
+}
+
 export interface UpgradeCatalogItem {
   key: UpgradeKey;
   name: string;
