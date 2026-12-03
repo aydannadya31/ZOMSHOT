@@ -44,6 +44,7 @@ import {
 } from '../game/market';
 import { MAX_LIVES } from '../game/rules';
 import type { GameLanguage } from '../game/settings';
+import { HoldRepeatButton } from './HoldRepeatButton';
 import { CoinIcon } from './Icons';
 
 export type MarketModalTab = 'exchange' | 'products' | 'weapons' | 'outfits' | 'maps';
@@ -67,7 +68,7 @@ interface MarketModalProps {
     reason?: 'insufficient_coins';
   };
   onBuyProduct: (productId: MarketProductId) => { ok: boolean; reason?: 'insufficient_tl' | 'max_stock' };
-  onBuyLevelCrystal: () => { ok: boolean; reason?: 'insufficient_tl' | 'max_level' };
+  onBuyLevelCrystal: () => { ok: boolean; newLevel?: number; reason?: 'insufficient_tl' | 'max_level' };
   onBuyWeaponUpgrade: (weaponId: WeaponId) => {
     ok: boolean;
     newLevel?: number;
@@ -116,7 +117,7 @@ export function MarketModal({
   const canAffordCrystal = profile.tlBalance >= LV_CRYSTAL_PRICE_TL;
   const nextLevelBonus = computeAccountLevelBonus(currentLevel + 1);
 
-  const handleBuyTlPackageClick = (packageId: CoinToTlPackageId, label: string) => {
+  const handleBuyTlPackageClick = (packageId: CoinToTlPackageId, label: string): boolean => {
     const res = onBuyTlPackage(packageId);
     if (res.ok) {
       setFeedback({
@@ -133,6 +134,7 @@ export function MarketModal({
           : 'Not enough Coins for this pack. Hunt zombies and open chests to earn more Coins!',
       });
     }
+    return res.ok;
   };
 
   const handleConvertAllClick = () => {
@@ -154,7 +156,7 @@ export function MarketModal({
     }
   };
 
-  const handleBuyProductClick = (productId: MarketProductId, name: string) => {
+  const handleBuyProductClick = (productId: MarketProductId, name: string): boolean => {
     const res = onBuyProduct(productId);
     if (res.ok) {
       setFeedback({
@@ -178,12 +180,13 @@ export function MarketModal({
           : 'Not enough TL! Buy TL with your in-game Coins in the "Buy TL (Coins)" tab or complete missions.',
       });
     }
+    return res.ok;
   };
 
-  const handleBuyCrystalClick = () => {
+  const handleBuyCrystalClick = (): boolean => {
     const res = onBuyLevelCrystal();
     if (res.ok) {
-      const nextLv = currentLevel + 1;
+      const nextLv = res.newLevel ?? currentLevel + 1;
       setFeedback({
         kind: 'success',
         text: isTr
@@ -198,9 +201,10 @@ export function MarketModal({
           : `${formatTl(LV_CRYSTAL_PRICE_TL)} required for +LV Crystal. Convert your Coins in the "Buy TL (Coins)" tab!`,
       });
     }
+    return res.ok;
   };
 
-  const handleBuyWeaponClick = (weaponId: WeaponId, name: string) => {
+  const handleBuyWeaponClick = (weaponId: WeaponId, name: string): boolean => {
     const res = onBuyWeaponUpgrade(weaponId);
     if (res.ok) {
       setFeedback({
@@ -227,9 +231,10 @@ export function MarketModal({
           : `Not enough TL to upgrade ${name}. Buy TL with Coins in the "Buy TL (Coins)" tab.`,
       });
     }
+    return res.ok;
   };
 
-  const handleBuyOutfitClick = (outfitId: OutfitId, name: string) => {
+  const handleBuyOutfitClick = (outfitId: OutfitId, name: string): boolean => {
     const res = onBuyOutfitUpgrade(outfitId);
     if (res.ok) {
       setFeedback({
@@ -251,9 +256,10 @@ export function MarketModal({
           : `Not enough TL to upgrade ${name}. Buy TL with Coins in the "Buy TL (Coins)" tab.`,
       });
     }
+    return res.ok;
   };
 
-  const handleBuyMapClick = (mapId: GameMapId, name: string) => {
+  const handleBuyMapClick = (mapId: GameMapId, name: string): boolean => {
     const res = onBuyMap(mapId);
     if (res.ok) {
       setFeedback({
@@ -270,6 +276,7 @@ export function MarketModal({
           : 'Insufficient TL for this arena. Buy TL with your Coins in the "Buy TL (Coins)" tab!',
       });
     }
+    return res.ok;
   };
 
   return (
@@ -590,11 +597,11 @@ export function MarketModal({
                         </div>
                       </div>
 
-                      <button
+                      <HoldRepeatButton
                         type="button"
                         data-testid={`buy-tl-pack-${pack.id}`}
                         disabled={!canAfford}
-                        onClick={() => handleBuyTlPackageClick(pack.id, label)}
+                        onTrigger={() => handleBuyTlPackageClick(pack.id, label)}
                         className={`min-h-[42px] w-full px-4 py-1.5 rounded-md font-display text-sm sm:text-base font-bold tracking-wider uppercase border inline-flex items-center justify-center gap-2 whitespace-nowrap transition-all ${
                           canAfford
                             ? 'bg-[#1c7555] hover:bg-[#238f68] active:scale-[0.98] border-[#66e8b8] text-[#f0fff9] cursor-pointer shadow-[0_4px_14px_rgba(40,180,125,0.22)]'
@@ -607,7 +614,7 @@ export function MarketModal({
                             ? `${pack.coinCost.toLocaleString('tr-TR')} Coin → ${formatTl(pack.tlAmount)} Al`
                             : `${pack.coinCost.toLocaleString('en-US')} Coins → Buy ${formatTl(pack.tlAmount)}`}
                         </span>
-                      </button>
+                      </HoldRepeatButton>
                     </div>
                   );
                 })}
@@ -710,11 +717,11 @@ export function MarketModal({
                     </span>
                   </div>
 
-                  <button
+                  <HoldRepeatButton
                     type="button"
                     data-testid="buy-product-lv_crystal"
                     disabled={!canAffordCrystal}
-                    onClick={handleBuyCrystalClick}
+                    onTrigger={handleBuyCrystalClick}
                     className={`min-h-[40px] px-3.5 sm:px-4 py-1.5 rounded-md font-display text-sm sm:text-base font-bold tracking-wider uppercase border whitespace-nowrap inline-flex items-center gap-1.5 transition-all ${
                       canAffordCrystal
                         ? 'bg-gradient-to-r from-[#1778a3] to-[#4f46b8] hover:from-[#1d8ec0] hover:to-[#5f55d4] active:scale-[0.98] border-[#82f0ff] text-white cursor-pointer shadow-[0_4px_14px_rgba(90,210,255,0.28)]'
@@ -727,7 +734,7 @@ export function MarketModal({
                         ? `+LV Al · ${formatTl(LV_CRYSTAL_PRICE_TL)}`
                         : `Buy +LV · ${formatTl(LV_CRYSTAL_PRICE_TL)}`}
                     </span>
-                  </button>
+                  </HoldRepeatButton>
                 </div>
               </div>
 
@@ -776,11 +783,11 @@ export function MarketModal({
                         </span>
                       </div>
 
-                      <button
+                      <HoldRepeatButton
                         type="button"
                         data-testid="buy-product-extra_life"
                         disabled={!canAfford}
-                        onClick={() => handleBuyProductClick('extra_life', name)}
+                        onTrigger={() => handleBuyProductClick('extra_life', name)}
                         className={`min-h-[40px] px-3.5 sm:px-4 py-1.5 rounded-md font-display text-sm sm:text-base font-bold tracking-wider uppercase border whitespace-nowrap transition-all ${
                           canAfford
                             ? 'bg-[#1c7555] hover:bg-[#238f68] active:scale-[0.98] border-[#66e8b8] text-[#f0fff9] cursor-pointer'
@@ -794,7 +801,7 @@ export function MarketModal({
                           : isTr
                             ? `Satın Al · ${formatTl(extraLifeSpec.priceTl)}`
                             : `Buy · ${formatTl(extraLifeSpec.priceTl)}`}
-                      </button>
+                      </HoldRepeatButton>
                     </div>
                   </div>
                 );
@@ -926,11 +933,11 @@ export function MarketModal({
                         <span className="text-[11px] font-mono-num font-bold text-[#62f0b8]">
                           {atMax ? (isTr ? 'MAKSİMUM' : 'MAXED') : formatTl(priceTl)}
                         </span>
-                        <button
+                        <HoldRepeatButton
                           type="button"
                           data-testid={`buy-market-weapon-${spec.id}`}
                           disabled={!canAfford}
-                          onClick={() => handleBuyWeaponClick(spec.id, name)}
+                          onTrigger={() => handleBuyWeaponClick(spec.id, name)}
                           className={`min-h-[36px] px-3 py-1 rounded-md font-display text-xs sm:text-sm font-bold tracking-wider uppercase border inline-flex items-center gap-1.5 whitespace-nowrap transition-all ${
                             canAfford
                               ? unlocked
@@ -963,7 +970,7 @@ export function MarketModal({
                               </span>
                             </>
                           )}
-                        </button>
+                        </HoldRepeatButton>
                       </div>
                     </div>
                   );
@@ -1062,11 +1069,11 @@ export function MarketModal({
                         <span className="text-[11px] font-mono-num font-bold text-[#62f0b8]">
                           {atMax ? (isTr ? 'MAKSİMUM' : 'MAXED') : formatTl(priceTl)}
                         </span>
-                        <button
+                        <HoldRepeatButton
                           type="button"
                           data-testid={`buy-market-outfit-${spec.id}`}
                           disabled={!canAfford}
-                          onClick={() => handleBuyOutfitClick(spec.id, name)}
+                          onTrigger={() => handleBuyOutfitClick(spec.id, name)}
                           className={`min-h-[36px] px-3 py-1 rounded-md font-display text-xs sm:text-sm font-bold tracking-wider uppercase border inline-flex items-center gap-1.5 whitespace-nowrap transition-all ${
                             canAfford
                               ? 'bg-[#21648f] hover:bg-[#2a79ab] active:scale-[0.98] border-[#78ccff] text-[#f0faff] cursor-pointer'
@@ -1088,7 +1095,7 @@ export function MarketModal({
                               </span>
                             </>
                           )}
-                        </button>
+                        </HoldRepeatButton>
                       </div>
                     </div>
                   );
@@ -1184,11 +1191,11 @@ export function MarketModal({
                           </span>
                         </button>
                       ) : (
-                        <button
+                        <HoldRepeatButton
                           type="button"
                           data-testid={`buy-map-${m.id}`}
                           disabled={!canAfford}
-                          onClick={() => handleBuyMapClick(m.id, name)}
+                          onTrigger={() => handleBuyMapClick(m.id, name)}
                           className={`w-full min-h-[40px] px-4 py-1.5 rounded-md font-display text-base font-bold tracking-wider uppercase border inline-flex items-center justify-center gap-2 whitespace-nowrap transition-all ${
                             canAfford
                               ? 'bg-[#c95628] hover:bg-[#db6432] active:scale-[0.98] border-[#f09e54] text-[#fff6ea] cursor-pointer'
@@ -1201,7 +1208,7 @@ export function MarketModal({
                               ? `Satın Al · ${formatTl(m.priceTl)}`
                               : `Unlock · ${formatTl(m.priceTl)}`}
                           </span>
-                        </button>
+                        </HoldRepeatButton>
                       )}
                     </div>
                   </div>

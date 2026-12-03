@@ -20,6 +20,7 @@ import {
 } from '../game/arsenal';
 import type { GameLanguage } from '../game/settings';
 import type { HunterId, UpgradeLevels } from '../game/types';
+import { HoldRepeatButton } from './HoldRepeatButton';
 import { CoinIcon } from './Icons';
 
 interface ArsenalModalProps {
@@ -35,9 +36,9 @@ interface ArsenalModalProps {
   initialTab?: 'weapons' | 'outfits';
   allowPurchasing?: boolean;
   onEquipWeapon: (id: WeaponId) => void;
-  onBuyOrUpgradeWeapon: (id: WeaponId) => void;
+  onBuyOrUpgradeWeapon: (id: WeaponId) => boolean | void;
   onEquipOutfit: (id: OutfitId) => void;
-  onUpgradeOutfit: (id: OutfitId) => void;
+  onUpgradeOutfit: (id: OutfitId) => boolean | void;
   onClose: () => void;
 }
 
@@ -290,11 +291,11 @@ export function ArsenalModal({
                       )}
 
                       {allowPurchasing && (
-                        <button
+                        <HoldRepeatButton
                           type="button"
                           disabled={!affordable || isMax}
                           data-testid={`upgrade-weapon-${spec.id}`}
-                          onClick={() => onBuyOrUpgradeWeapon(spec.id)}
+                          onTrigger={() => onBuyOrUpgradeWeapon(spec.id)}
                           className={`min-h-[40px] flex-1 px-3 py-1.5 rounded font-display text-sm sm:text-base font-bold tracking-wider uppercase flex items-center justify-center gap-1.5 border transition-colors ${
                             isMax
                               ? 'bg-[#23262b] border-[#4b4363] text-[#bba3ff] cursor-not-allowed'
@@ -324,7 +325,7 @@ export function ArsenalModal({
                               </span>
                             </>
                           )}
-                        </button>
+                        </HoldRepeatButton>
                       )}
                     </div>
                   </div>
@@ -479,11 +480,11 @@ export function ArsenalModal({
                         </button>
 
                         {allowPurchasing && unlocked && (
-                          <button
+                          <HoldRepeatButton
                             type="button"
                             disabled={!affordable || isMax}
                             data-testid={`upgrade-outfit-${outfit.id}`}
-                            onClick={() => onUpgradeOutfit(outfit.id)}
+                            onTrigger={() => onUpgradeOutfit(outfit.id)}
                             className={`min-h-[38px] flex-1 px-2.5 py-1.5 rounded font-display text-xs sm:text-sm font-bold tracking-wider uppercase flex items-center justify-center gap-1.5 border transition-colors ${
                               isMax
                                 ? 'bg-[#23262b] border-[#4b4363] text-[#bba3ff] cursor-not-allowed'
@@ -503,7 +504,7 @@ export function ArsenalModal({
                                 </span>
                               </>
                             )}
-                          </button>
+                          </HoldRepeatButton>
                         )}
                       </div>
                     </div>

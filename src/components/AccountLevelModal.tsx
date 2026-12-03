@@ -18,6 +18,7 @@ import {
   type AccountProgressionState,
 } from '../game/accountLevel';
 import type { GameLanguage } from '../game/settings';
+import { HoldRepeatButton } from './HoldRepeatButton';
 
 interface AccountLevelModalProps {
   progression: AccountProgressionState;
@@ -29,6 +30,7 @@ interface AccountLevelModalProps {
   onBuyLevel: () => {
     ok: boolean;
     cost: number;
+    newLevel?: number;
     reason?: 'insufficient_points' | 'max_level';
   };
   onClose: () => void;
@@ -71,10 +73,10 @@ export function AccountLevelModal({
 
   const rankingDelta = projectedRanking.rankingScore - currentRanking.rankingScore;
 
-  const handleBuy = () => {
+  const handleBuy = (): boolean => {
     const res = onBuyLevel();
     if (res.ok) {
-      const newLv = progression.accountLevel + 1;
+      const newLv = res.newLevel ?? progression.accountLevel + 1;
       setFeedback({
         kind: 'success',
         text: isTr
@@ -94,6 +96,7 @@ export function AccountLevelModal({
           : `Not enough points! Need ${formatScorePoints(res.cost)} pts for Lv.${progression.accountLevel + 1}.`,
       });
     }
+    return res.ok;
   };
 
   const statRows = [
@@ -335,11 +338,11 @@ export function AccountLevelModal({
             </div>
           </div>
 
-          <button
+          <HoldRepeatButton
             type="button"
             data-testid="buy-account-level-btn"
             disabled={!canAfford}
-            onClick={handleBuy}
+            onTrigger={handleBuy}
             className={`min-h-[46px] px-5 py-2 rounded-md font-display text-lg font-bold tracking-wider uppercase border inline-flex items-center gap-2 whitespace-nowrap transition-all ${
               canAfford
                 ? 'bg-[#c95628] hover:bg-[#db6432] active:scale-[0.98] border-[#f09e54] text-[#fff6ea] cursor-pointer shadow-[0_6px_18px_rgba(0,0,0,0.6)]'
@@ -352,7 +355,7 @@ export function AccountLevelModal({
                 ? `Seviye ${progression.accountLevel + 1} Satın Al · ${formatScorePoints(nextCost)} P`
                 : `Buy Level ${progression.accountLevel + 1} · ${formatScorePoints(nextCost)} P`}
             </span>
-          </button>
+          </HoldRepeatButton>
         </div>
       </div>
     </div>

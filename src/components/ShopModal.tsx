@@ -16,6 +16,7 @@ import {
 } from '../game/rules';
 import type { GameLanguage } from '../game/settings';
 import type { HudSnapshot, HunterId, UpgradeKey } from '../game/types';
+import { HoldRepeatButton } from './HoldRepeatButton';
 import { CoinIcon, UpgradeIcon } from './Icons';
 
 interface ShopModalProps {
@@ -26,7 +27,7 @@ interface ShopModalProps {
   onSelectHunter: (hunterId: HunterId) => void;
   onOpenArsenal: (tab?: 'weapons' | 'outfits') => void;
   onOpenMarket: () => void;
-  onBuy: (key: UpgradeKey) => void;
+  onBuy: (key: UpgradeKey) => boolean | void;
   onContinue: () => void;
 }
 
@@ -354,10 +355,10 @@ export function ShopModal({
                   </div>
                 </div>
 
-                <button
+                <HoldRepeatButton
                   type="button"
                   disabled={!affordable || isMax}
-                  onClick={() => onBuy(key)}
+                  onTrigger={() => onBuy(key)}
                   data-testid={`buy-${key}`}
                   className={`min-h-[44px] w-full px-3.5 py-2 rounded font-display text-base font-bold tracking-wider uppercase flex items-center justify-center gap-2 transition-colors whitespace-nowrap ${
                     isMax
@@ -378,7 +379,7 @@ export function ShopModal({
                       </span>
                     </>
                   )}
-                </button>
+                </HoldRepeatButton>
               </div>
             );
           })}

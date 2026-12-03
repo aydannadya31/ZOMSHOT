@@ -455,6 +455,34 @@ export default function App() {
     []
   );
 
+  // Debounced cloud sync for rapid hold-to-buy bursts so 30 rapid upgrades only trigger 1 Firestore write
+  const purchaseSyncTimerRef = useRef<number | null>(null);
+  const scheduleDebouncedCloudSync = useCallback(
+    (delayMs = 450) => {
+      if (purchaseSyncTimerRef.current !== null) {
+        window.clearTimeout(purchaseSyncTimerRef.current);
+      }
+      purchaseSyncTimerRef.current = window.setTimeout(() => {
+        purchaseSyncTimerRef.current = null;
+        void persistCloudProgress({
+          marketProfile: marketProfileRef.current,
+          accountProgression: accountProgressionRef.current,
+          savedCoins: marketProfileRef.current.coinVault,
+        });
+      }, delayMs);
+    },
+    [persistCloudProgress]
+  );
+
+  useEffect(() => {
+    return () => {
+      if (purchaseSyncTimerRef.current !== null) {
+        window.clearTimeout(purchaseSyncTimerRef.current);
+        purchaseSyncTimerRef.current = null;
+      }
+    };
+  }, []);
+
   // Public leaderboard loader: readable by everyone (including guests), shows ALL Google-signed-in players, auto-refreshes every 5 minutes
   const refreshPublicLeaderboard = useCallback(async () => {
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
@@ -945,15 +973,13 @@ export default function App() {
     const res = purchaseTlWithCoins(marketProfileRef.current, activeRunCoinsRef.current, packageId);
     if (res.ok) {
       if (res.fromRunCoins > 0) {
+        activeRunCoinsRef.current = Math.max(0, activeRunCoinsRef.current - res.fromRunCoins);
         engineRef.current?.spendCoins(res.fromRunCoins);
       }
       marketProfileRef.current = res.profile;
       saveMarketProfile(res.profile);
       setMarketProfile(res.profile);
-      void persistCloudProgress({
-        marketProfile: res.profile,
-        savedCoins: res.profile.coinVault,
-      });
+      scheduleDebouncedCloudSync();
     }
     return {
       ok: res.ok,
@@ -967,6 +993,7 @@ export default function App() {
     const res = convertAllCoinsToTl(marketProfileRef.current, activeRunCoinsRef.current);
     if (res.ok) {
       if (res.fromRunCoins > 0) {
+        activeRunCoinsRef.current = Math.max(0, activeRunCoinsRef.current - res.fromRunCoins);
         engineRef.current?.spendCoins(res.fromRunCoins);
       }
       marketProfileRef.current = res.profile;
@@ -992,7 +1019,7 @@ export default function App() {
       saveMarketProfile(res.profile);
       setMarketProfile(res.profile);
       engineRef.current?.setMarketExtraLives(res.profile.ownedExtraLives);
-      void persistCloudProgress({ marketProfile: res.profile });
+      scheduleDebouncedCloudSync();
     }
     return { ok: res.ok, reason: res.reason };
   };
@@ -1009,12 +1036,13 @@ export default function App() {
       setAccountProgression(res.progression);
       engineRef.current?.setAccountLevel(res.progression.accountLevel);
 
-      void persistCloudProgress({
-        marketProfile: res.profile,
-        accountProgression: res.progression,
-      });
+      scheduleDebouncedCloudSync();
     }
-    return { ok: res.ok, reason: res.reason };
+    return {
+      ok: res.ok,
+      newLevel: res.ok ? res.progression.accountLevel : undefined,
+      reason: res.reason,
+    };
   };
 
   const handleBuyMarketWeaponUpgrade = (weaponId: WeaponId) => {
@@ -1025,7 +1053,7 @@ export default function App() {
       setMarketProfile(res.profile);
       engineRef.current?.setMarketArsenalLevels(res.profile.weaponLevels, res.profile.outfitLevels);
       engineRef.current?.equipWeapon(weaponId);
-      void persistCloudProgress({ marketProfile: res.profile });
+      scheduleDebouncedCloudSync();
     }
     return { ok: res.ok, newLevel: res.newLevel, action: res.action, reason: res.reason };
   };
@@ -1038,7 +1066,7 @@ export default function App() {
       setMarketProfile(res.profile);
       engineRef.current?.setMarketArsenalLevels(res.profile.weaponLevels, res.profile.outfitLevels);
       engineRef.current?.equipOutfit(outfitId);
-      void persistCloudProgress({ marketProfile: res.profile });
+      scheduleDebouncedCloudSync();
     }
     return { ok: res.ok, newLevel: res.newLevel, reason: res.reason };
   };
@@ -1106,25 +1134,30 @@ export default function App() {
       saveAccountProgression(res.state);
       setAccountProgression(res.state);
       engineRef.current?.setAccountLevel(res.state.accountLevel);
-      void persistCloudProgress({ accountProgression: res.state });
+      scheduleDebouncedCloudSync();
     }
-    return { ok: res.ok, cost: res.cost, reason: res.reason };
+    return {
+      ok: res.ok,
+      cost: res.cost,
+      newLevel: res.ok ? res.state.accountLevel : undefined,
+      reason: res.reason,
+    };
   };
 
   const handleEquipWeapon = (id: WeaponId) => {
     engineRef.current?.equipWeapon(id);
   };
 
-  const handleBuyOrUpgradeWeapon = (id: WeaponId) => {
-    engineRef.current?.buyOrUpgradeWeapon(id);
+  const handleBuyOrUpgradeWeapon = (id: WeaponId): boolean => {
+    return engineRef.current?.buyOrUpgradeWeapon(id) ?? false;
   };
 
   const handleEquipOutfit = (id: OutfitId) => {
     engineRef.current?.equipOutfit(id);
   };
 
-  const handleUpgradeOutfit = (id: OutfitId) => {
-    engineRef.current?.upgradeOutfit(id);
+  const handleUpgradeOutfit = (id: OutfitId): boolean => {
+    return engineRef.current?.upgradeOutfit(id) ?? false;
   };
 
   const handleActivateTimeFreeze = () => {
@@ -1205,8 +1238,8 @@ export default function App() {
     canvasRef.current?.focus();
   };
 
-  const handleBuyUpgrade = (key: UpgradeKey) => {
-    engineRef.current?.purchaseUpgrade(key);
+  const handleBuyUpgrade = (key: UpgradeKey): boolean => {
+    return engineRef.current?.purchaseUpgrade(key) ?? false;
   };
 
   const handleTogglePause = () => {
