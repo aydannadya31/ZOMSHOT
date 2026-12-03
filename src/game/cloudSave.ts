@@ -10,7 +10,12 @@ import {
   query,
   serverTimestamp,
   setDoc,
+  startAfter,
   updateDoc,
+  type DocumentData,
+  type Query,
+  type QueryDocumentSnapshot,
+  type QuerySnapshot,
 } from 'firebase/firestore/lite';
 import { db, handleFirestoreError, isFirestoreOfflineError, OperationType } from '../firebase';
 import {
@@ -60,6 +65,8 @@ export interface CloudUserSave {
 }
 
 export const LEADERBOARD_TOP_LIMIT = 10;
+export const LEADERBOARD_ALL_LIMIT = 500;
+export const LEADERBOARD_PAGE_SIZE = 50;
 export const LEADERBOARD_REFRESH_INTERVAL_MS = 5 * 60 * 1000;
 
 export function formatLeaderboardCountdown(remainingMs: number): string {
@@ -94,7 +101,17 @@ export function selectTopLeaderboardRows(
   rows: readonly LeaderboardRow[],
   maxRows = LEADERBOARD_TOP_LIMIT
 ): LeaderboardRow[] {
-  const safeLimit = Math.max(1, Math.min(100, Math.floor(Number.isFinite(maxRows) ? maxRows : LEADERBOARD_TOP_LIMIT)));
+  const safeLimit = Math.max(1, Math.min(500, Math.floor(Number.isFinite(maxRows) ? maxRows : LEADERBOARD_TOP_LIMIT)));
+  return sortAllLeaderboardRows(rows).slice(0, safeLimit);
+}
+
+/**
+ * Pure helper: deduplicates ALL Google-signed-in leaderboard entries by uid and sorts
+ * every single player descending by calculated composite rankingScore.
+ */
+export function sortAllLeaderboardRows(
+  rows: readonly LeaderboardRow[]
+): LeaderboardRow[] {
   const byUid = new Map<string, LeaderboardRow>();
   for (const row of rows) {
     if (!row.uid) continue;
@@ -105,7 +122,7 @@ export function selectTopLeaderboardRows(
   }
   const deduped = Array.from(byUid.values());
   deduped.sort(compareLeaderboardEntries);
-  return deduped.slice(0, safeLimit);
+  return deduped;
 }
 
 function clampNum(val: number, min: number, max: number): number {
@@ -169,6 +186,7 @@ export async function loadUserCloudSave(user: User): Promise<CloudUserSave | nul
 
     const marketProfile = sanitizeMarketProfile({
       tlBalance: d.tlBalance,
+      coinVault: d.savedCoins,
       ownedExtraLives: d.ownedExtraLives,
       unlockedMapIds: d.unlockedMapIds,
       selectedMapId: d.selectedMapId,
@@ -561,7 +579,12 @@ export async function syncUserCloudSave(
         console.warn('Cloud profile sync deferred while offline.');
         return;
       }
-      handleFirestoreError(err, OperationType.WRITE, userPath);
+      // Log profile error without blocking public leaderboard score calculation & sync for verified Google users
+      try {
+        handleFirestoreError(err, OperationType.WRITE, userPath);
+      } catch (loggedErr) {
+        console.warn('Cloud profile sync failed; proceeding with leaderboard sync:', loggedErr);
+      }
     }
 
     // Strictly only Google-signed-in verified accounts can appear in the leaderboard
@@ -571,8 +594,15 @@ export async function syncUserCloudSave(
 
     const effectiveHighestRound = Math.max(highestRound, safeAchievements.stats.highestRound);
     const achievementsCount = safeAchievements.unlockedIds.length;
+    const effectiveScorePoints =
+      safeProgression.scorePoints === 0 &&
+      safeProgression.totalScoreSpent === 0 &&
+      safeProgression.accountLevel === 1 &&
+      bestScore > 0
+        ? bestScore
+        : safeProgression.scorePoints;
     const ranking = computeLeaderboardRanking({
-      scorePoints: safeProgression.scorePoints,
+      scorePoints: effectiveScorePoints,
       achievementsCount,
       accountLevel: safeProgression.accountLevel,
       highestRound: effectiveHighestRound,
@@ -594,7 +624,7 @@ export async function syncUserCloudSave(
       const fullBoardPayload: Record<string, unknown> = {
         ...baseBoardPayload,
         equippedTitleId: safeAchievements.equippedTitleId,
-        scorePoints: safeProgression.scorePoints,
+        scorePoints: effectiveScorePoints,
         accountLevel: safeProgression.accountLevel,
         achievementsCount,
         developmentScore: ranking.developmentScore,
@@ -628,30 +658,39 @@ export async function syncUserCloudSave(
   });
 }
 
-function mapDocToLeaderboardRow(id: string, data: Record<string, unknown>): LeaderboardRow {
+export function mapDocToLeaderboardRow(id: string, data: Record<string, unknown>): LeaderboardRow {
   const bestScore = clampNum(Number(data.bestScore ?? 0), 0, 100_000_000);
   const highestRound = clampNum(Number(data.highestRound ?? 1), 1, 1000);
-  const scorePoints =
-    data.scorePoints !== undefined && data.scorePoints !== null
-      ? clampNum(Number(data.scorePoints), 0, 100_000_000)
-      : bestScore;
   const accountLevel = clampNum(Number(data.accountLevel ?? 1), 1, MAX_ACCOUNT_LEVEL);
   const achievementsCount = clampNum(Number(data.achievementsCount ?? 0), 0, 16);
-  const fallbackRanking = computeLeaderboardRanking({
+  const hasExplicitScorePoints = data.scorePoints !== undefined && data.scorePoints !== null;
+  const rawScorePoints = hasExplicitScorePoints
+    ? clampNum(Number(data.scorePoints), 0, 100_000_000)
+    : bestScore;
+  // If a legacy/unmigrated Google entry has scorePoints=0 at Lv.1 despite having bestScore>0, use bestScore
+  const scorePoints =
+    rawScorePoints === 0 && accountLevel === 1 && bestScore > 0 ? bestScore : rawScorePoints;
+  const computedRanking = computeLeaderboardRanking({
     scorePoints,
     achievementsCount,
     accountLevel,
     highestRound,
     unlockedMapsCount: 1,
   });
-  const developmentScore =
+  const storedDevScore =
     data.developmentScore !== undefined && data.developmentScore !== null
       ? clampNum(Number(data.developmentScore), 0, 1_000_000)
-      : fallbackRanking.developmentScore;
-  const rankingScore =
+      : 0;
+  const developmentScore = Math.max(storedDevScore, computedRanking.developmentScore);
+  const storedRankingScore =
     data.rankingScore !== undefined && data.rankingScore !== null
       ? clampNum(Number(data.rankingScore), 0, 200_000_000)
-      : scorePoints + developmentScore + achievementsCount * 400;
+      : 0;
+  const recomputedScore = Math.min(
+    200_000_000,
+    scorePoints + developmentScore + achievementsCount * 400
+  );
+  const rankingScore = Math.max(storedRankingScore, recomputedScore);
 
   return {
     uid: String(data.uid ?? id),
@@ -671,42 +710,45 @@ function mapDocToLeaderboardRow(id: string, data: Record<string, unknown>): Lead
 }
 
 /**
- * Fetches Google-signed-in players from the non-PII leaderboard collection and ranks them
- * strictly by composite rankingScore (Achievements + Development + Live Score Points),
- * returning the Top 10 (by default) players.
+ * Fetches ALL Google-signed-in players from the public non-PII `leaderboard` collection using
+ * bounded pages of 50 (`firestore.rules` compliant), computes every player's composite rankingScore
+ * (even legacy docs lacking `rankingScore`), deduplicates by uid, and returns the full ranked list.
  */
-export async function fetchTopLeaderboard(
-  maxRows = LEADERBOARD_TOP_LIMIT
+export async function fetchAllLeaderboardEntries(
+  maxPages = 10
 ): Promise<LeaderboardRow[]> {
   if (!db) return [];
   if (typeof navigator !== 'undefined' && navigator.onLine === false) return [];
   const boardPath = 'leaderboard';
-  const fetchPoolSize = Math.min(50, Math.max(maxRows * 3, 50));
-  try {
-    const primaryQuery = query(
-      collection(db, 'leaderboard'),
-      orderBy('rankingScore', 'desc'),
-      limit(fetchPoolSize)
-    );
-    const primarySnap = await getDocs(primaryQuery);
-    const collected: LeaderboardRow[] = primarySnap.docs.map((d) =>
-      mapDocToLeaderboardRow(d.id, d.data() as Record<string, unknown>)
-    );
+  const collected: LeaderboardRow[] = [];
+  const safePages = Math.max(1, Math.min(20, Math.floor(maxPages)));
 
-    // Fallback merge for any legacy Google leaderboard docs written before rankingScore existed
-    if (collected.length < maxRows) {
-      const legacyQuery = query(
-        collection(db, 'leaderboard'),
-        orderBy('bestScore', 'desc'),
-        limit(fetchPoolSize)
-      );
-      const legacySnap = await getDocs(legacyQuery);
-      for (const d of legacySnap.docs) {
+  try {
+    let lastDoc: QueryDocumentSnapshot<DocumentData> | null = null;
+    for (let page = 0; page < safePages; page++) {
+      const pageQuery: Query<DocumentData> = lastDoc
+        ? query(
+            collection(db, 'leaderboard'),
+            orderBy('updatedAt', 'desc'),
+            startAfter(lastDoc),
+            limit(LEADERBOARD_PAGE_SIZE)
+          )
+        : query(
+            collection(db, 'leaderboard'),
+            orderBy('updatedAt', 'desc'),
+            limit(LEADERBOARD_PAGE_SIZE)
+          );
+      const snap: QuerySnapshot<DocumentData> = await getDocs(pageQuery);
+      for (const d of snap.docs) {
         collected.push(mapDocToLeaderboardRow(d.id, d.data() as Record<string, unknown>));
       }
+      if (snap.docs.length < LEADERBOARD_PAGE_SIZE) {
+        break;
+      }
+      lastDoc = snap.docs[snap.docs.length - 1];
     }
 
-    return selectTopLeaderboardRows(collected, maxRows);
+    return sortAllLeaderboardRows(collected);
   } catch (err) {
     if (isFirestoreOfflineError(err)) {
       console.warn('Leaderboard fetch deferred while offline.');
@@ -714,4 +756,18 @@ export async function fetchTopLeaderboard(
     }
     handleFirestoreError(err, OperationType.LIST, boardPath);
   }
+}
+
+/**
+ * Fetches Google-signed-in players from the non-PII leaderboard collection and ranks them
+ * strictly by composite rankingScore (Achievements + Development + Live Score Points),
+ * returning up to `maxRows` players (defaults to LEADERBOARD_TOP_LIMIT).
+ */
+export async function fetchTopLeaderboard(
+  maxRows = LEADERBOARD_TOP_LIMIT
+): Promise<LeaderboardRow[]> {
+  const all = await fetchAllLeaderboardEntries(
+    Math.max(1, Math.ceil(Math.min(LEADERBOARD_ALL_LIMIT, maxRows) / LEADERBOARD_PAGE_SIZE))
+  );
+  return selectTopLeaderboardRows(all, maxRows);
 }

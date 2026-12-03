@@ -17,9 +17,15 @@ import {
   type GameMapId,
 } from './maps';
 import {
+  COIN_TO_TL_BASE_RATE,
+  COIN_TO_TL_MIN_CONVERT,
+  COIN_TO_TL_PACKAGE_BY_ID,
   consumeOwnedExtraLife,
+  convertAllCoinsToTl,
   createInitialMarketProfile,
+  creditCoinVault,
   creditTurkishLira,
+  deductSpentCoinsFromSources,
   getMarketOutfitUpgradePriceTl,
   getMarketWeaponUpgradePriceTl,
   LV_CRYSTAL_PRICE_TL,
@@ -30,6 +36,7 @@ import {
   purchaseMarketOutfitUpgrade,
   purchaseMarketProduct,
   purchaseMarketWeaponUpgrade,
+  purchaseTlWithCoins,
   sanitizeMarketProfile,
   selectUnlockedMap,
 } from './market';
@@ -487,4 +494,82 @@ test('all 6 maps generate distinct outdoor architectural structures and layouts 
     'Each of the 6 maps must generate a unique combination of outdoor ObstacleArchitecture types'
   );
 });
+
+test('in-game coins and coinVault convert to TL in Market and bought TL can purchase Market items', () => {
+  let profile = createInitialMarketProfile();
+  assert.equal(profile.coinVault, 0);
+
+  // Bank leftover coins from a completed run
+  profile = creditCoinVault(profile, 350);
+  assert.equal(profile.coinVault, 350);
+
+  // Insufficient combined coins (350 vault + 100 run = 450 < 500) fails cleanly
+  const deniedPack = purchaseTlWithCoins(profile, 100, 'tl_pack_small');
+  assert.equal(deniedPack.ok, false);
+  assert.equal(deniedPack.reason, 'insufficient_coins');
+  assert.equal(deniedPack.profile.tlBalance, 0);
+
+  // Buying 50 TL pack (500 coins) with 200 live run coins + 350 vault coins spends run coins first, then vault
+  const boughtPack = purchaseTlWithCoins(profile, 200, 'tl_pack_small');
+  assert.equal(boughtPack.ok, true);
+  assert.equal(boughtPack.coinsSpent, 500);
+  assert.equal(boughtPack.fromRunCoins, 200);
+  assert.equal(boughtPack.tlGained, COIN_TO_TL_PACKAGE_BY_ID.tl_pack_small.tlAmount);
+  assert.equal(boughtPack.profile.coinVault, 50);
+  assert.equal(boughtPack.profile.tlBalance, 50);
+
+  // Larger pack grants bonus TL (2,000 coins -> 220 TL)
+  const bigPack = purchaseTlWithCoins(creditCoinVault(boughtPack.profile, 2_000), 0, 'tl_pack_medium');
+  assert.equal(bigPack.ok, true);
+  assert.equal(bigPack.tlGained, 220);
+  assert.equal(bigPack.profile.tlBalance, 270);
+
+  // Immediately spend the newly purchased TL on an Extra Life AND a paid Map in the Market!
+  const boughtLife = purchaseMarketProduct(bigPack.profile, 'extra_life');
+  assert.equal(boughtLife.ok, true);
+  assert.equal(boughtLife.profile.ownedExtraLives, 1);
+
+  const foundry = getGameMapSpec('industrial_foundry');
+  const boughtMap = purchaseMapLicense(boughtLife.profile, 'industrial_foundry');
+  assert.equal(boughtMap.ok, true);
+  assert.equal(isMapUnlocked('industrial_foundry', boughtMap.profile.unlockedMapIds), true);
+  assert.equal(
+    boughtMap.profile.tlBalance,
+    270 - MARKET_PRODUCT_BY_ID.extra_life.priceTl - foundry.priceTl
+  );
+
+  // convertAllCoinsToTl requires at least COIN_TO_TL_MIN_CONVERT (100) coins and preserves remainder
+  const tooFew = convertAllCoinsToTl(createInitialMarketProfile(), COIN_TO_TL_MIN_CONVERT - 1);
+  assert.equal(tooFew.ok, false);
+  assert.equal(tooFew.reason, 'insufficient_coins');
+
+  const convProfile = creditCoinVault(createInitialMarketProfile(), 145);
+  const converted = convertAllCoinsToTl(convProfile, 23); // 168 total -> 160 spent -> +16 TL, 8 left in vault
+  assert.equal(converted.ok, true);
+  assert.equal(converted.coinsSpent, 160);
+  assert.equal(converted.tlGained, 160 / COIN_TO_TL_BASE_RATE);
+  assert.equal(converted.fromRunCoins, 23);
+  assert.equal(converted.profile.coinVault, 8);
+  assert.equal(converted.profile.tlBalance, 16);
+
+  // deductSpentCoinsFromSources helper drains run coins before vault coins
+  const split = deductSpentCoinsFromSources(120, 400, 300);
+  assert.deepEqual(split, {
+    ok: true,
+    fromRun: 120,
+    fromVault: 180,
+    nextRunCoins: 0,
+    nextCoinVault: 220,
+  });
+
+  // Sanitization & cloud merge preserve coinVault (and legacy savedCoins field)
+  const hydrated = sanitizeMarketProfile({ savedCoins: 777, tlBalance: 40 });
+  assert.equal(hydrated.coinVault, 777);
+  const merged = mergeMarketProfiles(
+    creditCoinVault(createInitialMarketProfile(), 400),
+    creditCoinVault(createInitialMarketProfile(), 950)
+  );
+  assert.equal(merged.coinVault, 950);
+});
+
 

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Crosshair, Shield } from 'lucide-react';
+import { Crosshair, Shield, ShoppingBag } from 'lucide-react';
 import { OUTFIT_MAP, WEAPON_MAP } from '../game/arsenal';
 import type { Translations } from '../game/i18n';
 import {
@@ -25,6 +25,7 @@ interface ShopModalProps {
   language: GameLanguage;
   onSelectHunter: (hunterId: HunterId) => void;
   onOpenArsenal: (tab?: 'weapons' | 'outfits') => void;
+  onOpenMarket: () => void;
   onBuy: (key: UpgradeKey) => void;
   onContinue: () => void;
 }
@@ -46,6 +47,7 @@ export function ShopModal({
   language,
   onSelectHunter,
   onOpenArsenal,
+  onOpenMarket,
   onBuy,
   onContinue,
 }: ShopModalProps) {
@@ -80,7 +82,16 @@ export function ShopModal({
             </h2>
           </div>
 
-          <div className="flex items-center gap-4">
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              data-testid="shop-open-market-btn"
+              onClick={onOpenMarket}
+              className="min-h-[38px] px-2.5 sm:px-3 py-1 rounded-md bg-[#152922] hover:bg-[#1d3b31] border border-[#45b88f] text-[#e6fff5] font-display text-xs sm:text-sm font-bold tracking-wider uppercase inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors"
+            >
+              <ShoppingBag className="w-3.5 h-3.5 text-[#62f0b8] shrink-0" />
+              <span>{isTr ? 'TL Al (Market)' : 'Buy TL (Market)'}</span>
+            </button>
             <div className="text-right">
               <div className="text-[11px] uppercase tracking-wider text-[#9c9282]">{t.goldLabel}</div>
               <div className="flex items-center justify-end gap-1.5">

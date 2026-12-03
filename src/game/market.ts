@@ -82,7 +82,8 @@ export const MARKET_PRODUCT_BY_ID: Record<MarketProductId, MarketProductSpec> = 
 );
 
 export interface MarketProfileState {
-  tlBalance: number; // Turkish Lira earned from continuous missions
+  tlBalance: number; // Turkish Lira earned from continuous missions or bought with in-game coins
+  coinVault: number; // Banked in-game coins saved across runs for Coin -> TL conversion
   ownedExtraLives: number; // Extra life stock (0..10)
   unlockedMapIds: GameMapId[]; // Always includes 'standard'
   selectedMapId: GameMapId; // Always one of unlockedMapIds
@@ -90,11 +91,70 @@ export interface MarketProfileState {
   outfitLevels: OutfitLevelsMap; // Permanent outfit levels purchased in Market
 }
 
+export type CoinToTlPackageId = 'tl_pack_small' | 'tl_pack_medium' | 'tl_pack_large' | 'tl_pack_mega';
+
+export interface CoinToTlPackageSpec {
+  id: CoinToTlPackageId;
+  coinCost: number;
+  tlAmount: number;
+  bonusPct: number;
+  labelTr: string;
+  labelEn: string;
+}
+
+export const COIN_TO_TL_BASE_RATE = 10; // 10 in-game Coins = 1 TL
+export const COIN_TO_TL_MIN_CONVERT = 100; // Minimum 100 Coins (= 10 TL) for Convert All
+
+export const COIN_TO_TL_PACKAGES: readonly CoinToTlPackageSpec[] = [
+  {
+    id: 'tl_pack_small',
+    coinCost: 500,
+    tlAmount: 50,
+    bonusPct: 0,
+    labelTr: 'Başlangıç TL Paketi',
+    labelEn: 'Starter TL Pack',
+  },
+  {
+    id: 'tl_pack_medium',
+    coinCost: 2000,
+    tlAmount: 220,
+    bonusPct: 10,
+    labelTr: 'Taktik TL Paketi',
+    labelEn: 'Tactical TL Pack',
+  },
+  {
+    id: 'tl_pack_large',
+    coinCost: 5000,
+    tlAmount: 600,
+    bonusPct: 20,
+    labelTr: 'Usta TL Paketi',
+    labelEn: 'Veteran TL Pack',
+  },
+  {
+    id: 'tl_pack_mega',
+    coinCost: 15000,
+    tlAmount: 2000,
+    bonusPct: 33,
+    labelTr: 'Efsane TL Kasası',
+    labelEn: 'Legend TL Vault',
+  },
+];
+
+export const COIN_TO_TL_PACKAGE_BY_ID: Record<CoinToTlPackageId, CoinToTlPackageSpec> =
+  COIN_TO_TL_PACKAGES.reduce(
+    (acc, pack) => {
+      acc[pack.id] = pack;
+      return acc;
+    },
+    {} as Record<CoinToTlPackageId, CoinToTlPackageSpec>
+  );
+
 export const MARKET_PROFILE_STORAGE_KEY = 'zomshot_market_profile_v1';
 
 export function createInitialMarketProfile(): MarketProfileState {
   return {
     tlBalance: 0,
+    coinVault: 0,
     ownedExtraLives: 0,
     unlockedMapIds: ['standard'],
     selectedMapId: 'standard',
@@ -138,6 +198,11 @@ export function sanitizeMarketProfile(raw: unknown): MarketProfileState {
   const tlRaw = Number(r.tlBalance);
   const tlBalance = Number.isFinite(tlRaw) ? Math.max(0, Math.min(10_000_000, Math.floor(tlRaw))) : 0;
 
+  const coinVaultRaw = Number(r.coinVault ?? r.savedCoins ?? 0);
+  const coinVault = Number.isFinite(coinVaultRaw)
+    ? Math.max(0, Math.min(10_000_000, Math.floor(coinVaultRaw)))
+    : 0;
+
   const livesRaw = Number(r.ownedExtraLives);
   const ownedExtraLives = Number.isFinite(livesRaw)
     ? Math.max(0, Math.min(MARKET_PRODUCT_BY_ID.extra_life.maxStock, Math.floor(livesRaw)))
@@ -158,6 +223,7 @@ export function sanitizeMarketProfile(raw: unknown): MarketProfileState {
 
   return {
     tlBalance,
+    coinVault,
     ownedExtraLives,
     unlockedMapIds,
     selectedMapId,
@@ -200,6 +266,131 @@ export function creditTurkishLira(
   return {
     ...profile,
     tlBalance: Math.min(10_000_000, profile.tlBalance + add),
+  };
+}
+
+export function creditCoinVault(
+  profile: MarketProfileState,
+  coins: number
+): MarketProfileState {
+  const add = Math.max(0, Math.floor(Number.isFinite(coins) ? coins : 0));
+  if (add <= 0) return profile;
+  return {
+    ...profile,
+    coinVault: Math.min(10_000_000, profile.coinVault + add),
+  };
+}
+
+/**
+ * Splits a coin expenditure cleanly across live run coins first, then the persistent Coin Vault.
+ */
+export function deductSpentCoinsFromSources(
+  activeRunCoins: number,
+  coinVault: number,
+  coinsToSpend: number
+): {
+  ok: boolean;
+  fromRun: number;
+  fromVault: number;
+  nextRunCoins: number;
+  nextCoinVault: number;
+} {
+  const safeRun = Math.max(0, Math.floor(Number.isFinite(activeRunCoins) ? activeRunCoins : 0));
+  const safeVault = Math.max(0, Math.floor(Number.isFinite(coinVault) ? coinVault : 0));
+  const cost = Math.max(0, Math.floor(Number.isFinite(coinsToSpend) ? coinsToSpend : 0));
+  if (cost <= 0 || safeRun + safeVault < cost) {
+    return {
+      ok: false,
+      fromRun: 0,
+      fromVault: 0,
+      nextRunCoins: safeRun,
+      nextCoinVault: safeVault,
+    };
+  }
+  const fromRun = Math.min(safeRun, cost);
+  const fromVault = cost - fromRun;
+  return {
+    ok: true,
+    fromRun,
+    fromVault,
+    nextRunCoins: safeRun - fromRun,
+    nextCoinVault: safeVault - fromVault,
+  };
+}
+
+/**
+ * Purchases a fixed TL pack in the Market using in-game Coins (live run coins + banked Coin Vault).
+ */
+export function purchaseTlWithCoins(
+  profile: MarketProfileState,
+  activeRunCoins: number,
+  packageId: CoinToTlPackageId
+): {
+  ok: boolean;
+  profile: MarketProfileState;
+  coinsSpent: number;
+  fromRunCoins: number;
+  tlGained: number;
+  reason?: 'insufficient_coins';
+} {
+  const pack = COIN_TO_TL_PACKAGE_BY_ID[packageId];
+  if (!pack) {
+    return { ok: false, profile, coinsSpent: 0, fromRunCoins: 0, tlGained: 0, reason: 'insufficient_coins' };
+  }
+  const split = deductSpentCoinsFromSources(activeRunCoins, profile.coinVault, pack.coinCost);
+  if (!split.ok) {
+    return { ok: false, profile, coinsSpent: 0, fromRunCoins: 0, tlGained: 0, reason: 'insufficient_coins' };
+  }
+  return {
+    ok: true,
+    coinsSpent: pack.coinCost,
+    fromRunCoins: split.fromRun,
+    tlGained: pack.tlAmount,
+    profile: {
+      ...profile,
+      coinVault: split.nextCoinVault,
+      tlBalance: Math.min(10_000_000, profile.tlBalance + pack.tlAmount),
+    },
+  };
+}
+
+/**
+ * Converts all available in-game Coins (in clean 10 Coin = 1 TL increments, minimum 100 Coins)
+ * into Market TL so the player can spend it on any Market item.
+ */
+export function convertAllCoinsToTl(
+  profile: MarketProfileState,
+  activeRunCoins: number
+): {
+  ok: boolean;
+  profile: MarketProfileState;
+  coinsSpent: number;
+  fromRunCoins: number;
+  tlGained: number;
+  reason?: 'insufficient_coins';
+} {
+  const safeRun = Math.max(0, Math.floor(Number.isFinite(activeRunCoins) ? activeRunCoins : 0));
+  const safeVault = Math.max(0, Math.floor(Number.isFinite(profile.coinVault) ? profile.coinVault : 0));
+  const totalAvailable = safeRun + safeVault;
+  if (totalAvailable < COIN_TO_TL_MIN_CONVERT) {
+    return { ok: false, profile, coinsSpent: 0, fromRunCoins: 0, tlGained: 0, reason: 'insufficient_coins' };
+  }
+  const tlGained = Math.floor(totalAvailable / COIN_TO_TL_BASE_RATE);
+  const coinsSpent = tlGained * COIN_TO_TL_BASE_RATE;
+  const split = deductSpentCoinsFromSources(safeRun, safeVault, coinsSpent);
+  if (!split.ok || tlGained <= 0) {
+    return { ok: false, profile, coinsSpent: 0, fromRunCoins: 0, tlGained: 0, reason: 'insufficient_coins' };
+  }
+  return {
+    ok: true,
+    coinsSpent,
+    fromRunCoins: split.fromRun,
+    tlGained,
+    profile: {
+      ...profile,
+      coinVault: split.nextCoinVault,
+      tlBalance: Math.min(10_000_000, profile.tlBalance + tlGained),
+    },
   };
 }
 
@@ -478,6 +669,7 @@ export function mergeMarketProfiles(
 
   return {
     tlBalance: Math.max(localProfile.tlBalance, cloudProfile.tlBalance),
+    coinVault: Math.max(localProfile.coinVault, cloudProfile.coinVault),
     ownedExtraLives: Math.max(localProfile.ownedExtraLives, cloudProfile.ownedExtraLives),
     unlockedMapIds,
     selectedMapId,

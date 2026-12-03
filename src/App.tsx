@@ -53,8 +53,7 @@ import {
 } from './game/arsenal';
 import {
   LEADERBOARD_REFRESH_INTERVAL_MS,
-  LEADERBOARD_TOP_LIMIT,
-  fetchTopLeaderboard,
+  fetchAllLeaderboardEntries,
   loadUserCloudSave,
   syncUserCloudSave,
   type LeaderboardRow,
@@ -71,7 +70,9 @@ import { getTranslations } from './game/i18n';
 import type { GameMapId } from './game/maps';
 import {
   consumeOwnedExtraLife,
+  convertAllCoinsToTl,
   createInitialMarketProfile,
+  creditCoinVault,
   creditTurkishLira,
   loadMarketProfile,
   mergeMarketProfiles,
@@ -80,8 +81,10 @@ import {
   purchaseMarketOutfitUpgrade,
   purchaseMarketProduct,
   purchaseMarketWeaponUpgrade,
+  purchaseTlWithCoins,
   saveMarketProfile,
   selectUnlockedMap,
+  type CoinToTlPackageId,
   type MarketProductId,
   type MarketProfileState,
 } from './game/market';
@@ -329,6 +332,16 @@ export default function App() {
   }));
   const [runSummary, setRunSummary] = useState<RunSummary | null>(null);
 
+  const hasLiveRunCoins =
+    phase === 'playing' ||
+    phase === 'paused' ||
+    phase === 'shop' ||
+    phase === 'time_freeze' ||
+    (phase === 'title' && hud.hasPausedRun);
+  const activeRunCoins = hasLiveRunCoins ? Math.max(0, Math.floor(hud.coins)) : 0;
+  const activeRunCoinsRef = useRef<number>(activeRunCoins);
+  activeRunCoinsRef.current = activeRunCoins;
+
   const t = getTranslations(settings.language);
   const isTr = settings.language === 'tr';
 
@@ -394,7 +407,8 @@ export default function App() {
         cloudStatsRef.current.totalKills,
         overrides?.totalKills ?? 0
       );
-      const mergedCoins = overrides?.savedCoins ?? cloudStatsRef.current.savedCoins;
+      const nextMarket = overrides?.marketProfile ?? marketProfileRef.current;
+      const mergedCoins = overrides?.savedCoins ?? nextMarket.coinVault;
 
       cloudStatsRef.current = {
         bestScore: mergedBest,
@@ -402,8 +416,6 @@ export default function App() {
         totalKills: mergedKills,
         savedCoins: mergedCoins,
       };
-
-      const nextMarket = overrides?.marketProfile ?? marketProfileRef.current;
       const nextMission =
         overrides?.continuousMission ??
         engineRef.current?.getContinuousMissionState() ??
@@ -442,7 +454,7 @@ export default function App() {
     []
   );
 
-  // Public leaderboard loader: readable by everyone (including guests), auto-refreshes every 5 minutes
+  // Public leaderboard loader: readable by everyone (including guests), shows ALL Google-signed-in players, auto-refreshes every 5 minutes
   const refreshPublicLeaderboard = useCallback(async () => {
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
       setLeaderboardNextRefreshAt(Date.now() + LEADERBOARD_REFRESH_INTERVAL_MS);
@@ -450,11 +462,11 @@ export default function App() {
     }
     setLeaderboardRefreshing(true);
     try {
-      const top = await fetchTopLeaderboard(LEADERBOARD_TOP_LIMIT);
-      if (top.length > 0) {
-        setLeaderboard(top);
+      const allRows = await fetchAllLeaderboardEntries();
+      if (allRows.length > 0) {
+        setLeaderboard(allRows);
       } else {
-        setLeaderboard((prev) => (prev.length > 0 ? prev : top));
+        setLeaderboard((prev) => (prev.length > 0 ? prev : allRows));
       }
     } catch (err) {
       console.warn('Leaderboard refresh skipped:', err);
@@ -593,6 +605,8 @@ export default function App() {
           await persistCloudProgress({
             bestScore: Math.max(cloudStatsRef.current.bestScore, loadBestScore()),
           });
+          // Immediately refresh leaderboard so newly signed-in Google players see their computed rank right away
+          void refreshPublicLeaderboard();
         } catch (err) {
           console.warn('Initial cloud load failed:', err);
         } finally {
@@ -605,7 +619,7 @@ export default function App() {
       unsubscribeNativeLinks();
       unsubscribe();
     };
-  }, [persistCloudProgress]);
+  }, [persistCloudProgress, refreshPublicLeaderboard]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -671,11 +685,23 @@ export default function App() {
           }
           if (summary) {
             setRunSummary(summary);
+            let updatedMarket = marketProfileRef.current;
+            if (summary.coins > 0) {
+              updatedMarket = creditCoinVault(marketProfileRef.current, summary.coins);
+              marketProfileRef.current = updatedMarket;
+              saveMarketProfile(updatedMarket);
+              setMarketProfile(updatedMarket);
+            }
             void persistCloudProgress({
               bestScore: summary.bestScore,
               highestRound: summary.round,
               totalKills: summary.kills,
-              savedCoins: summary.coins,
+              savedCoins: updatedMarket.coinVault,
+              marketProfile: updatedMarket,
+            }).then(() => {
+              if (userRef.current) {
+                void refreshPublicLeaderboard();
+              }
             });
           } else if (nextPhase === 'shop') {
             void persistCloudProgress({
@@ -771,7 +797,7 @@ export default function App() {
       engine.destroy();
       engineRef.current = null;
     };
-  }, [persistCloudProgress]);
+  }, [persistCloudProgress, refreshPublicLeaderboard]);
 
   const handleSignInGoogle = async () => {
     setAuthError(null);
@@ -912,6 +938,50 @@ export default function App() {
   const handleOpenMarket = (tab: MarketModalTab = 'products') => {
     setMapsModalOpen(false);
     setMarketModal({ open: true, tab });
+  };
+
+  const handleBuyTlPackage = (packageId: CoinToTlPackageId) => {
+    const res = purchaseTlWithCoins(marketProfileRef.current, activeRunCoinsRef.current, packageId);
+    if (res.ok) {
+      if (res.fromRunCoins > 0) {
+        engineRef.current?.spendCoins(res.fromRunCoins);
+      }
+      marketProfileRef.current = res.profile;
+      saveMarketProfile(res.profile);
+      setMarketProfile(res.profile);
+      void persistCloudProgress({
+        marketProfile: res.profile,
+        savedCoins: res.profile.coinVault,
+      });
+    }
+    return {
+      ok: res.ok,
+      coinsSpent: res.coinsSpent,
+      tlGained: res.tlGained,
+      reason: res.reason,
+    };
+  };
+
+  const handleConvertAllCoinsToTl = () => {
+    const res = convertAllCoinsToTl(marketProfileRef.current, activeRunCoinsRef.current);
+    if (res.ok) {
+      if (res.fromRunCoins > 0) {
+        engineRef.current?.spendCoins(res.fromRunCoins);
+      }
+      marketProfileRef.current = res.profile;
+      saveMarketProfile(res.profile);
+      setMarketProfile(res.profile);
+      void persistCloudProgress({
+        marketProfile: res.profile,
+        savedCoins: res.profile.coinVault,
+      });
+    }
+    return {
+      ok: res.ok,
+      coinsSpent: res.coinsSpent,
+      tlGained: res.tlGained,
+      reason: res.reason,
+    };
   };
 
   const handleBuyMarketProduct = (productId: MarketProductId) => {
@@ -1373,12 +1443,13 @@ export default function App() {
           language={settings.language}
           onSelectHunter={handleSelectHunter}
           onOpenArsenal={handleOpenArsenal}
+          onOpenMarket={() => handleOpenMarket('exchange')}
           onBuy={handleBuyUpgrade}
           onContinue={handleContinue}
         />
       )}
 
-      {phase === 'paused' && !arsenalModal.open && !achievementsModalOpen && (
+      {phase === 'paused' && !arsenalModal.open && !achievementsModalOpen && !marketModal.open && (
         <PauseModal
           hud={hud}
           t={t}
@@ -1387,6 +1458,7 @@ export default function App() {
           unlockedAchievementsCount={achievementsProfile.unlockedIds.length}
           onResume={handleTogglePause}
           onSaveRun={handleSaveRun}
+          onOpenMarket={() => handleOpenMarket('exchange')}
           onOpenAchievements={() => setAchievementsModalOpen(true)}
           onOpenSettings={() => setSettingsOpen(true)}
           onRestart={handleStart}
@@ -1401,6 +1473,7 @@ export default function App() {
           language={settings.language}
           t={t}
           onOpenAccountLevel={() => setAccountLevelModalOpen(true)}
+          onOpenMarket={() => handleOpenMarket('exchange')}
           onRestart={handleStart}
           onTitle={handleReturnTitle}
         />
@@ -1426,9 +1499,12 @@ export default function App() {
       {marketModal.open && (
         <MarketModal
           profile={marketProfile}
+          activeRunCoins={activeRunCoins}
           accountProgression={accountProgression}
           language={settings.language}
           initialTab={marketModal.tab}
+          onBuyTlPackage={handleBuyTlPackage}
+          onConvertAllCoinsToTl={handleConvertAllCoinsToTl}
           onBuyProduct={handleBuyMarketProduct}
           onBuyLevelCrystal={handleBuyLevelCrystal}
           onBuyWeaponUpgrade={handleBuyMarketWeaponUpgrade}

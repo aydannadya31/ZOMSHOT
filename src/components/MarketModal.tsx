@@ -1,7 +1,9 @@
 import React, { useState } from 'react';
 import {
+  ArrowRightLeft,
   ArrowUpCircle,
   Check,
+  Coins,
   Crosshair,
   Gem,
   Heart,
@@ -29,24 +31,42 @@ import {
 } from '../game/arsenal';
 import { getPaidGameMaps, isMapUnlocked, type GameMapId } from '../game/maps';
 import {
+  COIN_TO_TL_BASE_RATE,
+  COIN_TO_TL_MIN_CONVERT,
+  COIN_TO_TL_PACKAGES,
   formatTl,
   getMarketOutfitUpgradePriceTl,
   getMarketWeaponUpgradePriceTl,
   LV_CRYSTAL_PRICE_TL,
   MARKET_PRODUCT_BY_ID,
+  type CoinToTlPackageId,
   type MarketProductId,
   type MarketProfileState,
 } from '../game/market';
 import { MAX_LIVES } from '../game/rules';
 import type { GameLanguage } from '../game/settings';
+import { CoinIcon } from './Icons';
 
-export type MarketModalTab = 'products' | 'weapons' | 'outfits' | 'maps';
+export type MarketModalTab = 'exchange' | 'products' | 'weapons' | 'outfits' | 'maps';
 
 interface MarketModalProps {
   profile: MarketProfileState;
+  activeRunCoins: number;
   accountProgression: AccountProgressionState;
   language: GameLanguage;
   initialTab?: MarketModalTab;
+  onBuyTlPackage: (packageId: CoinToTlPackageId) => {
+    ok: boolean;
+    coinsSpent: number;
+    tlGained: number;
+    reason?: 'insufficient_coins';
+  };
+  onConvertAllCoinsToTl: () => {
+    ok: boolean;
+    coinsSpent: number;
+    tlGained: number;
+    reason?: 'insufficient_coins';
+  };
   onBuyProduct: (productId: MarketProductId) => { ok: boolean; reason?: 'insufficient_tl' | 'max_stock' };
   onBuyLevelCrystal: () => { ok: boolean; reason?: 'insufficient_tl' | 'max_level' };
   onBuyWeaponUpgrade: (weaponId: WeaponId) => {
@@ -67,9 +87,12 @@ interface MarketModalProps {
 
 export function MarketModal({
   profile,
+  activeRunCoins,
   accountProgression,
   language,
   initialTab = 'products',
+  onBuyTlPackage,
+  onConvertAllCoinsToTl,
   onBuyProduct,
   onBuyLevelCrystal,
   onBuyWeaponUpgrade,
@@ -82,6 +105,11 @@ export function MarketModal({
   const [tab, setTab] = useState<MarketModalTab>(initialTab);
   const [feedback, setFeedback] = useState<{ kind: 'success' | 'error'; text: string } | null>(null);
   const paidMaps = getPaidGameMaps();
+  const safeRunCoins = Math.max(0, Math.floor(activeRunCoins));
+  const totalCoins = safeRunCoins + profile.coinVault;
+  const convertAllTl = Math.floor(totalCoins / COIN_TO_TL_BASE_RATE);
+  const convertAllSpendCoins = convertAllTl * COIN_TO_TL_BASE_RATE;
+  const canConvertAll = totalCoins >= COIN_TO_TL_MIN_CONVERT && convertAllTl > 0;
 
   const extraLifeSpec = MARKET_PRODUCT_BY_ID.extra_life;
   const crystalSpec = MARKET_PRODUCT_BY_ID.lv_crystal;
@@ -89,6 +117,44 @@ export function MarketModal({
   const atMaxAccountLevel = currentLevel >= MAX_ACCOUNT_LEVEL;
   const canAffordCrystal = !atMaxAccountLevel && profile.tlBalance >= LV_CRYSTAL_PRICE_TL;
   const nextLevelBonus = computeAccountLevelBonus(Math.min(MAX_ACCOUNT_LEVEL, currentLevel + 1));
+
+  const handleBuyTlPackageClick = (packageId: CoinToTlPackageId, label: string) => {
+    const res = onBuyTlPackage(packageId);
+    if (res.ok) {
+      setFeedback({
+        kind: 'success',
+        text: isTr
+          ? `${res.coinsSpent.toLocaleString('tr-TR')} Coin ile ${formatTl(res.tlGained)} (${label}) satın alındı! Artık tüm market ürünlerinde harcayabilirsin.`
+          : `Purchased ${formatTl(res.tlGained)} (${label}) for ${res.coinsSpent.toLocaleString('en-US')} Coins! Ready to spend anywhere in the Market.`,
+      });
+    } else {
+      setFeedback({
+        kind: 'error',
+        text: isTr
+          ? 'Bu paket için yeterli Coinin yok. Zombi avlayıp sandık açarak daha fazla Coin topla!'
+          : 'Not enough Coins for this pack. Hunt zombies and open chests to earn more Coins!',
+      });
+    }
+  };
+
+  const handleConvertAllClick = () => {
+    const res = onConvertAllCoinsToTl();
+    if (res.ok) {
+      setFeedback({
+        kind: 'success',
+        text: isTr
+          ? `${res.coinsSpent.toLocaleString('tr-TR')} Coin → ${formatTl(res.tlGained)} olarak cüzdanına eklendi!`
+          : `Converted ${res.coinsSpent.toLocaleString('en-US')} Coins → ${formatTl(res.tlGained)} into your wallet!`,
+      });
+    } else {
+      setFeedback({
+        kind: 'error',
+        text: isTr
+          ? `TL dönüşümü için en az ${COIN_TO_TL_MIN_CONVERT} Coin gerekiyor (10 Coin = 1 ₺).`
+          : `At least ${COIN_TO_TL_MIN_CONVERT} Coins required to convert to TL (10 Coins = 1 ₺).`,
+      });
+    }
+  };
 
   const handleBuyProductClick = (productId: MarketProductId, name: string) => {
     const res = onBuyProduct(productId);
@@ -110,8 +176,8 @@ export function MarketModal({
       setFeedback({
         kind: 'error',
         text: isTr
-          ? 'Yetersiz Türk Lirası! Oyun içi devamlı görevleri yaparak TL biriktir.'
-          : 'Not enough TL! Complete continuous in-game missions to earn more TL.',
+          ? 'Yetersiz Türk Lirası! "TL Al (Coin)" sekmesinden coinlerinle TL alabilir veya görevleri tamamlayabilirsin.'
+          : 'Not enough TL! Buy TL with your in-game Coins in the "Buy TL (Coins)" tab or complete missions.',
       });
     }
   };
@@ -137,8 +203,8 @@ export function MarketModal({
       setFeedback({
         kind: 'error',
         text: isTr
-          ? `+LV Kristali için ${formatTl(LV_CRYSTAL_PRICE_TL)} gerekiyor. Görevlerle TL kazan!`
-          : `${formatTl(LV_CRYSTAL_PRICE_TL)} required for +LV Crystal. Complete missions to earn TL!`,
+          ? `+LV Kristali için ${formatTl(LV_CRYSTAL_PRICE_TL)} gerekiyor. "TL Al (Coin)" sekmesinden coinlerini TL'ye çevirebilirsin!`
+          : `${formatTl(LV_CRYSTAL_PRICE_TL)} required for +LV Crystal. Convert your Coins in the "Buy TL (Coins)" tab!`,
       });
     }
   };
@@ -166,8 +232,8 @@ export function MarketModal({
       setFeedback({
         kind: 'error',
         text: isTr
-          ? `${name} geliştirmesi için yeterli TL yok.`
-          : `Not enough TL to upgrade ${name}.`,
+          ? `${name} geliştirmesi için yeterli TL yok. "TL Al (Coin)" sekmesinden coinle TL alabilirsin.`
+          : `Not enough TL to upgrade ${name}. Buy TL with Coins in the "Buy TL (Coins)" tab.`,
       });
     }
   };
@@ -190,8 +256,8 @@ export function MarketModal({
       setFeedback({
         kind: 'error',
         text: isTr
-          ? `${name} geliştirmesi için yeterli TL yok.`
-          : `Not enough TL to upgrade ${name}.`,
+          ? `${name} geliştirmesi için yeterli TL yok. "TL Al (Coin)" sekmesinden coinle TL alabilirsin.`
+          : `Not enough TL to upgrade ${name}. Buy TL with Coins in the "Buy TL (Coins)" tab.`,
       });
     }
   };
@@ -209,8 +275,8 @@ export function MarketModal({
       setFeedback({
         kind: 'error',
         text: isTr
-          ? 'Bu haritayı açmak için yeterli TL yok. Devamlı görevlerle TL kazan!'
-          : 'Insufficient TL for this arena. Complete continuous missions to earn TL!',
+          ? 'Bu haritayı açmak için yeterli TL yok. "TL Al (Coin)" sekmesinden coinlerinle TL satın al!'
+          : 'Insufficient TL for this arena. Buy TL with your Coins in the "Buy TL (Coins)" tab!',
       });
     }
   };
@@ -245,8 +311,29 @@ export function MarketModal({
             </h2>
           </div>
 
-          <div className="flex items-center gap-2.5 sm:gap-3.5">
-            <div className="px-2.5 py-1 rounded-md bg-[#181f29] border border-[#3e5c82] text-right">
+          <div className="flex items-center gap-2 sm:gap-3">
+            <button
+              type="button"
+              data-testid="market-coin-balance-btn"
+              onClick={() => {
+                setTab('exchange');
+                setFeedback(null);
+              }}
+              className="px-2.5 py-1 rounded-md bg-[#261f12] hover:bg-[#332917] border border-[#947232] text-right cursor-pointer transition-colors"
+            >
+              <div className="text-[9px] sm:text-[10px] font-semibold uppercase tracking-wider text-[#e3c478]">
+                {isTr ? 'Coin → TL Al' : 'Coins → TL'}
+              </div>
+              <div
+                data-testid="market-coin-balance"
+                className="font-mono-num text-sm sm:text-lg font-bold text-[#ffd15c] leading-none inline-flex items-center justify-end gap-1"
+              >
+                <CoinIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                <span>{totalCoins.toLocaleString(isTr ? 'tr-TR' : 'en-US')}</span>
+              </div>
+            </button>
+
+            <div className="hidden sm:block px-2.5 py-1 rounded-md bg-[#181f29] border border-[#3e5c82] text-right">
               <div className="text-[9px] sm:text-[10px] font-semibold uppercase tracking-wider text-[#9cc6f0]">
                 {isTr ? 'Seviye' : 'Level'}
               </div>
@@ -282,9 +369,28 @@ export function MarketModal({
           </div>
         </div>
 
-        {/* 4 Segmented Tabs */}
+        {/* 5 Segmented Tabs */}
         <div className="px-3 sm:px-6 py-2 bg-[#121518] border-b border-[#292620] flex flex-wrap items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 sm:pb-0" role="tablist">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === 'exchange'}
+              data-testid="market-tab-exchange"
+              onClick={() => {
+                setTab('exchange');
+                setFeedback(null);
+              }}
+              className={`min-h-[36px] sm:min-h-[40px] px-2.5 sm:px-3.5 py-1 rounded-md font-display text-xs sm:text-sm font-bold tracking-wider uppercase border inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors ${
+                tab === 'exchange'
+                  ? 'bg-[#2c2312] border-[#ffd15c] text-[#fff6d6]'
+                  : 'bg-[#191d21] border-[#38332b] text-[#e5cf94] hover:border-[#8f7136]'
+              }`}
+            >
+              <Coins className="w-3.5 h-3.5 text-[#ffd15c]" />
+              <span>{isTr ? 'TL Al (Coin)' : 'Buy TL (Coins)'}</span>
+            </button>
+
             <button
               type="button"
               role="tab"
@@ -399,6 +505,166 @@ export function MarketModal({
 
         {/* Body */}
         <div className="flex-1 overflow-y-auto p-3 sm:p-5">
+          {tab === 'exchange' && (
+            <div className="flex flex-col gap-3.5 sm:gap-4" data-testid="market-exchange-panel">
+              {/* Coin Bank Summary Banner */}
+              <div className="rounded-lg bg-gradient-to-r from-[#241d11] via-[#1b1a16] to-[#12221c] border border-[#735c31] p-3.5 sm:p-4 flex flex-wrap items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-widest text-[#ffd15c]">
+                    <ArrowRightLeft className="w-3.5 h-3.5 shrink-0" />
+                    <span>{isTr ? 'COİN → TÜRK LİRASI BOZDURMA' : 'COIN → TURKISH LIRA EXCHANGE'}</span>
+                  </div>
+                  <p className="mt-1 text-xs sm:text-sm text-[#e3dac8] leading-snug">
+                    {isTr
+                      ? 'Oyun içinde kazandığın coinlerle hemen TL satın al; kazandığın TL ile +LV Kristali, Ekstra Can, Silah, Kıyafet ve Harita alabilirsin.'
+                      : 'Convert in-game Coins into TL and spend it on +LV Crystals, Extra Lives, Weapons, Outfits, and Arenas.'}
+                  </p>
+                  <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] font-mono-num text-[#c7b99c]">
+                    <span>
+                      {isTr ? 'Temel Kur:' : 'Base Rate:'}{' '}
+                      <strong className="text-[#ffd15c]">{COIN_TO_TL_BASE_RATE} Coin = 1 ₺</strong>
+                    </span>
+                    {(safeRunCoins > 0 || profile.coinVault > 0) && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span>
+                          {isTr ? 'Aktif Oyun:' : 'Active Run:'}{' '}
+                          <strong className="text-[#f5edd8]">
+                            {safeRunCoins.toLocaleString(isTr ? 'tr-TR' : 'en-US')}
+                          </strong>
+                        </span>
+                        <span aria-hidden="true">·</span>
+                        <span>
+                          {isTr ? 'Coin Kasası:' : 'Coin Vault:'}{' '}
+                          <strong className="text-[#f5edd8]">
+                            {profile.coinVault.toLocaleString(isTr ? 'tr-TR' : 'en-US')}
+                          </strong>
+                        </span>
+                      </>
+                    )}
+                  </div>
+                </div>
+
+                <div className="rounded-md bg-[#121417]/90 border border-[#59492c] px-3.5 py-2 text-right shrink-0">
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-[#bfb091]">
+                    {isTr ? 'Harcanabilir Coin' : 'Spendable Coins'}
+                  </div>
+                  <div
+                    data-testid="exchange-total-coins"
+                    className="font-mono-num text-xl sm:text-2xl font-bold text-[#ffd15c] inline-flex items-center gap-1.5 leading-tight"
+                  >
+                    <CoinIcon className="w-5 h-5 shrink-0" />
+                    <span>{totalCoins.toLocaleString(isTr ? 'tr-TR' : 'en-US')}</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* 4 TL Packages Grid (Higher packs grant bonus TL) */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {COIN_TO_TL_PACKAGES.map((pack) => {
+                  const canAfford = totalCoins >= pack.coinCost;
+                  const label = isTr ? pack.labelTr : pack.labelEn;
+                  return (
+                    <div
+                      key={pack.id}
+                      data-testid={`tl-pack-card-${pack.id}`}
+                      className={`rounded-lg bg-[#181c20] border p-3.5 sm:p-4 flex flex-col justify-between gap-3 ${
+                        canAfford ? 'border-[#6d5932]' : 'border-[#33363b]'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <h3 className="font-display text-lg sm:text-xl font-bold text-[#f6eedb] tracking-wide leading-tight">
+                              {label}
+                            </h3>
+                            {pack.bonusPct > 0 && (
+                              <span className="font-mono-num text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#143326] border border-[#44c995] text-[#78ffca]">
+                                +%{pack.bonusPct} {isTr ? 'BONUS' : 'BONUS'}
+                              </span>
+                            )}
+                          </div>
+                          <div className="mt-1.5 font-mono-num text-2xl sm:text-3xl font-extrabold text-[#62f0b8] leading-none">
+                            +{formatTl(pack.tlAmount)}
+                          </div>
+                        </div>
+                        <div className="px-2.5 py-1.5 rounded-md bg-[#111417] border border-[#403728] text-right shrink-0">
+                          <div className="text-[9px] uppercase tracking-wider text-[#a69a84]">
+                            {isTr ? 'Fiyat' : 'Cost'}
+                          </div>
+                          <div className="font-mono-num text-sm font-bold text-[#ffd15c] inline-flex items-center gap-1">
+                            <CoinIcon className="w-3.5 h-3.5 shrink-0" />
+                            <span>{pack.coinCost.toLocaleString(isTr ? 'tr-TR' : 'en-US')}</span>
+                          </div>
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        data-testid={`buy-tl-pack-${pack.id}`}
+                        disabled={!canAfford}
+                        onClick={() => handleBuyTlPackageClick(pack.id, label)}
+                        className={`min-h-[42px] w-full px-4 py-1.5 rounded-md font-display text-sm sm:text-base font-bold tracking-wider uppercase border inline-flex items-center justify-center gap-2 whitespace-nowrap transition-all ${
+                          canAfford
+                            ? 'bg-[#1c7555] hover:bg-[#238f68] active:scale-[0.98] border-[#66e8b8] text-[#f0fff9] cursor-pointer shadow-[0_4px_14px_rgba(40,180,125,0.22)]'
+                            : 'bg-[#202428] border-[#36332d] text-[#7f786d] cursor-not-allowed'
+                        }`}
+                      >
+                        <CoinIcon className="w-4 h-4 shrink-0" />
+                        <span>
+                          {isTr
+                            ? `${pack.coinCost.toLocaleString('tr-TR')} Coin → ${formatTl(pack.tlAmount)} Al`
+                            : `${pack.coinCost.toLocaleString('en-US')} Coins → Buy ${formatTl(pack.tlAmount)}`}
+                        </span>
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Convert All Coins Card */}
+              <div className="rounded-lg bg-[#161a1e] border border-[#47525e] p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <h3 className="font-display text-base sm:text-lg font-bold text-[#f5edd8] tracking-wide">
+                    {isTr ? "Tüm Coinleri TL'ye Çevir" : 'Convert All Coins to TL'}
+                  </h3>
+                  <p className="mt-0.5 text-xs text-[#b5aa98] leading-snug">
+                    {canConvertAll
+                      ? isTr
+                        ? `${convertAllSpendCoins.toLocaleString('tr-TR')} Coin harcanıp anında +${formatTl(convertAllTl)} bakiyene eklenir (artık coinler kasanda kalır).`
+                        : `Spends ${convertAllSpendCoins.toLocaleString('en-US')} Coins and adds +${formatTl(convertAllTl)} to your wallet immediately.`
+                      : isTr
+                        ? `Hızlı dönüşüm için en az ${COIN_TO_TL_MIN_CONVERT} Coin gerekir (10 Coin = 1 ₺).`
+                        : `Requires at least ${COIN_TO_TL_MIN_CONVERT} Coins for quick conversion (10 Coins = 1 ₺).`}
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  data-testid="convert-all-coins-btn"
+                  disabled={!canConvertAll}
+                  onClick={handleConvertAllClick}
+                  className={`min-h-[42px] px-4 py-1.5 rounded-md font-display text-sm sm:text-base font-bold tracking-wider uppercase border inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0 transition-all ${
+                    canConvertAll
+                      ? 'bg-[#b87b1e] hover:bg-[#cf8c23] active:scale-[0.98] border-[#ffd86b] text-[#fff9e8] cursor-pointer'
+                      : 'bg-[#202428] border-[#36332d] text-[#7f786d] cursor-not-allowed'
+                  }`}
+                >
+                  <ArrowRightLeft className="w-4 h-4 shrink-0" />
+                  <span>
+                    {canConvertAll
+                      ? isTr
+                        ? `Hepsini Çevir (+${formatTl(convertAllTl)})`
+                        : `Convert All (+${formatTl(convertAllTl)})`
+                      : isTr
+                        ? `En Az ${COIN_TO_TL_MIN_CONVERT} Coin`
+                        : `Min ${COIN_TO_TL_MIN_CONVERT} Coins`}
+                  </span>
+                </button>
+              </div>
+            </div>
+          )}
+
           {tab === 'products' && (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 sm:gap-4">
               {/* +LV Crystal Card */}

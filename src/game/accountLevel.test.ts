@@ -14,7 +14,9 @@ import {
 } from './accountLevel';
 import {
   LEADERBOARD_TOP_LIMIT,
+  mapDocToLeaderboardRow,
   selectTopLeaderboardRows,
+  sortAllLeaderboardRows,
   type LeaderboardRow,
 } from './cloudSave';
 
@@ -257,3 +259,70 @@ test('selectTopLeaderboardRows ranks Google players by score, deduplicates uids,
     );
   }
 });
+
+test('sortAllLeaderboardRows keeps EVERY deduplicated Google player without a Top-10 cap', () => {
+  const sampleRows: LeaderboardRow[] = Array.from({ length: 18 }, (_, idx) => {
+    const score = idx * 750; // includes a brand-new 0-score Google user at idx=0
+    return {
+      uid: `google_all_${idx + 1}`,
+      displayName: `Oyuncu ${idx + 1}`,
+      photoURL: '',
+      bestScore: score,
+      highestRound: 1 + (idx % 7),
+      totalKills: idx * 20,
+      characterSkinId: 'default',
+      equippedTitleId: null,
+      scorePoints: score,
+      accountLevel: 1 + (idx % 4),
+      achievementsCount: idx % 5,
+      developmentScore: idx * 200,
+      rankingScore: score + idx * 200,
+    };
+  });
+
+  // Duplicate with lower score should be deduplicated while all 18 unique users remain
+  sampleRows.push({ ...sampleRows[5], rankingScore: 10 });
+
+  const allSorted = sortAllLeaderboardRows(sampleRows);
+  assert.equal(allSorted.length, 18);
+  assert.equal(allSorted[0].uid, 'google_all_18');
+  assert.equal(allSorted[17].uid, 'google_all_1');
+  for (let i = 1; i < allSorted.length; i++) {
+    assert.ok(allSorted[i - 1].rankingScore >= allSorted[i].rankingScore);
+  }
+});
+
+test('mapDocToLeaderboardRow computes rankingScore for legacy Google docs and brand-new 0-score players', () => {
+  // Legacy doc missing rankingScore / developmentScore / scorePoints
+  const legacy = mapDocToLeaderboardRow('legacy_uid', {
+    displayName: 'Eski Avcı',
+    bestScore: 4200,
+    highestRound: 5,
+    totalKills: 180,
+    accountLevel: 3,
+    achievementsCount: 4,
+  });
+  assert.equal(legacy.uid, 'legacy_uid');
+  assert.equal(legacy.scorePoints, 4200);
+  assert.ok(legacy.developmentScore > 0);
+  const expectedLegacy = computeLeaderboardRanking({
+    scorePoints: 4200,
+    achievementsCount: 4,
+    accountLevel: 3,
+    highestRound: 5,
+    unlockedMapsCount: 1,
+  });
+  assert.equal(legacy.rankingScore, expectedLegacy.rankingScore);
+
+  // Brand-new Google user with 0 score still gets a valid row with computed rankingScore
+  const newcomer = mapDocToLeaderboardRow('new_google_uid', {
+    displayName: 'Yeni Avcı',
+    bestScore: 0,
+    highestRound: 1,
+    totalKills: 0,
+  });
+  assert.equal(newcomer.uid, 'new_google_uid');
+  assert.equal(newcomer.accountLevel, 1);
+  assert.equal(newcomer.rankingScore, 0);
+});
+

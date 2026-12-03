@@ -51,6 +51,7 @@ import type { SavedRunSnapshot } from '../game/savedRun';
 import type { GameLanguage } from '../game/settings';
 import type { HunterId } from '../game/types';
 import { ZomshotEmblem } from './Icons';
+import type { MarketModalTab } from './MarketModal';
 import { PWAInstallButton } from './PWAInstallButton';
 
 interface PausedRunSummary {
@@ -88,7 +89,7 @@ interface TitleScreenProps {
   onSelectHunter: (hunterId: HunterId) => void;
   onEquipOutfit: (outfitId: OutfitId) => void;
   onOpenArsenal: (tab?: 'weapons' | 'outfits') => void;
-  onOpenMarket: (tab?: 'products' | 'maps') => void;
+  onOpenMarket: (tab?: MarketModalTab) => void;
   onOpenMaps: () => void;
   onOpenAchievements: () => void;
   onOpenAccountLevel: () => void;
@@ -650,8 +651,17 @@ export function TitleScreen({
               <div className="flex items-center gap-1.5 text-[10px] sm:text-[11px] font-bold uppercase tracking-[0.12em] text-[#e8b454]">
                 <Trophy className="w-3.5 h-3.5 shrink-0" />
                 <span>{t.topScores}</span>
-                <span className="font-mono-num text-[9px] sm:text-[10px] px-1.5 py-0.5 rounded bg-[#2a2217] border border-[#594426] text-[#ffd15c] tracking-normal">
-                  {isTr ? 'İlk 10' : 'Top 10'}
+                <span
+                  data-testid="leaderboard-total-count"
+                  className="font-mono-num text-[9px] sm:text-[10px] px-1.5 py-0.5 rounded bg-[#2a2217] border border-[#594426] text-[#ffd15c] tracking-normal"
+                >
+                  {leaderboard.length > 0
+                    ? isTr
+                      ? `${leaderboard.length} Oyuncu`
+                      : `${leaderboard.length} Players`
+                    : isTr
+                      ? 'Tümü'
+                      : 'All'}
                 </span>
               </div>
               <span className="text-[10px] font-semibold text-[#968c7d]">
@@ -660,13 +670,34 @@ export function TitleScreen({
             </div>
             <div className="hidden sm:block text-[10px] text-[#9c9282] mb-2">
               {isTr
-                ? 'Google girişli oyuncuların puanlamasına göre ilk 10 sıralaması'
-                : 'Top 10 Google-signed-in players ranked by score & progression'}
+                ? 'Google girişi yapan tüm oyuncuların hesaplanan puan sıralaması'
+                : 'Calculated score rankings for all Google-signed-in players'}
             </div>
 
+            {isGoogleUser && user && (() => {
+              const myIdx = leaderboard.findIndex((r) => r.uid === user.uid);
+              if (myIdx < 0) return null;
+              const mine = leaderboard[myIdx];
+              return (
+                <div
+                  data-testid="leaderboard-my-rank"
+                  className="mb-1.5 px-2 py-1 rounded bg-[#182922] border border-[#3a6e59] flex items-center justify-between gap-2 text-[10px] sm:text-[11px]"
+                >
+                  <span className="text-[#9ee8ca] font-semibold truncate">
+                    {isTr ? 'Senin Sıran:' : 'Your Rank:'}{' '}
+                    <strong className="font-mono-num text-[#ffd15c]">#{myIdx + 1}</strong>
+                    <span className="text-[#78a895]">/{leaderboard.length}</span>
+                  </span>
+                  <span className="font-mono-num font-bold text-[#f7cf6a] shrink-0">
+                    {formatScorePoints(mine.rankingScore)} {isTr ? 'Puan' : 'Pts'}
+                  </span>
+                </div>
+              );
+            })()}
+
             {leaderboard.length > 0 ? (
-              <div className="flex flex-col gap-1 sm:gap-1.5 max-h-[168px] sm:max-h-[250px] short:max-h-[120px] overflow-y-auto pr-0.5">
-                {leaderboard.slice(0, 10).map((row, index) => {
+              <div className="flex flex-col gap-1 sm:gap-1.5 max-h-[190px] sm:max-h-[260px] short:max-h-[120px] overflow-y-auto pr-0.5">
+                {leaderboard.map((row, index) => {
                   const rowTitle = getEquippedTitleLabel(row.equippedTitleId, language);
                   return (
                     <div

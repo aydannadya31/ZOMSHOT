@@ -1828,6 +1828,15 @@ export class GameEngine {
     return true;
   }
 
+  public spendCoins(amount: number): number {
+    const req = Math.max(0, Math.floor(Number.isFinite(amount) ? amount : 0));
+    if (req <= 0 || this.coins <= 0) return 0;
+    const deducted = Math.min(Math.floor(this.coins), req);
+    this.coins = Math.max(0, this.coins - deducted);
+    this.pushHudSnapshot();
+    return deducted;
+  }
+
   public togglePause(): void {
     if (this.phase === 'playing') {
       this.flushSurvivalSeconds(true);

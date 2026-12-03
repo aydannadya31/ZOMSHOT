@@ -1,5 +1,5 @@
 import React from 'react';
-import { ArrowUpCircle, Award, BookmarkCheck, Crown, Save, Settings } from 'lucide-react';
+import { ArrowUpCircle, Award, BookmarkCheck, Crown, Save, Settings, ShoppingBag } from 'lucide-react';
 import {
   formatScorePoints,
   getNextAccountLevelCost,
@@ -18,6 +18,7 @@ interface PauseModalProps {
   unlockedAchievementsCount: number;
   onResume: () => void;
   onSaveRun: () => void;
+  onOpenMarket: () => void;
   onOpenAchievements: () => void;
   onOpenSettings: () => void;
   onRestart: () => void;
@@ -32,6 +33,7 @@ export function PauseModal({
   unlockedAchievementsCount,
   onResume,
   onSaveRun,
+  onOpenMarket,
   onOpenAchievements,
   onOpenSettings,
   onRestart,
@@ -130,6 +132,19 @@ export function PauseModal({
 
           <button
             type="button"
+            data-testid="pause-market-btn"
+            onClick={(e) => {
+              e.currentTarget.blur();
+              onOpenMarket();
+            }}
+            className="min-h-[44px] w-full px-5 py-2 rounded-md bg-[#182c24] hover:bg-[#203c31] text-[#dcfff1] font-semibold text-sm border border-[#45b88f] inline-flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap"
+          >
+            <ShoppingBag className="w-4 h-4 text-[#62f0b8]" />
+            <span>{isTr ? 'Market · Coin → TL Al' : 'Market · Buy TL (Coins)'}</span>
+          </button>
+
+          <button
+            type="button"
             data-testid="pause-achievements-btn"
             onClick={(e) => {
               e.currentTarget.blur();
@@ -190,6 +205,7 @@ interface GameOverModalProps {
   language: GameLanguage;
   t: Translations;
   onOpenAccountLevel: () => void;
+  onOpenMarket: () => void;
   onRestart: () => void;
   onTitle: () => void;
 }
@@ -200,6 +216,7 @@ export function GameOverModal({
   language,
   t,
   onOpenAccountLevel,
+  onOpenMarket,
   onRestart,
   onTitle,
 }: GameOverModalProps) {
@@ -288,6 +305,23 @@ export function GameOverModal({
                 ? `${formatScorePoints(nextCost)} P`
                 : 'MAX'}
           </span>
+        </button>
+
+        <button
+          type="button"
+          data-testid="gameover-market-btn"
+          onClick={onOpenMarket}
+          className="mt-2.5 w-full min-h-[42px] px-4 py-2 rounded-md border bg-[#152922] hover:bg-[#1c382e] border-[#45b88f] text-[#e6fff5] text-xs sm:text-sm font-bold inline-flex items-center justify-between gap-2 cursor-pointer transition-colors"
+        >
+          <span className="inline-flex items-center gap-1.5">
+            <ShoppingBag className="w-4 h-4 text-[#62f0b8] shrink-0" />
+            <span>{isTr ? 'Market · Coin ile TL Al' : 'Market · Buy TL with Coins'}</span>
+          </span>
+          {summary.coins > 0 && (
+            <span className="font-mono-num text-xs text-[#ffd15c]">
+              +{summary.coins} Coin
+            </span>
+          )}
         </button>
 
         <div className="mt-4 flex flex-col sm:flex-row gap-2.5">
