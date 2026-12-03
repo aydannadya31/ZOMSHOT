@@ -634,7 +634,7 @@ export default function App() {
         : undefined;
     const roundParam = Number(params.get('round'));
     const startRound =
-      Number.isFinite(roundParam) && roundParam >= 1 && roundParam <= 50 ? roundParam : undefined;
+      Number.isFinite(roundParam) && roundParam >= 1 && roundParam <= 1000 ? roundParam : undefined;
     const coinsParam = Number(params.get('coins'));
     const startCoins =
       Number.isFinite(coinsParam) && coinsParam >= 0 && coinsParam <= 999999

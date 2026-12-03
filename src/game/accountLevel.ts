@@ -1,11 +1,21 @@
-export const MAX_ACCOUNT_LEVEL = 50;
+export const MAX_ACCOUNT_LEVEL = Number.POSITIVE_INFINITY;
+export const MAX_ACCOUNT_LEVEL_STORAGE_GUARD = 1_000_000;
+export const MAX_SCORE_POINTS = 1_000_000_000;
+export const MAX_DEVELOPMENT_SCORE = 100_000_000;
+export const MAX_RANKING_SCORE = 1_100_000_000;
 export const BASE_ACCOUNT_LEVEL_COST = 10_000;
 export const ACCOUNT_LEVEL_COST_GROWTH = 1.13;
+export const POST_50_LEVEL_COST_STEP = 250_000;
+export const MAX_SINGLE_LEVEL_COST = 50_000_000;
 export const ACCOUNT_PROGRESSION_STORAGE_KEY = 'zomshot_account_progression_v1';
+
+const LEVEL_50_BASE_COST = Math.round(
+  BASE_ACCOUNT_LEVEL_COST * Math.pow(ACCOUNT_LEVEL_COST_GROWTH, 49)
+);
 
 export interface AccountProgressionState {
   scorePoints: number; // Spendable score balance (increases on runs, decreases when buying levels)
-  accountLevel: number; // Permanent purchased hunter level (1..50)
+  accountLevel: number; // Permanent purchased hunter level (1..∞, unlimited)
   totalScoreSpent: number; // Cumulative score spent on permanent levels
 }
 
@@ -18,7 +28,7 @@ export interface AccountLevelBonus {
   bonusSpeedPct: number; // e.g., 1.5 => +1.5% movement speed
   startingCoins: number;
   bonusStartingMaterials: number;
-  bonusArmor: number; // fraction [0..0.2] added to passive damage reduction
+  bonusArmor: number; // fraction [0..0.35] added to passive damage reduction
 }
 
 export interface LeaderboardRankingInput {
@@ -53,9 +63,13 @@ function clampInt(val: unknown, min: number, max: number): number {
   return Math.max(min, Math.min(max, Math.floor(n)));
 }
 
+export function sanitizeAccountLevel(val: unknown): number {
+  return clampInt(val, 1, MAX_ACCOUNT_LEVEL_STORAGE_GUARD);
+}
+
 export function createInitialAccountProgression(initialScorePoints = 0): AccountProgressionState {
   return {
-    scorePoints: clampInt(initialScorePoints, 0, 100_000_000),
+    scorePoints: clampInt(initialScorePoints, 0, MAX_SCORE_POINTS),
     accountLevel: 1,
     totalScoreSpent: 0,
   };
@@ -71,40 +85,48 @@ export function sanitizeAccountProgression(
   const r = raw as Record<string, unknown>;
   const hasScorePoints = r.scorePoints !== undefined && r.scorePoints !== null;
   return {
-    scorePoints: clampInt(hasScorePoints ? r.scorePoints : fallbackScorePoints, 0, 100_000_000),
-    accountLevel: clampInt(r.accountLevel ?? 1, 1, MAX_ACCOUNT_LEVEL),
-    totalScoreSpent: clampInt(r.totalScoreSpent ?? 0, 0, 100_000_000),
+    scorePoints: clampInt(hasScorePoints ? r.scorePoints : fallbackScorePoints, 0, MAX_SCORE_POINTS),
+    accountLevel: sanitizeAccountLevel(r.accountLevel ?? 1),
+    totalScoreSpent: clampInt(r.totalScoreSpent ?? 0, 0, MAX_SCORE_POINTS),
   };
 }
 
 /**
- * Progressive point cost to purchase the next permanent account level.
- * Starts at 10,000 points (Lv.1 -> Lv.2) and increases by +13% per level (compounding),
- * making higher levels progressively harder to reach.
+ * Progressive point cost to purchase the next permanent account level (unlimited).
+ * Starts at 10,000 points (Lv.1 -> Lv.2) and increases by +13% per level through Lv.50,
+ * then continues linearly (+250,000 per level, capped at 50,000,000) so unlimited levels
+ * remain reachable and never overflow.
  */
 export function getNextAccountLevelCost(currentLevel: number): number {
-  const lv = clampInt(currentLevel, 1, MAX_ACCOUNT_LEVEL);
-  if (lv >= MAX_ACCOUNT_LEVEL) return 0;
-  return Math.round(BASE_ACCOUNT_LEVEL_COST * Math.pow(ACCOUNT_LEVEL_COST_GROWTH, lv - 1));
+  const lv = sanitizeAccountLevel(currentLevel);
+  if (lv <= 50) {
+    return Math.round(BASE_ACCOUNT_LEVEL_COST * Math.pow(ACCOUNT_LEVEL_COST_GROWTH, lv - 1));
+  }
+  const extraLevels = lv - 50;
+  return Math.min(MAX_SINGLE_LEVEL_COST, LEVEL_50_BASE_COST + extraLevels * POST_50_LEVEL_COST_STEP);
 }
 
 /**
- * Separate permanent starting advantage granted by purchased Account Levels.
+ * Separate permanent starting advantage granted by purchased Account Levels (unlimited).
  * Always applied on top of (and completely separate from) in-game W/H/S/A upgrades.
  */
 export function computeAccountLevelBonus(accountLevel: number): AccountLevelBonus {
-  const lv = clampInt(accountLevel, 1, MAX_ACCOUNT_LEVEL);
+  const lv = sanitizeAccountLevel(accountLevel);
   const bonusLevels = Math.max(0, lv - 1);
+  const damagePct =
+    bonusLevels <= 30
+      ? bonusLevels * 4
+      : Math.min(10_000, 120 + (bonusLevels - 30) * 2);
   return {
     accountLevel: lv,
     bonusLevels,
-    bonusMaxHp: bonusLevels * 12,
-    bonusMaxShield: bonusLevels * 8,
-    bonusDamagePct: Math.min(120, bonusLevels * 4),
-    bonusSpeedPct: Math.min(30, Number((bonusLevels * 1.5).toFixed(1))),
-    startingCoins: bonusLevels * 15,
-    bonusStartingMaterials: Math.min(5, Math.floor(bonusLevels / 3)),
-    bonusArmor: Math.min(0.2, Number((bonusLevels * 0.008).toFixed(3))),
+    bonusMaxHp: Math.min(500_000, bonusLevels * 12),
+    bonusMaxShield: Math.min(500_000, bonusLevels * 8),
+    bonusDamagePct: damagePct,
+    bonusSpeedPct: Math.min(45, Number((bonusLevels * 1.5).toFixed(1))),
+    startingCoins: Math.min(1_000_000, bonusLevels * 15),
+    bonusStartingMaterials: Math.min(20, Math.floor(bonusLevels / 3)),
+    bonusArmor: Math.min(0.35, Number((bonusLevels * 0.008).toFixed(3))),
   };
 }
 
@@ -115,16 +137,16 @@ export function creditScorePoints(
   state: AccountProgressionState,
   delta: number
 ): AccountProgressionState {
-  const add = clampInt(delta, 0, 100_000_000);
+  const add = clampInt(delta, 0, MAX_SCORE_POINTS);
   if (add <= 0) return state;
   return {
     ...state,
-    scorePoints: Math.min(100_000_000, state.scorePoints + add),
+    scorePoints: Math.min(MAX_SCORE_POINTS, state.scorePoints + add),
   };
 }
 
 /**
- * Spends scorePoints to purchase +1 permanent Account Level.
+ * Spends scorePoints to purchase +1 permanent Account Level (unlimited).
  * Deducting points reduces the player's spendable points balance (which directly affects leaderboard rank).
  */
 export function purchaseAccountLevel(state: AccountProgressionState): {
@@ -133,10 +155,8 @@ export function purchaseAccountLevel(state: AccountProgressionState): {
   cost: number;
   reason?: 'insufficient_points' | 'max_level';
 } {
-  if (state.accountLevel >= MAX_ACCOUNT_LEVEL) {
-    return { ok: false, state, cost: 0, reason: 'max_level' };
-  }
-  const cost = getNextAccountLevelCost(state.accountLevel);
+  const currentLv = sanitizeAccountLevel(state.accountLevel);
+  const cost = getNextAccountLevelCost(currentLv);
   if (state.scorePoints < cost) {
     return { ok: false, state, cost, reason: 'insufficient_points' };
   }
@@ -145,29 +165,27 @@ export function purchaseAccountLevel(state: AccountProgressionState): {
     cost,
     state: {
       scorePoints: state.scorePoints - cost,
-      accountLevel: state.accountLevel + 1,
-      totalScoreSpent: Math.min(100_000_000, state.totalScoreSpent + cost),
+      accountLevel: Math.min(MAX_ACCOUNT_LEVEL_STORAGE_GUARD, currentLv + 1),
+      totalScoreSpent: Math.min(MAX_SCORE_POINTS, state.totalScoreSpent + cost),
     },
   };
 }
 
 /**
  * Grants +1 permanent Account Level immediately when a "+LV" Crystal is purchased from the Game Market.
- * Does not deduct spendable scorePoints and respects MAX_ACCOUNT_LEVEL.
+ * Unlimited — does not deduct spendable scorePoints.
  */
 export function applyLevelCrystalBoost(state: AccountProgressionState): {
   ok: boolean;
   state: AccountProgressionState;
   reason?: 'max_level';
 } {
-  if (state.accountLevel >= MAX_ACCOUNT_LEVEL) {
-    return { ok: false, state, reason: 'max_level' };
-  }
+  const currentLv = sanitizeAccountLevel(state.accountLevel);
   return {
     ok: true,
     state: {
       ...state,
-      accountLevel: Math.min(MAX_ACCOUNT_LEVEL, state.accountLevel + 1),
+      accountLevel: Math.min(MAX_ACCOUNT_LEVEL_STORAGE_GUARD, currentLv + 1),
     },
   };
 }
@@ -181,10 +199,10 @@ export function computeDevelopmentScore(input: {
   highestRound: number;
   unlockedMapsCount: number;
 }): number {
-  const lv = clampInt(input.accountLevel, 1, MAX_ACCOUNT_LEVEL);
+  const lv = sanitizeAccountLevel(input.accountLevel);
   const rnd = clampInt(input.highestRound, 1, 1000);
   const maps = clampInt(input.unlockedMapsCount, 1, 6);
-  return Math.min(1_000_000, (lv - 1) * 2500 + (rnd - 1) * 120 + (maps - 1) * 200);
+  return Math.min(MAX_DEVELOPMENT_SCORE, (lv - 1) * 2500 + (rnd - 1) * 120 + (maps - 1) * 200);
 }
 
 /**
@@ -196,14 +214,14 @@ export function computeDevelopmentScore(input: {
 export function computeLeaderboardRanking(
   input: LeaderboardRankingInput
 ): LeaderboardRankingBreakdown {
-  const pointsScore = clampInt(input.scorePoints, 0, 100_000_000);
+  const pointsScore = clampInt(input.scorePoints, 0, MAX_SCORE_POINTS);
   const achievementScore = clampInt(input.achievementsCount, 0, 16) * 400;
   const developmentScore = computeDevelopmentScore({
     accountLevel: input.accountLevel,
     highestRound: input.highestRound,
     unlockedMapsCount: input.unlockedMapsCount,
   });
-  const rankingScore = Math.min(200_000_000, pointsScore + developmentScore + achievementScore);
+  const rankingScore = Math.min(MAX_RANKING_SCORE, pointsScore + developmentScore + achievementScore);
   return {
     rankingScore,
     pointsScore,
@@ -269,7 +287,7 @@ export function mergeAccountProgression(
 }
 
 export function formatScorePoints(points: number): string {
-  const safe = clampInt(points, 0, 100_000_000);
+  const safe = clampInt(points, 0, MAX_RANKING_SCORE);
   return safe.toLocaleString('tr-TR');
 }
 

@@ -16,7 +16,6 @@ import {
 } from 'lucide-react';
 import {
   computeAccountLevelBonus,
-  MAX_ACCOUNT_LEVEL,
   type AccountProgressionState,
 } from '../game/accountLevel';
 import {
@@ -114,9 +113,8 @@ export function MarketModal({
   const extraLifeSpec = MARKET_PRODUCT_BY_ID.extra_life;
   const crystalSpec = MARKET_PRODUCT_BY_ID.lv_crystal;
   const currentLevel = accountProgression.accountLevel;
-  const atMaxAccountLevel = currentLevel >= MAX_ACCOUNT_LEVEL;
-  const canAffordCrystal = !atMaxAccountLevel && profile.tlBalance >= LV_CRYSTAL_PRICE_TL;
-  const nextLevelBonus = computeAccountLevelBonus(Math.min(MAX_ACCOUNT_LEVEL, currentLevel + 1));
+  const canAffordCrystal = profile.tlBalance >= LV_CRYSTAL_PRICE_TL;
+  const nextLevelBonus = computeAccountLevelBonus(currentLevel + 1);
 
   const handleBuyTlPackageClick = (packageId: CoinToTlPackageId, label: string) => {
     const res = onBuyTlPackage(packageId);
@@ -185,19 +183,12 @@ export function MarketModal({
   const handleBuyCrystalClick = () => {
     const res = onBuyLevelCrystal();
     if (res.ok) {
-      const nextLv = Math.min(MAX_ACCOUNT_LEVEL, currentLevel + 1);
+      const nextLv = currentLevel + 1;
       setFeedback({
         kind: 'success',
         text: isTr
           ? `+LV Kristali kullanıldı! Kalıcı Avcı Seviyen Lv.${nextLv} oldu!`
           : `+LV Crystal activated! Permanent Hunter Level is now Lv.${nextLv}!`,
-      });
-    } else if (res.reason === 'max_level') {
-      setFeedback({
-        kind: 'error',
-        text: isTr
-          ? `Maksimum Avcı Seviyesine ulaştın (Lv.${MAX_ACCOUNT_LEVEL}).`
-          : `You have already reached max Hunter Level (Lv.${MAX_ACCOUNT_LEVEL}).`,
       });
     } else {
       setFeedback({
@@ -697,18 +688,16 @@ export function MarketModal({
                   </div>
                 </div>
 
-                {!atMaxAccountLevel && (
-                  <div className="rounded bg-[#0f161f]/80 border border-[#2d455e] px-2.5 py-1.5 text-[11px] text-[#bfe3ff] flex flex-wrap items-center justify-between gap-1.5">
-                    <span className="font-bold text-[#7ef0ff]">
-                      Lv.{currentLevel} → Lv.{currentLevel + 1}
-                    </span>
-                    <span className="font-mono-num text-[#d8efff]">
-                      +{nextLevelBonus.bonusMaxHp} HP · +%{nextLevelBonus.bonusDamagePct}{' '}
-                      {isTr ? 'Hasar' : 'DMG'} · +{nextLevelBonus.startingCoins}{' '}
-                      {isTr ? 'Altın' : 'Gold'}
-                    </span>
-                  </div>
-                )}
+                <div className="rounded bg-[#0f161f]/80 border border-[#2d455e] px-2.5 py-1.5 text-[11px] text-[#bfe3ff] flex flex-wrap items-center justify-between gap-1.5">
+                  <span className="font-bold text-[#7ef0ff]">
+                    Lv.{currentLevel} → Lv.{currentLevel + 1}
+                  </span>
+                  <span className="font-mono-num text-[#d8efff]">
+                    +{nextLevelBonus.bonusMaxHp} HP · +%{nextLevelBonus.bonusDamagePct}{' '}
+                    {isTr ? 'Hasar' : 'DMG'} · +{nextLevelBonus.startingCoins}{' '}
+                    {isTr ? 'Altın' : 'Gold'}
+                  </span>
+                </div>
 
                 <div className="flex items-center justify-between gap-3 pt-2.5 border-t border-[#29394a]">
                   <div className="text-xs text-[#a9c7de]">
@@ -717,7 +706,7 @@ export function MarketModal({
                       data-testid="market-lv-crystal-level"
                       className="font-mono-num font-bold text-[#e8fbff]"
                     >
-                      Lv.{currentLevel}/{MAX_ACCOUNT_LEVEL}
+                      Lv.{currentLevel} · ∞
                     </span>
                   </div>
 
@@ -734,13 +723,9 @@ export function MarketModal({
                   >
                     <Gem className="w-4 h-4 shrink-0" />
                     <span>
-                      {atMaxAccountLevel
-                        ? isTr
-                          ? 'Maks Seviye'
-                          : 'Max Level'
-                        : isTr
-                          ? `+LV Al · ${formatTl(LV_CRYSTAL_PRICE_TL)}`
-                          : `Buy +LV · ${formatTl(LV_CRYSTAL_PRICE_TL)}`}
+                      {isTr
+                        ? `+LV Al · ${formatTl(LV_CRYSTAL_PRICE_TL)}`
+                        : `Buy +LV · ${formatTl(LV_CRYSTAL_PRICE_TL)}`}
                     </span>
                   </button>
                 </div>

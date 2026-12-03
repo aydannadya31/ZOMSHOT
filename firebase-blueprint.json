@@ -141,7 +141,7 @@
         },
         "accountLevel": {
           "type": "number",
-          "description": "Permanent hunter account level purchased with score points (1..50), granting separate starting advantages."
+          "description": "Unlimited permanent hunter account level purchased with score points or +LV Crystals (1+, no 50 cap), granting separate starting advantages."
         },
         "totalScoreSpent": {
           "type": "number",
@@ -224,7 +224,7 @@
         },
         "accountLevel": {
           "type": "number",
-          "description": "Permanent purchased hunter account level (1..50)."
+          "description": "Unlimited permanent purchased hunter account level (1+, no 50 cap)."
         },
         "achievementsCount": {
           "type": "number",

@@ -11,7 +11,6 @@ import {
   Zap,
 } from 'lucide-react';
 import {
-  MAX_ACCOUNT_LEVEL,
   computeAccountLevelBonus,
   computeLeaderboardRanking,
   formatScorePoints,
@@ -48,14 +47,11 @@ export function AccountLevelModal({
   const isTr = language === 'tr';
   const [feedback, setFeedback] = useState<{ kind: 'success' | 'error'; text: string } | null>(null);
 
-  const isMax = progression.accountLevel >= MAX_ACCOUNT_LEVEL;
   const nextCost = getNextAccountLevelCost(progression.accountLevel);
-  const canAfford = !isMax && progression.scorePoints >= nextCost;
+  const canAfford = progression.scorePoints >= nextCost;
 
   const currentBonus = computeAccountLevelBonus(progression.accountLevel);
-  const nextBonus = computeAccountLevelBonus(
-    Math.min(MAX_ACCOUNT_LEVEL, progression.accountLevel + 1)
-  );
+  const nextBonus = computeAccountLevelBonus(progression.accountLevel + 1);
 
   const currentRanking = computeLeaderboardRanking({
     scorePoints: progression.scorePoints,
@@ -65,15 +61,13 @@ export function AccountLevelModal({
     unlockedMapsCount,
   });
 
-  const projectedRanking = !isMax
-    ? computeLeaderboardRanking({
-        scorePoints: Math.max(0, progression.scorePoints - nextCost),
-        achievementsCount,
-        accountLevel: progression.accountLevel + 1,
-        highestRound,
-        unlockedMapsCount,
-      })
-    : currentRanking;
+  const projectedRanking = computeLeaderboardRanking({
+    scorePoints: Math.max(0, progression.scorePoints - nextCost),
+    achievementsCount,
+    accountLevel: progression.accountLevel + 1,
+    highestRound,
+    unlockedMapsCount,
+  });
 
   const rankingDelta = projectedRanking.rankingScore - currentRanking.rankingScore;
 
@@ -208,8 +202,8 @@ export function AccountLevelModal({
                 >
                   Lv.{progression.accountLevel}
                 </span>
-                <span className="font-mono-num text-xs text-[#a89e8c]">
-                  / {MAX_ACCOUNT_LEVEL}
+                <span className="font-mono-num text-xs text-[#6bf2c8] font-semibold">
+                  ∞ {isTr ? 'Sınırsız' : 'Unlimited'}
                 </span>
               </div>
               <p className="mt-1.5 text-xs text-[#cfc6b6] leading-relaxed max-w-md">
@@ -247,11 +241,9 @@ export function AccountLevelModal({
           <div>
             <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-[#b5aa98] mb-2">
               <span>{isTr ? 'Oyun İçi Geliştirmelerden Ayrı Başlangıç Avantajları' : 'Separate Starting Advantages'}</span>
-              {!isMax && (
-                <span className="font-mono-num text-[#ffd15c]">
-                  Lv.{progression.accountLevel} → Lv.{progression.accountLevel + 1}
-                </span>
-              )}
+              <span className="font-mono-num text-[#ffd15c]">
+                Lv.{progression.accountLevel} → Lv.{progression.accountLevel + 1}
+              </span>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               {statRows.map((row) => {
@@ -267,12 +259,8 @@ export function AccountLevelModal({
                     </div>
                     <div className="font-mono-num text-xs font-bold shrink-0">
                       <span className="text-[#f5edd8]">{row.cur}</span>
-                      {!isMax && (
-                        <>
-                          <span className="text-[#787065] mx-1">→</span>
-                          <span className="text-[#6bf2c8]">{row.next}</span>
-                        </>
-                      )}
+                      <span className="text-[#787065] mx-1">→</span>
+                      <span className="text-[#6bf2c8]">{row.next}</span>
                     </div>
                   </div>
                 );
@@ -292,11 +280,9 @@ export function AccountLevelModal({
               </div>
               <span className="font-mono-num text-xs font-bold text-[#f7cf6a]">
                 {formatScorePoints(currentRanking.rankingScore)}
-                {!isMax && (
-                  <span className={rankingDelta < 0 ? 'text-[#ff8d7a] ml-1.5' : 'text-[#6bf2c8] ml-1.5'}>
-                    ({rankingDelta >= 0 ? `+${rankingDelta}` : rankingDelta})
-                  </span>
-                )}
+                <span className={rankingDelta < 0 ? 'text-[#ff8d7a] ml-1.5' : 'text-[#6bf2c8] ml-1.5'}>
+                  ({rankingDelta >= 0 ? `+${rankingDelta}` : rankingDelta})
+                </span>
               </span>
             </div>
             <div className="grid grid-cols-3 gap-2 text-center text-[11px] font-mono-num">
@@ -328,23 +314,25 @@ export function AccountLevelModal({
         {/* Footer CTA */}
         <div className="px-4 sm:px-6 py-4 bg-[#101316] border-t border-[#2e2a23] flex flex-wrap items-center justify-between gap-3">
           <div className="text-xs text-[#b5aa98]">
-            {isMax ? (
-              <span className="text-[#ffd15c] font-bold">
-                {isTr ? 'En yüksek kalıcı seviyedesin!' : 'Maximum permanent level reached!'}
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+              <span>
+                {isTr ? 'Sonraki Seviye Bedeli:' : 'Next Level Cost:'}{' '}
+                <strong data-testid="account-next-cost" className="font-mono-num text-[#ffd15c]">
+                  {formatScorePoints(nextCost)} P
+                </strong>
               </span>
-            ) : (
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                <span>
-                  {isTr ? 'Sonraki Seviye Bedeli:' : 'Next Level Cost:'}{' '}
-                  <strong data-testid="account-next-cost" className="font-mono-num text-[#ffd15c]">
-                    {formatScorePoints(nextCost)} P
-                  </strong>
-                </span>
-                <span className="text-[11px] font-mono-num text-[#9f9585]">
-                  ({isTr ? 'Her seviyede +%13 artar' : '+13% per level'})
-                </span>
-              </div>
-            )}
+              <span className="text-[11px] font-mono-num text-[#9f9585]">
+                (
+                {progression.accountLevel <= 50
+                  ? isTr
+                    ? 'Her seviyede +%13 artar · Sınırsız'
+                    : '+13% per level · Unlimited'
+                  : isTr
+                    ? 'Sınırsız seviye gelişimi'
+                    : 'Unlimited level progression'}
+                )
+              </span>
+            </div>
           </div>
 
           <button
@@ -360,13 +348,9 @@ export function AccountLevelModal({
           >
             <ArrowUpCircle className="w-4 h-4 shrink-0" />
             <span>
-              {isMax
-                ? isTr
-                  ? 'Maksimum Seviye'
-                  : 'Max Level'
-                : isTr
-                  ? `Seviye ${progression.accountLevel + 1} Satın Al · ${formatScorePoints(nextCost)} P`
-                  : `Buy Level ${progression.accountLevel + 1} · ${formatScorePoints(nextCost)} P`}
+              {isTr
+                ? `Seviye ${progression.accountLevel + 1} Satın Al · ${formatScorePoints(nextCost)} P`
+                : `Buy Level ${progression.accountLevel + 1} · ${formatScorePoints(nextCost)} P`}
             </span>
           </button>
         </div>

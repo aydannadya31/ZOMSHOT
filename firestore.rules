@@ -252,8 +252,8 @@ service cloud.firestore {
         run.roundKills is number && run.roundKills >= 0 && run.roundKills <= 1000000 &&
         run.lives is number && run.lives >= 1 && run.lives <= 15 &&
         run.maxLives is number && run.maxLives >= 1 && run.maxLives <= 15 &&
-        run.hp is number && run.hp >= 1 && run.hp <= 50000 &&
-        run.shield is number && run.shield >= 0 && run.shield <= 50000 &&
+        run.hp is number && run.hp >= 1 && run.hp <= 1000000 &&
+        run.shield is number && run.shield >= 0 && run.shield <= 1000000 &&
         run.playerX is number && run.playerX >= -500000 && run.playerX <= 500000 &&
         run.playerY is number && run.playerY >= -500000 && run.playerY <= 500000 &&
         run.materials is number && run.materials >= 0 && run.materials <= 999 &&
@@ -347,9 +347,9 @@ service cloud.firestore {
         (!('achievementStats' in data) || isValidAchievementStats(data.achievementStats)) &&
         (!('unlockedAchievementIds' in data) || isValidUnlockedAchievements(data.unlockedAchievementIds)) &&
         (!('equippedTitleId' in data) || data.equippedTitleId == null || isValidAchievementId(data.equippedTitleId)) &&
-        (!('scorePoints' in data) || (data.scorePoints is number && data.scorePoints >= 0 && data.scorePoints <= 100000000)) &&
-        (!('accountLevel' in data) || (data.accountLevel is number && data.accountLevel >= 1 && data.accountLevel <= 50)) &&
-        (!('totalScoreSpent' in data) || (data.totalScoreSpent is number && data.totalScoreSpent >= 0 && data.totalScoreSpent <= 100000000)) &&
+        (!('scorePoints' in data) || (data.scorePoints is number && data.scorePoints >= 0 && data.scorePoints <= 1000000000)) &&
+        (!('accountLevel' in data) || (data.accountLevel is number && data.accountLevel >= 1 && data.accountLevel <= 1000000)) &&
+        (!('totalScoreSpent' in data) || (data.totalScoreSpent is number && data.totalScoreSpent >= 0 && data.totalScoreSpent <= 1000000000)) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp &&
         data.updatedAt == request.time;
@@ -389,11 +389,11 @@ service cloud.firestore {
         data.totalKills is number && data.totalKills >= 0 && data.totalKills <= 10000000 &&
         isValidSkinId(data.characterSkinId) &&
         (!('equippedTitleId' in data) || data.equippedTitleId == null || isValidAchievementId(data.equippedTitleId)) &&
-        (!('scorePoints' in data) || (data.scorePoints is number && data.scorePoints >= 0 && data.scorePoints <= 100000000)) &&
-        (!('accountLevel' in data) || (data.accountLevel is number && data.accountLevel >= 1 && data.accountLevel <= 50)) &&
+        (!('scorePoints' in data) || (data.scorePoints is number && data.scorePoints >= 0 && data.scorePoints <= 1000000000)) &&
+        (!('accountLevel' in data) || (data.accountLevel is number && data.accountLevel >= 1 && data.accountLevel <= 1000000)) &&
         (!('achievementsCount' in data) || (data.achievementsCount is number && data.achievementsCount >= 0 && data.achievementsCount <= 16)) &&
-        (!('developmentScore' in data) || (data.developmentScore is number && data.developmentScore >= 0 && data.developmentScore <= 1000000)) &&
-        (!('rankingScore' in data) || (data.rankingScore is number && data.rankingScore >= 0 && data.rankingScore <= 200000000)) &&
+        (!('developmentScore' in data) || (data.developmentScore is number && data.developmentScore >= 0 && data.developmentScore <= 100000000)) &&
+        (!('rankingScore' in data) || (data.rankingScore is number && data.rankingScore >= 0 && data.rankingScore <= 1100000000)) &&
         data.updatedAt is timestamp &&
         data.updatedAt == request.time;
     }

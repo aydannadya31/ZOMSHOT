@@ -1,6 +1,6 @@
 import {
-  MAX_ACCOUNT_LEVEL,
   computeAccountLevelBonus,
+  sanitizeAccountLevel,
 } from './accountLevel';
 import {
   ACHIEVEMENTS_CATALOG,
@@ -778,7 +778,7 @@ export class GameEngine {
   }
 
   public setAccountLevel(level: number): void {
-    const safeLevel = Math.max(1, Math.min(MAX_ACCOUNT_LEVEL, Math.floor(Number.isFinite(level) ? level : 1)));
+    const safeLevel = sanitizeAccountLevel(level);
     this.accountLevel = safeLevel;
     this.persistHighestLevel(safeLevel);
     if (this.phase === 'title') {

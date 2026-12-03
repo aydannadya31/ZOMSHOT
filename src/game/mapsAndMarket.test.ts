@@ -392,13 +392,20 @@ test('+LV Crystal in Market grants permanent +1 Account Level without spending s
   assert.equal(bought.progression.accountLevel, 3);
   assert.equal(bought.progression.scorePoints, 320);
 
-  // Blocked at MAX_ACCOUNT_LEVEL
-  const atMax = purchaseLevelCrystal(creditTurkishLira(profile, 500), {
+  // Unlimited: +LV Crystal continues working cleanly past Lv.50 and Lv.100
+  const atLv50 = purchaseLevelCrystal(creditTurkishLira(profile, 500), {
     ...bought.progression,
-    accountLevel: MAX_ACCOUNT_LEVEL,
+    accountLevel: 50,
   });
-  assert.equal(atMax.ok, false);
-  assert.equal(atMax.reason, 'max_level');
+  assert.equal(atLv50.ok, true);
+  assert.equal(atLv50.progression.accountLevel, 51);
+
+  const atLv150 = purchaseLevelCrystal(creditTurkishLira(profile, 500), {
+    ...bought.progression,
+    accountLevel: 150,
+  });
+  assert.equal(atLv150.ok, true);
+  assert.equal(atLv150.progression.accountLevel, 151);
 });
 
 test('sanitizeSavedRunSnapshot preserves valid snapshots and rejects corrupted input', () => {

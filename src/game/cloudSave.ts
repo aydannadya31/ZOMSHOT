@@ -19,11 +19,14 @@ import {
 } from 'firebase/firestore/lite';
 import { db, handleFirestoreError, isFirestoreOfflineError, OperationType } from '../firebase';
 import {
-  MAX_ACCOUNT_LEVEL,
+  MAX_DEVELOPMENT_SCORE,
+  MAX_RANKING_SCORE,
+  MAX_SCORE_POINTS,
   compareLeaderboardEntries,
   computeLeaderboardRanking,
   createInitialAccountProgression,
   isGoogleAuthUser,
+  sanitizeAccountLevel,
   sanitizeAccountProgression,
   type AccountProgressionState,
 } from './accountLevel';
@@ -659,13 +662,13 @@ export async function syncUserCloudSave(
 }
 
 export function mapDocToLeaderboardRow(id: string, data: Record<string, unknown>): LeaderboardRow {
-  const bestScore = clampNum(Number(data.bestScore ?? 0), 0, 100_000_000);
+  const bestScore = clampNum(Number(data.bestScore ?? 0), 0, MAX_SCORE_POINTS);
   const highestRound = clampNum(Number(data.highestRound ?? 1), 1, 1000);
-  const accountLevel = clampNum(Number(data.accountLevel ?? 1), 1, MAX_ACCOUNT_LEVEL);
+  const accountLevel = sanitizeAccountLevel(data.accountLevel ?? 1);
   const achievementsCount = clampNum(Number(data.achievementsCount ?? 0), 0, 16);
   const hasExplicitScorePoints = data.scorePoints !== undefined && data.scorePoints !== null;
   const rawScorePoints = hasExplicitScorePoints
-    ? clampNum(Number(data.scorePoints), 0, 100_000_000)
+    ? clampNum(Number(data.scorePoints), 0, MAX_SCORE_POINTS)
     : bestScore;
   // If a legacy/unmigrated Google entry has scorePoints=0 at Lv.1 despite having bestScore>0, use bestScore
   const scorePoints =
@@ -679,15 +682,15 @@ export function mapDocToLeaderboardRow(id: string, data: Record<string, unknown>
   });
   const storedDevScore =
     data.developmentScore !== undefined && data.developmentScore !== null
-      ? clampNum(Number(data.developmentScore), 0, 1_000_000)
+      ? clampNum(Number(data.developmentScore), 0, MAX_DEVELOPMENT_SCORE)
       : 0;
   const developmentScore = Math.max(storedDevScore, computedRanking.developmentScore);
   const storedRankingScore =
     data.rankingScore !== undefined && data.rankingScore !== null
-      ? clampNum(Number(data.rankingScore), 0, 200_000_000)
+      ? clampNum(Number(data.rankingScore), 0, MAX_RANKING_SCORE)
       : 0;
   const recomputedScore = Math.min(
-    200_000_000,
+    MAX_RANKING_SCORE,
     scorePoints + developmentScore + achievementsCount * 400
   );
   const rankingScore = Math.max(storedRankingScore, recomputedScore);

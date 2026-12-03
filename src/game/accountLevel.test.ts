@@ -55,11 +55,25 @@ test('purchasing account levels starts at 10,000 points and compounds by +13% pe
   const credited = creditScorePoints(buy2.state, 15_000);
   assert.equal(credited.scorePoints, buy2.state.scorePoints + 15_000);
 
-  // Max level cap rejects further buys
-  const maxed = { scorePoints: 50_000_000, accountLevel: MAX_ACCOUNT_LEVEL, totalScoreSpent: 30_000_000 };
-  const buyMax = purchaseAccountLevel(maxed);
-  assert.equal(buyMax.ok, false);
-  assert.equal(buyMax.reason, 'max_level');
+  // Unlimited levels: purchasing past Lv.50 and Lv.100 works with finite scaling costs and growing stats
+  assert.equal(MAX_ACCOUNT_LEVEL, Number.POSITIVE_INFINITY);
+  const atLv50 = { scorePoints: 20_000_000, accountLevel: 50, totalScoreSpent: 30_000_000 };
+  const buy51 = purchaseAccountLevel(atLv50);
+  assert.equal(buy51.ok, true);
+  assert.equal(buy51.state.accountLevel, 51);
+  assert.ok(buy51.cost > 0 && Number.isFinite(buy51.cost));
+
+  const atLv120 = { scorePoints: 60_000_000, accountLevel: 120, totalScoreSpent: 100_000_000 };
+  const buy121 = purchaseAccountLevel(atLv120);
+  assert.equal(buy121.ok, true);
+  assert.equal(buy121.state.accountLevel, 121);
+  assert.ok(buy121.cost > buy51.cost && Number.isFinite(buy121.cost));
+
+  const bonus50 = computeAccountLevelBonus(50);
+  const bonus120 = computeAccountLevelBonus(120);
+  assert.ok(bonus120.bonusMaxHp > bonus50.bonusMaxHp);
+  assert.ok(bonus120.bonusDamagePct > bonus50.bonusDamagePct);
+  assert.ok(bonus120.startingCoins > bonus50.startingCoins);
 });
 
 test('account level grants separate starting bonuses without changing in-game W/H/S/A upgrades', () => {
