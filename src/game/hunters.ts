@@ -278,6 +278,136 @@ export interface HunterStatDisplay {
   fireRatePerSec: number;
 }
 
+export type HunterStatKey = 'hp' | 'shield' | 'speed' | 'damage';
+
+export const HUNTER_STAT_KEYS: readonly HunterStatKey[] = ['hp', 'shield', 'speed', 'damage'];
+
+export const MAX_HUNTER_STAT_LEVEL = 10;
+
+export type HunterStatUpgradeLevels = Record<HunterStatKey, number>;
+export type HunterUpgradesMap = Record<HunterId, HunterStatUpgradeLevels>;
+
+export interface HunterStatUpgradeSpec {
+  key: HunterStatKey;
+  labelTr: string;
+  labelEn: string;
+  shortDescTr: string;
+  shortDescEn: string;
+  perLevelGain: number;
+  basePriceTl: number;
+  priceStepTl: number;
+}
+
+export const HUNTER_STAT_UPGRADE_SPECS: readonly HunterStatUpgradeSpec[] = [
+  {
+    key: 'hp',
+    labelTr: 'Maksimum Can',
+    labelEn: 'Max Health',
+    shortDescTr: 'Her seviyede kalıcı +14 Can ekler.',
+    shortDescEn: 'Permanently adds +14 Max HP per level.',
+    perLevelGain: 14,
+    basePriceTl: 35,
+    priceStepTl: 20,
+  },
+  {
+    key: 'shield',
+    labelTr: 'Enerji Kalkanı',
+    labelEn: 'Energy Shield',
+    shortDescTr: 'Her seviyede kalıcı +8 Kalkan ekler.',
+    shortDescEn: 'Permanently adds +8 Max Shield per level.',
+    perLevelGain: 8,
+    basePriceTl: 35,
+    priceStepTl: 20,
+  },
+  {
+    key: 'speed',
+    labelTr: 'Hareket Hızı',
+    labelEn: 'Move Speed',
+    shortDescTr: 'Her seviyede kalıcı +7 Koşu Hızı ekler.',
+    shortDescEn: 'Permanently adds +7 Move Speed per level.',
+    perLevelGain: 7,
+    basePriceTl: 40,
+    priceStepTl: 20,
+  },
+  {
+    key: 'damage',
+    labelTr: 'Saldırı Hasarı',
+    labelEn: 'Attack Damage',
+    shortDescTr: 'Her seviyede kalıcı +4 Temel Hasar ekler.',
+    shortDescEn: 'Permanently adds +4 Base Damage per level.',
+    perLevelGain: 4,
+    basePriceTl: 45,
+    priceStepTl: 25,
+  },
+];
+
+export const HUNTER_STAT_UPGRADE_BY_KEY: Record<HunterStatKey, HunterStatUpgradeSpec> =
+  HUNTER_STAT_UPGRADE_SPECS.reduce(
+    (acc, spec) => {
+      acc[spec.key] = spec;
+      return acc;
+    },
+    {} as Record<HunterStatKey, HunterStatUpgradeSpec>
+  );
+
+export function createInitialHunterStatLevels(): HunterStatUpgradeLevels {
+  return {
+    hp: 0,
+    shield: 0,
+    speed: 0,
+    damage: 0,
+  };
+}
+
+export function createInitialHunterUpgrades(): HunterUpgradesMap {
+  return {
+    male: createInitialHunterStatLevels(),
+    female: createInitialHunterStatLevels(),
+    female2: createInitialHunterStatLevels(),
+    male3: createInitialHunterStatLevels(),
+    male2: createInitialHunterStatLevels(),
+    female3: createInitialHunterStatLevels(),
+  };
+}
+
+function clampHunterStatLevel(raw: unknown): number {
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return 0;
+  return Math.max(0, Math.min(MAX_HUNTER_STAT_LEVEL, Math.floor(n)));
+}
+
+export function getHunterTotalUpgradeLevel(levels?: Partial<HunterStatUpgradeLevels>): number {
+  if (!levels) return 0;
+  return (
+    clampHunterStatLevel(levels.hp) +
+    clampHunterStatLevel(levels.shield) +
+    clampHunterStatLevel(levels.speed) +
+    clampHunterStatLevel(levels.damage)
+  );
+}
+
+export interface HunterUpgradeBonus {
+  hpBonus: number;
+  shieldBonus: number;
+  speedBonus: number;
+  damageBonus: number;
+}
+
+export function computeHunterUpgradeBonus(
+  levels?: Partial<HunterStatUpgradeLevels>
+): HunterUpgradeBonus {
+  const hpLv = clampHunterStatLevel(levels?.hp);
+  const shieldLv = clampHunterStatLevel(levels?.shield);
+  const speedLv = clampHunterStatLevel(levels?.speed);
+  const damageLv = clampHunterStatLevel(levels?.damage);
+  return {
+    hpBonus: hpLv * HUNTER_STAT_UPGRADE_BY_KEY.hp.perLevelGain,
+    shieldBonus: shieldLv * HUNTER_STAT_UPGRADE_BY_KEY.shield.perLevelGain,
+    speedBonus: speedLv * HUNTER_STAT_UPGRADE_BY_KEY.speed.perLevelGain,
+    damageBonus: damageLv * HUNTER_STAT_UPGRADE_BY_KEY.damage.perLevelGain,
+  };
+}
+
 export function getHunterBaseStats(hunterId: HunterId): HunterStatDisplay {
   const stats = computePlayerStats(createInitialUpgrades(), false, false, hunterId);
   return {
@@ -288,5 +418,20 @@ export function getHunterBaseStats(hunterId: HunterId): HunterStatDisplay {
     bulletSpeed: stats.bulletSpeed,
     pierce: stats.pierce,
     fireRatePerSec: Number((1 / Math.max(0.05, stats.fireInterval)).toFixed(1)),
+  };
+}
+
+export function getHunterEffectiveStats(
+  hunterId: HunterId,
+  levels?: Partial<HunterStatUpgradeLevels>
+): HunterStatDisplay {
+  const base = getHunterBaseStats(hunterId);
+  const bonus = computeHunterUpgradeBonus(levels);
+  return {
+    ...base,
+    maxHp: base.maxHp + bonus.hpBonus,
+    maxShield: base.maxShield + bonus.shieldBonus,
+    moveSpeed: base.moveSpeed + bonus.speedBonus,
+    damage: base.damage + bonus.damageBonus,
   };
 }

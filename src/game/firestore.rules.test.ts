@@ -55,6 +55,10 @@ test('Firestore blueprint defines private users (with market/maps/savedRun/blood
   assert.equal(props.achievementStats.type, 'object', 'achievementStats must be a native Firestore map');
   assert.ok(props.unlockedAchievementIds, 'unlockedAchievementIds must be documented');
   assert.ok(props.equippedTitleId, 'equippedTitleId must be documented');
+  assert.ok(props.hunterUpgrades, 'hunterUpgrades native object must be documented');
+  assert.equal(props.hunterUpgrades.type, 'object');
+  assert.ok(props.vehicleUpgrades, 'vehicleUpgrades native object must be documented');
+  assert.equal(props.vehicleUpgrades.type, 'object');
   assert.ok(
     bp.entities.LeaderboardEntry.properties.equippedTitleId,
     'LeaderboardEntry should support public non-PII equippedTitleId'
@@ -121,6 +125,9 @@ test('Firestore security rules enforce strict ownership, legacy-field safe updat
   assert.match(rules, /function\s+isValidUnlockedAchievements/);
   assert.match(rules, /listVal\.size\(\)\s*<=\s*16/);
   assert.match(rules, /function\s+isValidAchievementStats/);
+  assert.match(rules, /function\s+isValidHunterStatLevels/);
+  assert.match(rules, /function\s+isValidHunterUpgrades/);
+  assert.match(rules, /function\s+isValidVehicleUpgrades/);
 
   // Public leaderboard collection: bounded public read for all players, strictly Google-verified owner writes, non-PII allowlist
   assert.match(rules, /match\s+\/leaderboard\/\{userId\}/);
@@ -238,8 +245,10 @@ test('buildUserCloudSavePayload produces only keys permitted by isValidUserProfi
       settings: { ...DEFAULT_GAME_SETTINGS, bloodFilterEnabled: false, hordeFrequency: 'high' },
     },
     'TS_UPDATE',
-    { omitHordeFrequency: true, omitBloodFilter: true }
+    { omitEntityUpgrades: true, omitHordeFrequency: true, omitBloodFilter: true }
   );
+  assert.equal('hunterUpgrades' in compatPayload, false, 'compat fallback must omit hunterUpgrades');
+  assert.equal('vehicleUpgrades' in compatPayload, false, 'compat fallback must omit vehicleUpgrades');
   assert.equal('hordeFrequency' in compatPayload, false, 'compat fallback must omit hordeFrequency');
   assert.equal('bloodFilterEnabled' in compatPayload, false, 'compat fallback must omit bloodFilterEnabled');
   assert.equal('uid' in compatPayload, false, 'compat fallback must omit immutable uid');

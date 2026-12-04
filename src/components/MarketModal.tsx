@@ -2,9 +2,13 @@ import React, { useState } from 'react';
 import {
   ArrowRightLeft,
   ArrowUpCircle,
+  Car,
   Check,
   Coins,
   Crosshair,
+  Flame,
+  Fuel,
+  Gauge,
   Gem,
   Heart,
   Lock,
@@ -12,6 +16,7 @@ import {
   Shield,
   ShoppingBag,
   Sparkles,
+  Wrench,
   X,
 } from 'lucide-react';
 import {
@@ -24,6 +29,7 @@ import {
   MAX_OUTFIT_UPGRADE_LEVEL,
   MAX_WEAPON_UPGRADE_LEVEL,
   OUTFITS_CATALOG,
+  VEHICLES_CATALOG,
   WEAPONS_CATALOG,
   type OutfitId,
   type WeaponId,
@@ -37,6 +43,7 @@ import {
   formatTl,
   getMarketOutfitUpgradePriceTl,
   getMarketWeaponUpgradePriceTl,
+  getVehicleUpgradePriceTl,
   LV_CRYSTAL_PRICE_TL,
   MARKET_PRODUCT_BY_ID,
   type CoinToTlPackageId,
@@ -45,10 +52,18 @@ import {
 } from '../game/market';
 import { MAX_LIVES } from '../game/rules';
 import type { GameLanguage } from '../game/settings';
+import {
+  computeVehicleUpgradeBonus,
+  getVehicleTotalUpgradeLevel,
+  MAX_VEHICLE_UPGRADE_LEVEL,
+  VEHICLE_MAX_SPEED,
+  VEHICLE_UPGRADE_SPECS,
+  type VehicleUpgradeKey,
+} from '../game/vehiclesAndCorpses';
 import { HoldRepeatButton } from './HoldRepeatButton';
 import { CoinIcon } from './Icons';
 
-export type MarketModalTab = 'exchange' | 'products' | 'weapons' | 'outfits' | 'maps';
+export type MarketModalTab = 'exchange' | 'products' | 'weapons' | 'outfits' | 'vehicles' | 'maps';
 
 interface MarketModalProps {
   profile: MarketProfileState;
@@ -81,6 +96,11 @@ interface MarketModalProps {
     newLevel?: number;
     reason?: 'insufficient_tl' | 'max_level';
   };
+  onBuyVehicleUpgrade: (upgradeKey: VehicleUpgradeKey) => {
+    ok: boolean;
+    newLevel?: number;
+    reason?: 'insufficient_tl' | 'max_level';
+  };
   onBuyMap: (mapId: GameMapId) => { ok: boolean; reason?: 'already_unlocked' | 'insufficient_tl' };
   onSelectMapAndClose: (mapId: GameMapId) => void;
   onClose: () => void;
@@ -98,6 +118,7 @@ export function MarketModal({
   onBuyLevelCrystal,
   onBuyWeaponUpgrade,
   onBuyOutfitUpgrade,
+  onBuyVehicleUpgrade,
   onBuyMap,
   onSelectMapAndClose,
   onClose,
@@ -106,6 +127,7 @@ export function MarketModal({
   const [tab, setTab] = useState<MarketModalTab>(initialTab);
   const [mapRealmFilter, setMapRealmFilter] = useState<'all' | MapRealm>('all');
   const [feedback, setFeedback] = useState<{ kind: 'success' | 'error'; text: string } | null>(null);
+  const [vehicleImgFailed, setVehicleImgFailed] = useState<Record<string, boolean>>({});
   const paidMaps = getPaidGameMaps();
   const visiblePaidMaps =
     mapRealmFilter === 'all' ? paidMaps : paidMaps.filter((m) => m.realm === mapRealmFilter);
@@ -116,12 +138,43 @@ export function MarketModal({
   const convertAllTl = Math.floor(totalCoins / COIN_TO_TL_BASE_RATE);
   const convertAllSpendCoins = convertAllTl * COIN_TO_TL_BASE_RATE;
   const canConvertAll = totalCoins >= COIN_TO_TL_MIN_CONVERT && convertAllTl > 0;
+  const vehicleBonus = computeVehicleUpgradeBonus(profile.vehicleUpgrades);
+  const totalVehicleUpgradeLv = getVehicleTotalUpgradeLevel(profile.vehicleUpgrades);
 
   const extraLifeSpec = MARKET_PRODUCT_BY_ID.extra_life;
   const crystalSpec = MARKET_PRODUCT_BY_ID.lv_crystal;
   const currentLevel = accountProgression.accountLevel;
   const canAffordCrystal = profile.tlBalance >= LV_CRYSTAL_PRICE_TL;
   const nextLevelBonus = computeAccountLevelBonus(currentLevel + 1);
+
+  const handleBuyVehicleUpgradeClick = (upgradeKey: VehicleUpgradeKey, name: string): boolean => {
+    const res = onBuyVehicleUpgrade(upgradeKey);
+    if (res.ok) {
+      setFeedback({
+        kind: 'success',
+        text: isTr
+          ? `${name} Sv.${res.newLevel} seviyesine yükseltildi! Tüm oyun içi araçlara uygulandı.`
+          : `${name} upgraded to Lv.${res.newLevel}! Applied to all in-game vehicles.`,
+      });
+      return true;
+    }
+    if (res.reason === 'max_level') {
+      setFeedback({
+        kind: 'error',
+        text: isTr
+          ? `${name} zaten maksimum seviyede (Sv.${MAX_VEHICLE_UPGRADE_LEVEL}).`
+          : `${name} is already at maximum level (Lv.${MAX_VEHICLE_UPGRADE_LEVEL}).`,
+      });
+    } else {
+      setFeedback({
+        kind: 'error',
+        text: isTr
+          ? 'Yetersiz TL! Coin ile TL Al sekmesinden TL alabilir veya görev tamamlayabilirsin.'
+          : 'Not enough TL! Buy TL with Coins or complete missions.',
+      });
+    }
+    return false;
+  };
 
   const handleBuyTlPackageClick = (packageId: CoinToTlPackageId, label: string): boolean => {
     const res = onBuyTlPackage(packageId);
@@ -450,6 +503,28 @@ export function MarketModal({
             >
               <Shield className="w-3.5 h-3.5 text-[#66b8f2]" />
               <span>{isTr ? 'Kıyafetler' : 'Outfits'}</span>
+            </button>
+
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === 'vehicles'}
+              data-testid="market-tab-vehicles"
+              onClick={() => {
+                setTab('vehicles');
+                setFeedback(null);
+              }}
+              className={`min-h-[36px] sm:min-h-[40px] px-2.5 sm:px-3.5 py-1 rounded-md font-display text-xs sm:text-sm font-bold tracking-wider uppercase border inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors ${
+                tab === 'vehicles'
+                  ? 'bg-[#2a2116] border-[#f29b4b] text-[#fff2de]'
+                  : 'bg-[#191d21] border-[#38332b] text-[#b5aa98] hover:border-[#695c48]'
+              }`}
+            >
+              <Car className="w-3.5 h-3.5 text-[#f2a854]" />
+              <span>
+                {isTr ? 'Araçlar' : 'Vehicles'}
+                {totalVehicleUpgradeLv > 0 ? ` (+${totalVehicleUpgradeLv})` : ''}
+              </span>
             </button>
 
             <button
@@ -1302,6 +1377,245 @@ export function MarketModal({
                     </div>
                   );
                 })}
+              </div>
+            </div>
+          )}
+
+          {tab === 'vehicles' && (
+            <div className="space-y-4" data-testid="market-vehicles-panel">
+              {/* Fleet Bonus Summary Bar */}
+              <div className="rounded-md p-3 sm:p-4 bg-[#101316] border border-[#3a3328] flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <div className="font-display text-base sm:text-lg font-bold text-[#f7eedc] flex items-center gap-2">
+                    <Wrench className="w-4 h-4 text-[#f2a854] shrink-0" />
+                    <span>
+                      {isTr
+                        ? 'Araç Garajı · Kalıcı TL Geliştirmeleri'
+                        : 'Vehicle Garage · Permanent TL Upgrades'}
+                    </span>
+                  </div>
+                  <p className="text-xs text-[#a89e8c] mt-0.5">
+                    {isTr
+                      ? 'Burada yaptığın geliştirmeler haritada bulduğun tüm 15 sürülebilir araca kalıcı olarak uygulanır.'
+                      : 'Upgrades purchased here permanently enhance all 15 drivable vehicles you find on the map.'}
+                  </p>
+                </div>
+                <div className="font-mono-num tabular-nums text-xs text-[#d6cbb8] flex flex-wrap items-center gap-x-2 gap-y-0.5 shrink-0">
+                  <span className="text-[#70f2bc] font-bold">
+                    {isTr
+                      ? `Sv.${totalVehicleUpgradeLv}/${MAX_VEHICLE_UPGRADE_LEVEL * 5}`
+                      : `Lv.${totalVehicleUpgradeLv}/${MAX_VEHICLE_UPGRADE_LEVEL * 5}`}
+                  </span>
+                  <span aria-hidden="true">·</span>
+                  <span>
+                    {isTr ? 'Hız' : 'Speed'} +%{Math.round((vehicleBonus.speedMult - 1) * 100)}
+                  </span>
+                  <span aria-hidden="true">·</span>
+                  <span>
+                    {isTr ? 'Yakıt' : 'Fuel'} +%{Math.round((vehicleBonus.maxFuelMult - 1) * 100)}
+                  </span>
+                  <span aria-hidden="true">·</span>
+                  <span className={vehicleBonus.unlockTurretAll ? 'text-[#66f0ff] font-semibold' : ''}>
+                    {vehicleBonus.unlockTurretAll
+                      ? isTr
+                        ? 'Taret: Tüm Araçlar'
+                        : 'Turret: All Vehicles'
+                      : isTr
+                        ? 'Taret: Sadece Zırhlı'
+                        : 'Turret: Armored Only'}
+                  </span>
+                </div>
+              </div>
+
+              {/* 5 Vehicle Subsystem Upgrade Cards */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {VEHICLE_UPGRADE_SPECS.map((spec) => {
+                  const lv = profile.vehicleUpgrades?.[spec.key] ?? 0;
+                  const isMax = lv >= MAX_VEHICLE_UPGRADE_LEVEL;
+                  const priceTl = getVehicleUpgradePriceTl(spec.key, lv);
+                  const canAfford = !isMax && profile.tlBalance >= priceTl;
+                  const name = isTr ? spec.nameTr : spec.nameEn;
+
+                  const IconComp =
+                    spec.key === 'engine'
+                      ? Gauge
+                      : spec.key === 'fuel'
+                        ? Fuel
+                        : spec.key === 'ram'
+                          ? Flame
+                          : spec.key === 'armor'
+                            ? Shield
+                            : Crosshair;
+
+                  const currentStatText =
+                    spec.key === 'engine'
+                      ? isTr
+                        ? `Hız +%${Math.round((vehicleBonus.speedMult - 1) * 100)} · İvme +%${Math.round((vehicleBonus.accelMult - 1) * 100)}`
+                        : `Speed +${Math.round((vehicleBonus.speedMult - 1) * 100)}% · Accel +${Math.round((vehicleBonus.accelMult - 1) * 100)}%`
+                      : spec.key === 'fuel'
+                        ? isTr
+                          ? `Depo +%${Math.round((vehicleBonus.maxFuelMult - 1) * 100)} · Tüketim -%${Math.round((1 - vehicleBonus.fuelBurnMult) * 100)}`
+                          : `Tank +${Math.round((vehicleBonus.maxFuelMult - 1) * 100)}% · Burn -${Math.round((1 - vehicleBonus.fuelBurnMult) * 100)}%`
+                        : spec.key === 'ram'
+                          ? isTr
+                            ? `Boss Hasarı +%${Math.round((vehicleBonus.bossRamDamageMult - 1) * 100)} · +${vehicleBonus.ramRadiusBonus}px Alan`
+                            : `Boss Dmg +${Math.round((vehicleBonus.bossRamDamageMult - 1) * 100)}% · +${vehicleBonus.ramRadiusBonus}px Width`
+                          : spec.key === 'armor'
+                            ? isTr
+                              ? `Ezme Altını +%${Math.round((vehicleBonus.vehicleKillCoinMult - 1) * 100)} · Hız Koruma %${Math.round(vehicleBonus.ramMomentumKeep * 100)}`
+                              : `Ram Gold +${Math.round((vehicleBonus.vehicleKillCoinMult - 1) * 100)}% · Keep ${Math.round(vehicleBonus.ramMomentumKeep * 100)}%`
+                            : vehicleBonus.unlockTurretAll
+                              ? isTr
+                                ? `Tüm Araçlarda Aktif · +${vehicleBonus.turretDamageBonus} Hasar · Delici ${1 + vehicleBonus.turretExtraPierce}`
+                                : `Active on All · +${vehicleBonus.turretDamageBonus} Dmg · Pierce ${1 + vehicleBonus.turretExtraPierce}`
+                              : isTr
+                                ? 'Henüz Geliştirilmedi (Sv.1 tüm araçlara taret ekler)'
+                                : 'Not upgraded (Lv.1 adds turret to all vehicles)';
+
+                  return (
+                    <div
+                      key={spec.key}
+                      data-testid={`vehicle-upgrade-card-${spec.key}`}
+                      className="rounded-md p-3.5 bg-[#12161a] border border-[#343028] flex flex-col justify-between gap-3"
+                    >
+                      <div>
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <div className="w-9 h-9 rounded bg-[#1d2228] border border-[#4a4134] flex items-center justify-center text-[#f2a854] shrink-0">
+                              <IconComp className="w-4 h-4" />
+                            </div>
+                            <div className="min-w-0">
+                              <h3 className="font-display text-base sm:text-lg font-bold text-[#f6eedb] leading-tight truncate">
+                                {name}
+                              </h3>
+                              <div className="text-[11px] font-medium text-[#d6a95c] truncate">
+                                {isTr ? spec.perLevelSummaryTr : spec.perLevelSummaryEn}
+                              </div>
+                            </div>
+                          </div>
+
+                          <span className="font-mono-num tabular-nums text-xs font-bold text-[#70f2bc] shrink-0">
+                            {isTr
+                              ? `Sv.${lv}/${MAX_VEHICLE_UPGRADE_LEVEL}`
+                              : `Lv.${lv}/${MAX_VEHICLE_UPGRADE_LEVEL}`}
+                          </span>
+                        </div>
+
+                        <p className="mt-2 text-xs text-[#b8ae9c] leading-relaxed">
+                          {isTr ? spec.shortDescTr : spec.shortDescEn}
+                        </p>
+
+                        <div className="mt-2.5 text-[11px] font-mono-num tabular-nums text-[#e8decb]">
+                          {currentStatText}
+                        </div>
+
+                        <div className="mt-1.5 h-1.5 w-full bg-[#24282d] rounded-[1px] overflow-hidden">
+                          <div
+                            className="h-full origin-left bg-[#f2a854] transition-transform"
+                            style={{
+                              transform: `scaleX(${Math.max(0.05, lv / MAX_VEHICLE_UPGRADE_LEVEL).toFixed(3)})`,
+                            }}
+                          />
+                        </div>
+                      </div>
+
+                      <HoldRepeatButton
+                        type="button"
+                        data-testid={`buy-vehicle-upgrade-${spec.key}`}
+                        disabled={isMax || !canAfford}
+                        onTrigger={() => handleBuyVehicleUpgradeClick(spec.key, name)}
+                        className={`w-full min-h-[40px] px-4 py-1.5 rounded-md font-display text-sm sm:text-base font-bold tracking-wider uppercase border inline-flex items-center justify-center gap-2 whitespace-nowrap transition-all ${
+                          isMax
+                            ? 'bg-[#172821] border-[#387c62] text-[#7be8be] cursor-default'
+                            : canAfford
+                              ? 'bg-[#1a523e] hover:bg-[#226950] active:scale-[0.98] border-[#5be0af] text-[#ecfff8] cursor-pointer'
+                              : 'bg-[#202428] border-[#36332d] text-[#847c70] cursor-not-allowed'
+                        }`}
+                      >
+                        <ArrowUpCircle className="w-4 h-4 shrink-0" />
+                        <span>
+                          {isMax
+                            ? isTr
+                              ? 'Maksimum Seviye'
+                              : 'Max Level'
+                            : isTr
+                              ? `Geliştir · ${formatTl(priceTl)}`
+                              : `Upgrade · ${formatTl(priceTl)}`}
+                        </span>
+                      </HoldRepeatButton>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Live In-Game Fleet Preview (All 15 Drivable Vehicles) */}
+              <div className="pt-3 border-t border-[#292620]">
+                <div className="flex items-center justify-between gap-2 mb-2.5">
+                  <h4 className="font-display text-base font-bold text-[#f2e8d8]">
+                    {isTr
+                      ? `Oyun İçi Araç Filosu (${VEHICLES_CATALOG.length} Araç)`
+                      : `In-Game Vehicle Fleet (${VEHICLES_CATALOG.length} Vehicles)`}
+                  </h4>
+                  <span className="text-[11px] text-[#9e9483]">
+                    {isTr
+                      ? 'Canlı geliştirilmiş değerler'
+                      : 'Live upgraded specs'}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2">
+                  {VEHICLES_CATALOG.map((veh) => {
+                    const topKmh = Math.round(
+                      VEHICLE_MAX_SPEED * veh.speedMult * vehicleBonus.speedMult * 0.24
+                    );
+                    const maxFuel = Math.round(veh.maxFuel * vehicleBonus.maxFuelMult);
+                    const hasTurretNow = veh.hasTurret || vehicleBonus.unlockTurretAll;
+
+                    return (
+                      <div
+                        key={veh.id}
+                        className="rounded-md p-2 bg-[#101316] border border-[#2b2822] flex flex-col justify-between gap-1.5"
+                      >
+                        <div className="h-14 rounded bg-[#0a0d10] border border-[#23262b] flex items-center justify-center overflow-hidden p-1">
+                          {!vehicleImgFailed[veh.id] ? (
+                            <img
+                              src={veh.imageUrl}
+                              alt={isTr ? veh.nameTr : veh.nameEn}
+                              referrerPolicy="no-referrer"
+                              onError={() =>
+                                setVehicleImgFailed((prev) => ({ ...prev, [veh.id]: true }))
+                              }
+                              className="w-full h-full object-contain"
+                              draggable={false}
+                            />
+                          ) : (
+                            <Car className="w-6 h-6 text-[#b5aa98]" />
+                          )}
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-[#f4ecdd] truncate">
+                            {isTr ? veh.nameTr : veh.nameEn}
+                          </div>
+                          <div className="mt-0.5 text-[10px] font-mono-num tabular-nums text-[#a89e8c] flex flex-wrap items-center gap-x-1">
+                            <span>{topKmh} km/s</span>
+                            <span aria-hidden="true">·</span>
+                            <span>
+                              {isTr ? 'Yakıt' : 'Fuel'} {maxFuel}
+                            </span>
+                            {hasTurretNow && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span className="text-[#66f0ff] font-semibold">
+                                  {isTr ? 'Taret' : 'Turret'}
+                                </span>
+                              </>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
             </div>
           )}

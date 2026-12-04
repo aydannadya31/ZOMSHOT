@@ -97,3 +97,53 @@ test('vehicle ramming kills normal/armored zombies at speed and chunks boss zomb
   assert.equal(bossRam.instantKill, false);
   assert.ok(bossRam.damage >= 250 && bossRam.damage < 1600);
 });
+
+test('vehicle TL upgrade multipliers raise top speed, reduce fuel burn, and amplify boss ramming', async () => {
+  const { computeVehicleUpgradeBonus } = await import('./vehiclesAndCorpses');
+  const upgraded = computeVehicleUpgradeBonus({
+    engine: 5,
+    fuel: 5,
+    ram: 5,
+    armor: 5,
+    turret: 5,
+  });
+
+  assert.equal(upgraded.unlockTurretAll, true);
+  assert.equal(upgraded.turretExtraPierce, 1);
+  assert.ok(upgraded.speedMult > 1.25);
+  assert.ok(upgraded.fuelBurnMult < 0.85);
+
+  let baseState = { angle: 0, vx: 0, vy: 0, fuel: VEHICLE_MAX_FUEL };
+  let upgState = { angle: 0, vx: 0, vy: 0, fuel: VEHICLE_MAX_FUEL };
+  for (let i = 0; i < 90; i++) {
+    const b = stepVehicleKinematics({ ...baseState, inputX: 1, inputY: 0, dt: 1 / 60 });
+    baseState = { angle: b.angle, vx: b.vx, vy: b.vy, fuel: b.fuel };
+    const u = stepVehicleKinematics({
+      ...upgState,
+      inputX: 1,
+      inputY: 0,
+      dt: 1 / 60,
+      maxSpeedMult: upgraded.speedMult,
+      accelMult: upgraded.accelMult,
+      fuelBurnMult: upgraded.fuelBurnMult,
+    });
+    upgState = { angle: u.angle, vx: u.vx, vy: u.vy, fuel: u.fuel };
+  }
+
+  assert.ok(
+    Math.hypot(upgState.vx, upgState.vy) > Math.hypot(baseState.vx, baseState.vy) + 60,
+    'Upgraded engine must exceed base vehicle top speed'
+  );
+  assert.ok(
+    upgState.fuel > baseState.fuel,
+    'Upgraded fuel tank must burn less fuel over equal drive time'
+  );
+
+  const baseBossRam = computeVehicleRamDamage(380, true, 2000);
+  const upgBossRam = computeVehicleRamDamage(380, true, 2000, {
+    bossDamageMult: upgraded.bossRamDamageMult,
+    fuelCostMult: upgraded.ramFuelCostMult,
+  });
+  assert.ok(upgBossRam.damage > baseBossRam.damage * 1.5);
+  assert.ok(upgBossRam.fuelCost < baseBossRam.fuelCost);
+});

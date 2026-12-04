@@ -24,6 +24,24 @@ import {
   isValidGameMapId,
   type GameMapId,
 } from './maps';
+import {
+  createInitialHunterUpgrades,
+  HUNTER_STAT_KEYS,
+  HUNTER_STAT_UPGRADE_BY_KEY,
+  MAX_HUNTER_STAT_LEVEL,
+  PLAYABLE_HUNTER_ORDER,
+  type HunterStatKey,
+  type HunterUpgradesMap,
+} from './hunters';
+import {
+  createInitialVehicleUpgrades,
+  MAX_VEHICLE_UPGRADE_LEVEL,
+  VEHICLE_UPGRADE_BY_KEY,
+  VEHICLE_UPGRADE_KEYS,
+  type VehicleUpgradeKey,
+  type VehicleUpgradeLevels,
+} from './vehiclesAndCorpses';
+import type { HunterId } from './types';
 
 export type MarketProductId = 'extra_life' | 'lv_crystal';
 
@@ -89,6 +107,8 @@ export interface MarketProfileState {
   selectedMapId: GameMapId; // Always one of unlockedMapIds
   weaponLevels: WeaponLevelsMap; // Permanent weapon levels purchased in Market
   outfitLevels: OutfitLevelsMap; // Permanent outfit levels purchased in Market
+  hunterUpgrades: HunterUpgradesMap; // Per-character permanent TL stat upgrades (0..10)
+  vehicleUpgrades: VehicleUpgradeLevels; // Fleet-wide in-game vehicle TL upgrades (0..10)
 }
 
 export type CoinToTlPackageId = 'tl_pack_small' | 'tl_pack_medium' | 'tl_pack_large' | 'tl_pack_mega';
@@ -160,6 +180,8 @@ export function createInitialMarketProfile(): MarketProfileState {
     selectedMapId: 'standard',
     weaponLevels: createInitialWeaponLevels(),
     outfitLevels: createInitialOutfitLevels(),
+    hunterUpgrades: createInitialHunterUpgrades(),
+    vehicleUpgrades: createInitialVehicleUpgrades(),
   };
 }
 
@@ -185,6 +207,37 @@ function sanitizeOutfitLevelsMap(raw: unknown): OutfitLevelsMap {
     const val = Number(r[spec.id]);
     if (Number.isFinite(val)) {
       base[spec.id] = Math.max(1, Math.min(MAX_OUTFIT_UPGRADE_LEVEL, Math.floor(val)));
+    }
+  }
+  return base;
+}
+
+export function sanitizeHunterUpgradesMap(raw: unknown): HunterUpgradesMap {
+  const base = createInitialHunterUpgrades();
+  if (!raw || typeof raw !== 'object') return base;
+  const r = raw as Record<string, unknown>;
+  for (const hunterId of PLAYABLE_HUNTER_ORDER) {
+    const entry = r[hunterId];
+    if (!entry || typeof entry !== 'object') continue;
+    const er = entry as Record<string, unknown>;
+    for (const statKey of HUNTER_STAT_KEYS) {
+      const val = Number(er[statKey]);
+      if (Number.isFinite(val)) {
+        base[hunterId][statKey] = Math.max(0, Math.min(MAX_HUNTER_STAT_LEVEL, Math.floor(val)));
+      }
+    }
+  }
+  return base;
+}
+
+export function sanitizeVehicleUpgradesMap(raw: unknown): VehicleUpgradeLevels {
+  const base = createInitialVehicleUpgrades();
+  if (!raw || typeof raw !== 'object') return base;
+  const r = raw as Record<string, unknown>;
+  for (const key of VEHICLE_UPGRADE_KEYS) {
+    const val = Number(r[key]);
+    if (Number.isFinite(val)) {
+      base[key] = Math.max(0, Math.min(MAX_VEHICLE_UPGRADE_LEVEL, Math.floor(val)));
     }
   }
   return base;
@@ -229,6 +282,8 @@ export function sanitizeMarketProfile(raw: unknown): MarketProfileState {
     selectedMapId,
     weaponLevels: sanitizeWeaponLevelsMap(r.weaponLevels),
     outfitLevels: sanitizeOutfitLevelsMap(r.outfitLevels),
+    hunterUpgrades: sanitizeHunterUpgradesMap(r.hunterUpgrades),
+    vehicleUpgrades: sanitizeVehicleUpgradesMap(r.vehicleUpgrades),
   };
 }
 
@@ -636,6 +691,125 @@ export function selectUnlockedMap(
   };
 }
 
+export function getHunterStatUpgradePriceTl(
+  statKey: HunterStatKey,
+  currentLevel: number
+): number {
+  const spec = HUNTER_STAT_UPGRADE_BY_KEY[statKey];
+  if (!spec) return 0;
+  const lv = Math.max(0, Math.floor(currentLevel));
+  if (lv >= MAX_HUNTER_STAT_LEVEL) return 0;
+  return spec.basePriceTl + lv * spec.priceStepTl;
+}
+
+export function purchaseHunterStatUpgrade(
+  profile: MarketProfileState,
+  hunterId: HunterId,
+  statKey: HunterStatKey
+): {
+  ok: boolean;
+  profile: MarketProfileState;
+  newLevel: number;
+  priceTl: number;
+  reason?: 'insufficient_tl' | 'max_level';
+} {
+  const hunterLevels = profile.hunterUpgrades?.[hunterId] ?? createInitialHunterUpgrades()[hunterId];
+  const currentLv = Math.max(0, Math.floor(hunterLevels?.[statKey] ?? 0));
+  if (currentLv >= MAX_HUNTER_STAT_LEVEL) {
+    return {
+      ok: false,
+      profile,
+      newLevel: currentLv,
+      priceTl: 0,
+      reason: 'max_level',
+    };
+  }
+  const priceTl = getHunterStatUpgradePriceTl(statKey, currentLv);
+  if (priceTl <= 0 || profile.tlBalance < priceTl) {
+    return {
+      ok: false,
+      profile,
+      newLevel: currentLv,
+      priceTl,
+      reason: 'insufficient_tl',
+    };
+  }
+  const nextLv = Math.min(MAX_HUNTER_STAT_LEVEL, currentLv + 1);
+  return {
+    ok: true,
+    priceTl,
+    newLevel: nextLv,
+    profile: {
+      ...profile,
+      tlBalance: profile.tlBalance - priceTl,
+      hunterUpgrades: {
+        ...profile.hunterUpgrades,
+        [hunterId]: {
+          ...hunterLevels,
+          [statKey]: nextLv,
+        },
+      },
+    },
+  };
+}
+
+export function getVehicleUpgradePriceTl(
+  upgradeKey: VehicleUpgradeKey,
+  currentLevel: number
+): number {
+  const spec = VEHICLE_UPGRADE_BY_KEY[upgradeKey];
+  if (!spec) return 0;
+  const lv = Math.max(0, Math.floor(currentLevel));
+  if (lv >= MAX_VEHICLE_UPGRADE_LEVEL) return 0;
+  return spec.basePriceTl + lv * spec.priceStepTl;
+}
+
+export function purchaseVehicleUpgrade(
+  profile: MarketProfileState,
+  upgradeKey: VehicleUpgradeKey
+): {
+  ok: boolean;
+  profile: MarketProfileState;
+  newLevel: number;
+  priceTl: number;
+  reason?: 'insufficient_tl' | 'max_level';
+} {
+  const currentLv = Math.max(0, Math.floor(profile.vehicleUpgrades?.[upgradeKey] ?? 0));
+  if (currentLv >= MAX_VEHICLE_UPGRADE_LEVEL) {
+    return {
+      ok: false,
+      profile,
+      newLevel: currentLv,
+      priceTl: 0,
+      reason: 'max_level',
+    };
+  }
+  const priceTl = getVehicleUpgradePriceTl(upgradeKey, currentLv);
+  if (priceTl <= 0 || profile.tlBalance < priceTl) {
+    return {
+      ok: false,
+      profile,
+      newLevel: currentLv,
+      priceTl,
+      reason: 'insufficient_tl',
+    };
+  }
+  const nextLv = Math.min(MAX_VEHICLE_UPGRADE_LEVEL, currentLv + 1);
+  return {
+    ok: true,
+    priceTl,
+    newLevel: nextLv,
+    profile: {
+      ...profile,
+      tlBalance: profile.tlBalance - priceTl,
+      vehicleUpgrades: {
+        ...profile.vehicleUpgrades,
+        [upgradeKey]: nextLv,
+      },
+    },
+  };
+}
+
 export function mergeMarketProfiles(
   localProfile: MarketProfileState,
   cloudProfile: MarketProfileState
@@ -666,6 +840,22 @@ export function mergeMarketProfiles(
       cloudProfile.outfitLevels?.[spec.id] ?? 1
     );
   }
+  const hunterUpgrades = createInitialHunterUpgrades();
+  for (const hunterId of PLAYABLE_HUNTER_ORDER) {
+    for (const statKey of HUNTER_STAT_KEYS) {
+      hunterUpgrades[hunterId][statKey] = Math.max(
+        localProfile.hunterUpgrades?.[hunterId]?.[statKey] ?? 0,
+        cloudProfile.hunterUpgrades?.[hunterId]?.[statKey] ?? 0
+      );
+    }
+  }
+  const vehicleUpgrades = createInitialVehicleUpgrades();
+  for (const key of VEHICLE_UPGRADE_KEYS) {
+    vehicleUpgrades[key] = Math.max(
+      localProfile.vehicleUpgrades?.[key] ?? 0,
+      cloudProfile.vehicleUpgrades?.[key] ?? 0
+    );
+  }
 
   return {
     tlBalance: Math.max(localProfile.tlBalance, cloudProfile.tlBalance),
@@ -675,5 +865,7 @@ export function mergeMarketProfiles(
     selectedMapId,
     weaponLevels,
     outfitLevels,
+    hunterUpgrades,
+    vehicleUpgrades,
   };
 }

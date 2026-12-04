@@ -98,6 +98,11 @@ import {
 } from './rules';
 import { createInitialSpriteBank, loadSpriteBank, type SpriteBank } from './sprites';
 import {
+  computeHunterUpgradeBonus,
+  createInitialHunterUpgrades,
+  type HunterUpgradesMap,
+} from './hunters';
+import {
   CORPSE_FADE_DURATION,
   CORPSE_SOLID_DURATION,
   MAX_CORPSES,
@@ -106,8 +111,11 @@ import {
   canEnterVehicle,
   computeCorpseAlpha,
   computeVehicleRamDamage,
+  computeVehicleUpgradeBonus,
+  createInitialVehicleUpgrades,
   isCorpseExpired,
   stepVehicleKinematics,
+  type VehicleUpgradeLevels,
 } from './vehiclesAndCorpses';
 import { getStridePixels, getWalkFrameIndex } from './walkCycle';
 import {
@@ -304,6 +312,8 @@ export class GameEngine {
   private equippedOutfitId: OutfitId = 'street_leather';
   private outfitLevels: OutfitLevelsMap = createInitialOutfitLevels();
   private marketOutfitLevels: OutfitLevelsMap = createInitialOutfitLevels();
+  private marketHunterUpgrades: HunterUpgradesMap = createInitialHunterUpgrades();
+  private marketVehicleUpgrades: VehicleUpgradeLevels = createInitialVehicleUpgrades();
   private cachedNightVignette: CanvasGradient | null = null;
   private cachedVigW = 0;
   private cachedVigH = 0;
@@ -862,6 +872,64 @@ export class GameEngine {
     this.pushHudSnapshot();
   }
 
+  public setMarketEntityUpgrades(
+    hunterUpgrades: HunterUpgradesMap,
+    vehicleUpgrades: VehicleUpgradeLevels
+  ): void {
+    const prevMaxHp = Math.max(1, this.player.maxHp);
+    const prevMaxShield = Math.max(1, this.player.maxShield);
+
+    this.marketHunterUpgrades = {
+      male: { ...hunterUpgrades.male },
+      female: { ...hunterUpgrades.female },
+      female2: { ...hunterUpgrades.female2 },
+      male3: { ...hunterUpgrades.male3 },
+      male2: { ...hunterUpgrades.male2 },
+      female3: { ...hunterUpgrades.female3 },
+    };
+    this.marketVehicleUpgrades = { ...vehicleUpgrades };
+
+    // Immediately scale non-depleted spawned vehicles' fuel tanks when fuel upgrade improves
+    const vehBonus = computeVehicleUpgradeBonus(this.marketVehicleUpgrades);
+    for (let i = 0; i < this.vehicles.length; i++) {
+      const v = this.vehicles[i];
+      if (v.depleted) continue;
+      const model = getVehicleModelSpec(v.variant);
+      const nextMaxFuel = Math.round(model.maxFuel * vehBonus.maxFuelMult);
+      if (nextMaxFuel > v.maxFuel) {
+        const gain = nextMaxFuel - v.maxFuel;
+        v.maxFuel = nextMaxFuel;
+        v.fuel = Math.min(nextMaxFuel, v.fuel + gain);
+      } else if (nextMaxFuel !== v.maxFuel) {
+        const ratio = v.maxFuel > 0 ? v.fuel / v.maxFuel : 1;
+        v.maxFuel = nextMaxFuel;
+        v.fuel = Math.min(nextMaxFuel, Math.max(0, nextMaxFuel * ratio));
+      }
+    }
+
+    const stats = this.getEffectivePlayerStats(
+      this.player.weaponBoostTimer > 0,
+      this.player.speedBoostTimer > 0
+    );
+    if (this.phase === 'title') {
+      this.player.maxHp = stats.maxHp;
+      this.player.hp = stats.maxHp;
+      this.player.displayHp = stats.maxHp;
+      this.player.maxShield = stats.maxShield;
+      this.player.shield = stats.maxShield;
+      this.render();
+    } else {
+      const hpGain = Math.max(0, stats.maxHp - prevMaxHp);
+      const shieldGain = Math.max(0, stats.maxShield - prevMaxShield);
+      this.player.maxHp = stats.maxHp;
+      this.player.hp = Math.min(stats.maxHp, this.player.hp + hpGain);
+      this.player.displayHp = Math.max(this.player.displayHp, this.player.hp);
+      this.player.maxShield = stats.maxShield;
+      this.player.shield = Math.min(stats.maxShield, this.player.shield + shieldGain);
+    }
+    this.pushHudSnapshot();
+  }
+
   private flushEarnedScorePoints(): void {
     const current = Math.max(0, Math.round(this.score));
     const delta = current - this.bankedRunScore;
@@ -889,6 +957,7 @@ export class GameEngine {
       this.equippedOutfitId,
       this.outfitLevels[this.equippedOutfitId] ?? 1
     );
+    const hunterBonus = computeHunterUpgradeBonus(this.marketHunterUpgrades[this.hunterId]);
     const accountBonus = computeAccountLevelBonus(this.accountLevel);
     const biomeMods = computeBiomeModifiers({
       mapId: this.activeRunMapId,
@@ -902,14 +971,15 @@ export class GameEngine {
       (1 + accountBonus.bonusSpeedPct / 100) *
       biomeMods.playerSpeedMult;
     const damageWithAccountBonus = Math.round(
-      wStats.damage * (1 + accountBonus.bonusDamagePct / 100)
+      (wStats.damage + hunterBonus.damageBonus) * (1 + accountBonus.bonusDamagePct / 100)
     );
     return {
       ...base,
-      maxHp: base.maxHp + outfitStats.bonusHp + accountBonus.bonusMaxHp,
-      maxShield: base.maxShield + outfitStats.bonusShield + accountBonus.bonusMaxShield,
+      maxHp: base.maxHp + hunterBonus.hpBonus + outfitStats.bonusHp + accountBonus.bonusMaxHp,
+      maxShield:
+        base.maxShield + hunterBonus.shieldBonus + outfitStats.bonusShield + accountBonus.bonusMaxShield,
       shieldRegenRate: base.shieldRegenRate * biomeMods.shieldRegenMult,
-      moveSpeed: Math.round(base.moveSpeed * speedMult),
+      moveSpeed: Math.round((base.moveSpeed + hunterBonus.speedBonus) * speedMult),
       passiveDamageReduction: Math.min(
         0.74,
         base.passiveDamageReduction + outfitStats.bonusArmor + accountBonus.bonusArmor
@@ -2146,6 +2216,8 @@ export class GameEngine {
     this.equippedOutfitId = 'street_leather';
     this.outfitLevels = createInitialOutfitLevels();
     this.marketOutfitLevels = createInitialOutfitLevels();
+    this.marketHunterUpgrades = createInitialHunterUpgrades();
+    this.marketVehicleUpgrades = createInitialVehicleUpgrades();
     this.upgrades = createInitialUpgrades();
     this.timeWatchCharges = 0;
     this.zombieInspection = null;
@@ -3104,8 +3176,10 @@ export class GameEngine {
           if (!this.spawnedVehicleChunks.has(key)) {
             this.spawnedVehicleChunks.add(key);
             const carSpecs = getChunkVehicleSpecs(cx, cy, chunk, this.worldSeed);
+            const vehBonus = computeVehicleUpgradeBonus(this.marketVehicleUpgrades);
             for (const spec of carSpecs) {
               const model = getVehicleModelSpec(spec.variant);
+              const upgradedMaxFuel = Math.round(model.maxFuel * vehBonus.maxFuelMult);
               this.vehicles.push({
                 id: this.nextEntityId++,
                 chunkKey: key,
@@ -3118,8 +3192,8 @@ export class GameEngine {
                 vy: 0,
                 speed: 0,
                 variant: spec.variant,
-                fuel: model.maxFuel,
-                maxFuel: model.maxFuel,
+                fuel: upgradedMaxFuel,
+                maxFuel: upgradedMaxFuel,
                 depleted: false,
                 hitFlash: 0,
                 ramCooldowns: {},
@@ -4270,6 +4344,7 @@ export class GameEngine {
     const v = this.activeVehicle;
     if (!v) return;
     const spec = getVehicleModelSpec(v.variant);
+    const vehBonus = computeVehicleUpgradeBonus(this.marketVehicleUpgrades);
 
     const prevAngle = v.angle;
     const kin = stepVehicleKinematics({
@@ -4277,9 +4352,12 @@ export class GameEngine {
       vx: v.vx,
       vy: v.vy,
       fuel: v.fuel,
-      inputX: mx * spec.speedMult,
-      inputY: my * spec.speedMult,
+      inputX: mx,
+      inputY: my,
       dt,
+      maxSpeedMult: spec.speedMult * vehBonus.speedMult,
+      accelMult: vehBonus.accelMult,
+      fuelBurnMult: vehBonus.fuelBurnMult,
     });
     v.angle = kin.angle;
     v.vx = kin.vx;
@@ -4292,17 +4370,17 @@ export class GameEngine {
     const targetSteer = dt > 0.0001 ? Math.max(-0.42, Math.min(0.42, (deltaAngle / dt) * 0.14)) : 0;
     this.vehicleSteerVisual += (targetSteer - this.vehicleSteerVisual) * Math.min(1, dt * 12);
 
-    // Roof-mounted machine-gun turret on armored war vehicles (v8, v11, v14)
-    if (spec.hasTurret && !v.depleted) {
+    // Roof-mounted machine-gun turret on armored war vehicles OR any vehicle once Turret Upgrade Lv.1+ is owned
+    if ((spec.hasTurret || vehBonus.unlockTurretAll) && !v.depleted) {
       v.turretCooldown = Math.max(0, (v.turretCooldown ?? 0) - dt);
       if (v.turretCooldown <= 0) {
         const allMaxed = hasAllFourUpgradesMaxed(this.upgrades);
-        const target = this.findNearestVisibleZombie(420);
+        const target = this.findNearestVisibleZombie(440);
         if (target) {
-          v.turretCooldown = 0.24;
+          v.turretCooldown = Math.max(0.09, 0.24 * vehBonus.turretFireIntervalMult);
           const a = Math.atan2(target.y - v.y, target.x - v.x);
-          const dmg = Math.round(34 + this.upgrades.weapon * 4.5);
-          const life = allMaxed ? 0.85 : 0.6;
+          const dmg = Math.round(34 + this.upgrades.weapon * 4.5 + vehBonus.turretDamageBonus);
+          const life = allMaxed ? 0.85 : 0.62;
           this.projectiles.push({
             id: this.nextEntityId++,
             fromPlayer: true,
@@ -4314,7 +4392,7 @@ export class GameEngine {
             damage: dmg,
             life,
             maxLife: life,
-            pierceLeft: 1,
+            pierceLeft: 1 + vehBonus.turretExtraPierce,
             hitIds: [],
             color: allMaxed ? '#8af7ff' : '#66f0ff',
             pierceWalls: allMaxed,
@@ -4350,11 +4428,11 @@ export class GameEngine {
 
     const resolved = resolveCircleObstacles(nextX, nextY, 22, obs);
     if (resolved.collided) {
-      // Smooth wall sliding + sparks when scraping a curb at speed
+      // Smooth wall sliding + sparks when scraping a curb at speed (reinforced chassis retains more glide)
       const dx = resolved.x - nextX;
       const dy = resolved.y - nextY;
-      if (Math.abs(dx) > 0.1) v.vx *= 0.2;
-      if (Math.abs(dy) > 0.1) v.vy *= 0.2;
+      if (Math.abs(dx) > 0.1) v.vx *= vehBonus.wallBounceDamp;
+      if (Math.abs(dy) > 0.1) v.vy *= vehBonus.wallBounceDamp;
       if (v.speed > 170) {
         this.trauma = Math.min(0.6, this.trauma + 0.08);
         this.burstParticles(
@@ -4412,11 +4490,14 @@ export class GameEngine {
         // Check both center and front bumper contact circles for responsive ramming
         const frontX = v.x + fwdX * 22;
         const frontY = v.y + fwdY * 22;
-        const hitR = z.radius + 26 + spec.ramRadiusBonus;
+        const hitR = z.radius + 26 + spec.ramRadiusBonus + vehBonus.ramRadiusBonus;
         const dCenter = Math.hypot(z.x - v.x, z.y - v.y);
         const dFront = Math.hypot(z.x - frontX, z.y - frontY);
         if (dCenter <= hitR || dFront <= hitR) {
-          const ram = computeVehicleRamDamage(v.speed, Boolean(z.isBoss), z.maxHp);
+          const ram = computeVehicleRamDamage(v.speed, Boolean(z.isBoss), z.maxHp, {
+            bossDamageMult: vehBonus.bossRamDamageMult,
+            fuelCostMult: vehBonus.ramFuelCostMult,
+          });
           if (!ram.canRam) continue;
 
           v.ramCooldowns[z.id] = z.isBoss ? 0.72 : 0.28;
@@ -4439,9 +4520,9 @@ export class GameEngine {
             v.vx *= -0.35;
             v.vy *= -0.35;
           } else {
-            // Slight momentum drag per zombie plowed
-            v.vx *= 0.94;
-            v.vy *= 0.94;
+            // Slight momentum drag per zombie plowed (improved by Reinforced Chassis upgrade)
+            v.vx *= vehBonus.ramMomentumKeep;
+            v.vy *= vehBonus.ramMomentumKeep;
           }
         }
       }
@@ -5618,11 +5699,14 @@ export class GameEngine {
         this.bestScore = this.score;
       }
 
-      // Drop collectible coins (doubled during Sunken Temple Solar Flare!)
+      // Drop collectible coins (doubled during Sunken Temple Solar Flare, boosted by Vehicle Chassis upgrade on ram kills)
       const solarGoldMult =
         this.activeRunMapId === 'sunken_temple' && this.solarPhase === 'active' ? 2 : 1;
+      const ramGoldMult = fromVehicleRam
+        ? computeVehicleUpgradeBonus(this.marketVehicleUpgrades).vehicleKillCoinMult
+        : 1;
       const coinCount = z.isBoss ? 8 : z.archetype === 'brute' ? 3 : z.archetype === 'spitter' ? 2 : 1;
-      const valueEach = Math.max(2, Math.round((z.coinDrop * solarGoldMult) / coinCount));
+      const valueEach = Math.max(2, Math.round((z.coinDrop * solarGoldMult * ramGoldMult) / coinCount));
       const autoMagnetize = Boolean(z.isBoss) || hasAllFourUpgradesMaxed(this.upgrades);
       for (let c = 0; c < coinCount; c++) {
         const a = Math.random() * Math.PI * 2;
@@ -6121,7 +6205,10 @@ export class GameEngine {
       vehicleMaxFuel: this.activeVehicle ? this.activeVehicle.maxFuel : VEHICLE_MAX_FUEL,
       vehicleSpeedKmh: this.activeVehicle ? Math.round(this.activeVehicle.speed * 0.24) : 0,
       vehicleName: activeVehSpec ? activeVehSpec.nameTr : null,
-      vehicleHasTurret: Boolean(activeVehSpec?.hasTurret),
+      vehicleHasTurret: Boolean(
+        activeVehSpec?.hasTurret ||
+          computeVehicleUpgradeBonus(this.marketVehicleUpgrades).unlockTurretAll
+      ),
       equippedWeaponId: this.equippedWeaponId,
       weaponLevels: { ...this.weaponLevels },
       equippedOutfitId: this.equippedOutfitId,

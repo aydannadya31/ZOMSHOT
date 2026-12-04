@@ -67,6 +67,7 @@ import {
 } from './game/continuousMissions';
 import { GameEngine } from './game/engine';
 import { createInitialHordeState, toHordeHudState } from './game/hordeEvent';
+import type { HunterStatKey } from './game/hunters';
 import { getTranslations } from './game/i18n';
 import type { GameMapId } from './game/maps';
 import {
@@ -77,18 +78,21 @@ import {
   creditTurkishLira,
   loadMarketProfile,
   mergeMarketProfiles,
+  purchaseHunterStatUpgrade,
   purchaseLevelCrystal,
   purchaseMapLicense,
   purchaseMarketOutfitUpgrade,
   purchaseMarketProduct,
   purchaseMarketWeaponUpgrade,
   purchaseTlWithCoins,
+  purchaseVehicleUpgrade,
   saveMarketProfile,
   selectUnlockedMap,
   type CoinToTlPackageId,
   type MarketProductId,
   type MarketProfileState,
 } from './game/market';
+import type { VehicleUpgradeKey } from './game/vehiclesAndCorpses';
 import {
   DEFAULT_ROUND_DURATION,
   HUNTER_PROFILES,
@@ -596,6 +600,10 @@ export default function App() {
               mergedMarket.weaponLevels,
               mergedMarket.outfitLevels
             );
+            engineRef.current?.setMarketEntityUpgrades(
+              mergedMarket.hunterUpgrades,
+              mergedMarket.vehicleUpgrades
+            );
 
             // Sync continuous mission progress from cloud if ahead
             engineRef.current?.syncContinuousMissionFromCloud(saved.continuousMission);
@@ -815,6 +823,10 @@ export default function App() {
     engine.setMarketArsenalLevels(
       marketProfileRef.current.weaponLevels,
       marketProfileRef.current.outfitLevels
+    );
+    engine.setMarketEntityUpgrades(
+      marketProfileRef.current.hunterUpgrades,
+      marketProfileRef.current.vehicleUpgrades
     );
     engine.syncAchievementsProfile(achievementsProfileRef.current);
     engine.setAccountLevel(accountProgressionRef.current.accountLevel);
@@ -1080,6 +1092,36 @@ export default function App() {
     return { ok: res.ok, newLevel: res.newLevel, reason: res.reason };
   };
 
+  const handleUpgradeHunterStat = (hunterId: HunterId, statKey: HunterStatKey) => {
+    const res = purchaseHunterStatUpgrade(marketProfileRef.current, hunterId, statKey);
+    if (res.ok) {
+      marketProfileRef.current = res.profile;
+      saveMarketProfile(res.profile);
+      setMarketProfile(res.profile);
+      engineRef.current?.setMarketEntityUpgrades(
+        res.profile.hunterUpgrades,
+        res.profile.vehicleUpgrades
+      );
+      scheduleDebouncedCloudSync();
+    }
+    return { ok: res.ok, newLevel: res.newLevel, reason: res.reason };
+  };
+
+  const handleBuyVehicleUpgrade = (upgradeKey: VehicleUpgradeKey) => {
+    const res = purchaseVehicleUpgrade(marketProfileRef.current, upgradeKey);
+    if (res.ok) {
+      marketProfileRef.current = res.profile;
+      saveMarketProfile(res.profile);
+      setMarketProfile(res.profile);
+      engineRef.current?.setMarketEntityUpgrades(
+        res.profile.hunterUpgrades,
+        res.profile.vehicleUpgrades
+      );
+      scheduleDebouncedCloudSync();
+    }
+    return { ok: res.ok, newLevel: res.newLevel, reason: res.reason };
+  };
+
   const handleBuyMapLicense = (mapId: GameMapId) => {
     const res = purchaseMapLicense(marketProfileRef.current, mapId);
     if (res.ok) {
@@ -1201,6 +1243,10 @@ export default function App() {
     engineRef.current?.setMarketArsenalLevels(
       marketProfileRef.current.weaponLevels,
       marketProfileRef.current.outfitLevels
+    );
+    engineRef.current?.setMarketEntityUpgrades(
+      marketProfileRef.current.hunterUpgrades,
+      marketProfileRef.current.vehicleUpgrades
     );
     engineRef.current?.setAccountLevel(accountProgressionRef.current.accountLevel);
     engineRef.current?.applySettings(settings);
@@ -1560,6 +1606,7 @@ export default function App() {
           onBuyLevelCrystal={handleBuyLevelCrystal}
           onBuyWeaponUpgrade={handleBuyMarketWeaponUpgrade}
           onBuyOutfitUpgrade={handleBuyMarketOutfitUpgrade}
+          onBuyVehicleUpgrade={handleBuyVehicleUpgrade}
           onBuyMap={handleBuyMapLicense}
           onSelectMapAndClose={handleSelectMapAndCloseMarket}
           onClose={() => setMarketModal((prev) => ({ ...prev, open: false }))}
@@ -1590,8 +1637,15 @@ export default function App() {
         <CharacterSelectModal
           selectedHunter={phase === 'shop' ? hud.hunterId : selectedHunter}
           portraits={hunterPortraits}
+          tlBalance={marketProfile.tlBalance}
+          hunterUpgrades={marketProfile.hunterUpgrades}
           language={settings.language}
           onSelectHunter={handleSelectHunter}
+          onUpgradeHunterStat={handleUpgradeHunterStat}
+          onOpenMarketExchange={() => {
+            setCharacterModalOpen(false);
+            handleOpenMarket('exchange');
+          }}
           onClose={() => setCharacterModalOpen(false)}
         />
       )}

@@ -31,20 +31,34 @@ import {
   creditCoinVault,
   creditTurkishLira,
   deductSpentCoinsFromSources,
+  getHunterStatUpgradePriceTl,
   getMarketOutfitUpgradePriceTl,
   getMarketWeaponUpgradePriceTl,
+  getVehicleUpgradePriceTl,
   LV_CRYSTAL_PRICE_TL,
   MARKET_PRODUCT_BY_ID,
   mergeMarketProfiles,
+  purchaseHunterStatUpgrade,
   purchaseLevelCrystal,
   purchaseMapLicense,
   purchaseMarketOutfitUpgrade,
   purchaseMarketProduct,
   purchaseMarketWeaponUpgrade,
   purchaseTlWithCoins,
+  purchaseVehicleUpgrade,
   sanitizeMarketProfile,
   selectUnlockedMap,
 } from './market';
+import {
+  computeHunterUpgradeBonus,
+  getHunterBaseStats,
+  getHunterEffectiveStats,
+  MAX_HUNTER_STAT_LEVEL,
+} from './hunters';
+import {
+  computeVehicleUpgradeBonus,
+  MAX_VEHICLE_UPGRADE_LEVEL,
+} from './vehiclesAndCorpses';
 import { createInitialAccountProgression, MAX_ACCOUNT_LEVEL } from './accountLevel';
 import { computeWaveDifficulty, createInitialUpgrades } from './rules';
 import { sanitizeSavedRunSnapshot } from './savedRun';
@@ -632,6 +646,123 @@ test('in-game coins and coinVault convert to TL in Market and bought TL can purc
     creditCoinVault(createInitialMarketProfile(), 950)
   );
   assert.equal(merged.coinVault, 950);
+});
+
+test('per-character TL stat upgrades boost effective hunter stats independently and persist across merge/sanitize', () => {
+  let profile = createInitialMarketProfile();
+  const baseKaan = getHunterBaseStats('male');
+  const baseMira = getHunterBaseStats('female3');
+
+  // Insufficient TL blocks stat upgrade
+  const denied = purchaseHunterStatUpgrade(profile, 'male', 'hp');
+  assert.equal(denied.ok, false);
+  assert.equal(denied.reason, 'insufficient_tl');
+
+  // Upgrade Kaan's HP (Lv.0->Lv.2) and Damage (Lv.0->Lv.1) using TL
+  const hpCost0 = getHunterStatUpgradePriceTl('hp', 0);
+  const hpCost1 = getHunterStatUpgradePriceTl('hp', 1);
+  const dmgCost0 = getHunterStatUpgradePriceTl('damage', 0);
+  profile = creditTurkishLira(profile, hpCost0 + hpCost1 + dmgCost0);
+
+  const up1 = purchaseHunterStatUpgrade(profile, 'male', 'hp');
+  assert.equal(up1.ok, true);
+  assert.equal(up1.newLevel, 1);
+
+  const up2 = purchaseHunterStatUpgrade(up1.profile, 'male', 'hp');
+  assert.equal(up2.ok, true);
+  assert.equal(up2.newLevel, 2);
+
+  const up3 = purchaseHunterStatUpgrade(up2.profile, 'male', 'damage');
+  assert.equal(up3.ok, true);
+  assert.equal(up3.newLevel, 1);
+  assert.equal(up3.profile.tlBalance, 0);
+
+  // Verify effective stats for Kaan increase while Mira stays untouched
+  const kaanBonus = computeHunterUpgradeBonus(up3.profile.hunterUpgrades.male);
+  assert.equal(kaanBonus.hpBonus, 28);
+  assert.equal(kaanBonus.damageBonus, 4);
+
+  const effKaan = getHunterEffectiveStats('male', up3.profile.hunterUpgrades.male);
+  assert.equal(effKaan.maxHp, baseKaan.maxHp + 28);
+  assert.equal(effKaan.damage, baseKaan.damage + 4);
+  const effMira = getHunterEffectiveStats('female3', up3.profile.hunterUpgrades.female3);
+  assert.equal(effMira.maxHp, baseMira.maxHp);
+  assert.equal(effMira.damage, baseMira.damage);
+
+  // Max level cap is enforced
+  const maxed = {
+    ...creditTurkishLira(up3.profile, 5000),
+    hunterUpgrades: {
+      ...up3.profile.hunterUpgrades,
+      male: { ...up3.profile.hunterUpgrades.male, hp: MAX_HUNTER_STAT_LEVEL },
+    },
+  };
+  assert.equal(purchaseHunterStatUpgrade(maxed, 'male', 'hp').reason, 'max_level');
+
+  // Sanitization clamps out-of-range values and cloud merge keeps highest per character/stat
+  const sanitized = sanitizeMarketProfile({
+    hunterUpgrades: {
+      male: { hp: 99, shield: -5, speed: 3.9, damage: 2 },
+    },
+  });
+  assert.equal(sanitized.hunterUpgrades.male.hp, MAX_HUNTER_STAT_LEVEL);
+  assert.equal(sanitized.hunterUpgrades.male.shield, 0);
+  assert.equal(sanitized.hunterUpgrades.male.speed, 3);
+  assert.equal(sanitized.hunterUpgrades.male.damage, 2);
+
+  const merged = mergeMarketProfiles(up3.profile, sanitized);
+  assert.equal(merged.hunterUpgrades.male.hp, MAX_HUNTER_STAT_LEVEL);
+  assert.equal(merged.hunterUpgrades.male.speed, 3);
+  assert.equal(merged.hunterUpgrades.male.damage, 2);
+});
+
+test('vehicle TL upgrades unlock all-vehicle roof turret, boost fleet bonuses, and persist cleanly', () => {
+  let profile = createInitialMarketProfile();
+  assert.equal(purchaseVehicleUpgrade(profile, 'turret').reason, 'insufficient_tl');
+
+  const engineCost0 = getVehicleUpgradePriceTl('engine', 0);
+  const turretCost0 = getVehicleUpgradePriceTl('turret', 0);
+  const fuelCost0 = getVehicleUpgradePriceTl('fuel', 0);
+  profile = creditTurkishLira(profile, engineCost0 + turretCost0 + fuelCost0);
+
+  const eng = purchaseVehicleUpgrade(profile, 'engine');
+  assert.equal(eng.ok, true);
+  assert.equal(eng.newLevel, 1);
+
+  const tur = purchaseVehicleUpgrade(eng.profile, 'turret');
+  assert.equal(tur.ok, true);
+  assert.equal(tur.newLevel, 1);
+
+  const fuel = purchaseVehicleUpgrade(tur.profile, 'fuel');
+  assert.equal(fuel.ok, true);
+  assert.equal(fuel.newLevel, 1);
+  assert.equal(fuel.profile.tlBalance, 0);
+
+  const bonus = computeVehicleUpgradeBonus(fuel.profile.vehicleUpgrades);
+  assert.ok(bonus.speedMult > 1);
+  assert.ok(bonus.maxFuelMult > 1);
+  assert.ok(bonus.fuelBurnMult < 1);
+  assert.equal(bonus.unlockTurretAll, true);
+  assert.equal(bonus.turretDamageBonus, 10);
+
+  const maxed = {
+    ...creditTurkishLira(fuel.profile, 5000),
+    vehicleUpgrades: { ...fuel.profile.vehicleUpgrades, engine: MAX_VEHICLE_UPGRADE_LEVEL },
+  };
+  assert.equal(purchaseVehicleUpgrade(maxed, 'engine').reason, 'max_level');
+
+  const sanitized = sanitizeMarketProfile({
+    vehicleUpgrades: { engine: 99, fuel: -2, ram: 4, armor: 5, turret: 6 },
+  });
+  assert.equal(sanitized.vehicleUpgrades.engine, MAX_VEHICLE_UPGRADE_LEVEL);
+  assert.equal(sanitized.vehicleUpgrades.fuel, 0);
+  assert.equal(sanitized.vehicleUpgrades.ram, 4);
+  assert.equal(sanitized.vehicleUpgrades.turret, 6);
+
+  const merged = mergeMarketProfiles(fuel.profile, sanitized);
+  assert.equal(merged.vehicleUpgrades.engine, MAX_VEHICLE_UPGRADE_LEVEL);
+  assert.equal(merged.vehicleUpgrades.fuel, 1);
+  assert.equal(merged.vehicleUpgrades.turret, 6);
 });
 
 

@@ -152,6 +152,14 @@
           "type": "number",
           "description": "Cumulative score points spent on permanent account levels."
         },
+        "hunterUpgrades": {
+          "type": "object",
+          "description": "Per-character permanent TL stat upgrade levels (hp, shield, speed, damage each 0..10) keyed by playable hunter ID."
+        },
+        "vehicleUpgrades": {
+          "type": "object",
+          "description": "Fleet-wide permanent TL vehicle upgrade levels (engine, fuel, ram, armor, turret each 0..10)."
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time",

@@ -4,6 +4,7 @@ import {
   ArrowUpCircle,
   Award,
   BookmarkCheck,
+  Car,
   ChevronRight,
   Clock,
   Cloud,
@@ -35,6 +36,7 @@ import {
 import {
   OUTFITS_CATALOG,
   OUTFIT_MAP,
+  VEHICLES_CATALOG,
   WEAPON_MAP,
   isOutfitUnlocked,
   type OutfitId,
@@ -52,6 +54,7 @@ import { getGameMapSpec, getPaidGameMaps } from '../game/maps';
 import { formatTl, type MarketProfileState } from '../game/market';
 import type { SavedRunSnapshot } from '../game/savedRun';
 import type { GameLanguage } from '../game/settings';
+import { getVehicleTotalUpgradeLevel } from '../game/vehiclesAndCorpses';
 import type { HunterId } from '../game/types';
 import { ZomshotEmblem } from './Icons';
 import type { MarketModalTab } from './MarketModal';
@@ -431,8 +434,8 @@ export function TitleScreen({
                 </div>
                 <div className="hidden sm:block short:hidden mt-0.5 text-[11px] text-[#9e9585] truncate">
                   {isTr
-                    ? `${PLAYABLE_HUNTER_ORDER.length} aktif karakter · Detaylı görünüm & bilgi için tıkla · Yeni karakterler yolda`
-                    : `${PLAYABLE_HUNTER_ORDER.length} active hunters · Click for full details & showcase · More coming soon`}
+                    ? `${PLAYABLE_HUNTER_ORDER.length} aktif karakter · Detay & TL ile geliştirme için tıkla · Yeni karakterler yolda`
+                    : `${PLAYABLE_HUNTER_ORDER.length} active hunters · Click for details & TL stat upgrades · More coming soon`}
                 </div>
               </div>
 
@@ -443,9 +446,9 @@ export function TitleScreen({
               </div>
             </button>
 
-            {/* Compact Starter Loadout Strip: Active Weapon + Warrior Outfit Selector */}
+            {/* Compact Starter Loadout Strip: Active Weapon + Warrior Outfit + Vehicle TL Upgrades */}
             <div
-              className="mt-1.5 sm:mt-2 grid grid-cols-2 gap-1.5 sm:gap-2"
+              className="mt-1.5 sm:mt-2 grid grid-cols-3 gap-1.5 sm:gap-2"
               data-testid="title-loadout-strip"
             >
               <button
@@ -511,12 +514,46 @@ export function TitleScreen({
                       const next = unlockedOutfits[(idx + 1) % unlockedOutfits.length];
                       if (next) onEquipOutfit(next.id);
                     }}
-                    className="hidden sm:inline-flex px-2 py-1 rounded bg-[#1d2b27] hover:bg-[#273c36] border border-[#457a6b] text-[10px] font-bold uppercase tracking-wider text-[#c5ffeb] shrink-0 cursor-pointer"
+                    className="hidden md:inline-flex px-2 py-1 rounded bg-[#1d2b27] hover:bg-[#273c36] border border-[#457a6b] text-[10px] font-bold uppercase tracking-wider text-[#c5ffeb] shrink-0 cursor-pointer"
                   >
                     {isTr ? 'Değiştir' : 'Switch'}
                   </button>
                 )}
               </div>
+
+              <button
+                type="button"
+                data-testid="title-open-vehicles-btn"
+                onClick={() => onOpenMarket('vehicles')}
+                className="rounded-md p-1.5 sm:p-2 bg-[#15191c]/90 hover:bg-[#1e2126] border border-[#453628] hover:border-[#f2a854] flex items-center gap-1.5 sm:gap-2 text-left transition-colors cursor-pointer min-w-0"
+              >
+                <div className="w-8 h-8 sm:w-10 sm:h-10 short:w-7 short:h-7 rounded bg-[#0c0e11] border border-[#3a2f24] flex items-center justify-center overflow-hidden shrink-0">
+                  <img
+                    src={VEHICLES_CATALOG[14]?.imageUrl ?? VEHICLES_CATALOG[0].imageUrl}
+                    alt={isTr ? 'Araç Geliştirme' : 'Vehicle Upgrades'}
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-contain p-0.5"
+                    draggable={false}
+                  />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1 text-[9px] sm:text-[10px] font-bold uppercase tracking-wider text-[#f2a854]">
+                    <Car className="w-2.5 h-2.5 sm:w-3 sm:h-3 shrink-0" />
+                    <span className="truncate">
+                      {isTr ? 'Araçlar' : 'Vehicles'}
+                    </span>
+                  </div>
+                  <div className="text-[11px] sm:text-xs font-bold text-[#f5edd8] truncate">
+                    {getVehicleTotalUpgradeLevel(marketProfile.vehicleUpgrades) > 0
+                      ? isTr
+                        ? `Sv.+${getVehicleTotalUpgradeLevel(marketProfile.vehicleUpgrades)} · TL`
+                        : `Lv.+${getVehicleTotalUpgradeLevel(marketProfile.vehicleUpgrades)} · TL`
+                      : isTr
+                        ? 'TL Geliştir'
+                        : 'TL Upgrade'}
+                  </div>
+                </div>
+              </button>
             </div>
           </div>
 

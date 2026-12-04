@@ -189,6 +189,38 @@ service cloud.firestore {
         u.shield is number && u.shield >= 1 && u.shield <= 100;
     }
 
+    function isValidHunterStatLevels(s) {
+      return s is map &&
+        s.keys().hasOnly(['hp', 'shield', 'speed', 'damage']) &&
+        s.keys().hasAll(['hp', 'shield', 'speed', 'damage']) &&
+        s.hp is number && s.hp >= 0 && s.hp <= 10 &&
+        s.shield is number && s.shield >= 0 && s.shield <= 10 &&
+        s.speed is number && s.speed >= 0 && s.speed <= 10 &&
+        s.damage is number && s.damage >= 0 && s.damage <= 10;
+    }
+
+    function isValidHunterUpgrades(m) {
+      return m is map &&
+        m.keys().hasOnly(['male', 'female', 'female2', 'male3', 'male2', 'female3']) &&
+        (!('male' in m) || isValidHunterStatLevels(m.male)) &&
+        (!('female' in m) || isValidHunterStatLevels(m.female)) &&
+        (!('female2' in m) || isValidHunterStatLevels(m.female2)) &&
+        (!('male3' in m) || isValidHunterStatLevels(m.male3)) &&
+        (!('male2' in m) || isValidHunterStatLevels(m.male2)) &&
+        (!('female3' in m) || isValidHunterStatLevels(m.female3));
+    }
+
+    function isValidVehicleUpgrades(v) {
+      return v is map &&
+        v.keys().hasOnly(['engine', 'fuel', 'ram', 'armor', 'turret']) &&
+        v.keys().hasAll(['engine', 'fuel', 'ram', 'armor', 'turret']) &&
+        v.engine is number && v.engine >= 0 && v.engine <= 10 &&
+        v.fuel is number && v.fuel >= 0 && v.fuel <= 10 &&
+        v.ram is number && v.ram >= 0 && v.ram <= 10 &&
+        v.armor is number && v.armor >= 0 && v.armor <= 10 &&
+        v.turret is number && v.turret >= 0 && v.turret <= 10;
+    }
+
     function isValidSavedRun(run) {
       return run is map &&
         run.keys().hasOnly([
@@ -310,6 +342,8 @@ service cloud.firestore {
           'scorePoints',
           'accountLevel',
           'totalScoreSpent',
+          'hunterUpgrades',
+          'vehicleUpgrades',
           'createdAt',
           'updatedAt'
         ]) &&
@@ -360,6 +394,8 @@ service cloud.firestore {
         (!('scorePoints' in data) || (data.scorePoints is number && data.scorePoints >= 0 && data.scorePoints <= 1000000000)) &&
         (!('accountLevel' in data) || (data.accountLevel is number && data.accountLevel >= 1 && data.accountLevel <= 1000000)) &&
         (!('totalScoreSpent' in data) || (data.totalScoreSpent is number && data.totalScoreSpent >= 0 && data.totalScoreSpent <= 1000000000)) &&
+        (!('hunterUpgrades' in data) || isValidHunterUpgrades(data.hunterUpgrades)) &&
+        (!('vehicleUpgrades' in data) || isValidVehicleUpgrades(data.vehicleUpgrades)) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp &&
         data.updatedAt == request.time;
@@ -456,6 +492,8 @@ service cloud.firestore {
           'scorePoints',
           'accountLevel',
           'totalScoreSpent',
+          'hunterUpgrades',
+          'vehicleUpgrades',
           'createdAt',
           'updatedAt'
         ]) &&
@@ -495,6 +533,8 @@ service cloud.firestore {
               'scorePoints',
               'accountLevel',
               'totalScoreSpent',
+              'hunterUpgrades',
+              'vehicleUpgrades',
               'updatedAt'
             ])
           ) ||
@@ -532,6 +572,8 @@ service cloud.firestore {
               'scorePoints',
               'accountLevel',
               'totalScoreSpent',
+              'hunterUpgrades',
+              'vehicleUpgrades',
               'createdAt',
               'updatedAt'
             ])

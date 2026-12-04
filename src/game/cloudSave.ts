@@ -194,6 +194,8 @@ export async function loadUserCloudSave(user: User): Promise<CloudUserSave | nul
       ownedExtraLives: d.ownedExtraLives,
       unlockedMapIds: d.unlockedMapIds,
       selectedMapId: d.selectedMapId,
+      hunterUpgrades: d.hunterUpgrades,
+      vehicleUpgrades: d.vehicleUpgrades,
     });
 
     const continuousMission = buildContinuousMission(
@@ -282,6 +284,7 @@ export interface CloudUserIdentity {
 }
 
 export interface CloudPayloadCompatOptions {
+  omitEntityUpgrades?: boolean;
   omitHordeFrequency?: boolean;
   omitBloodFilter?: boolean;
   omitOutfitLevels?: boolean;
@@ -290,9 +293,11 @@ export interface CloudPayloadCompatOptions {
 
 const USER_COMPAT_TIERS: readonly CloudPayloadCompatOptions[] = [
   {},
-  { omitHordeFrequency: true },
-  { omitHordeFrequency: true, omitBloodFilter: true, omitOutfitLevels: true },
+  { omitEntityUpgrades: true },
+  { omitEntityUpgrades: true, omitHordeFrequency: true },
+  { omitEntityUpgrades: true, omitHordeFrequency: true, omitBloodFilter: true, omitOutfitLevels: true },
   {
+    omitEntityUpgrades: true,
     omitHordeFrequency: true,
     omitBloodFilter: true,
     omitOutfitLevels: true,
@@ -393,6 +398,10 @@ export function buildUserCloudSavePayload(
   }
   if (!compat.omitHordeFrequency) {
     userPayload.hordeFrequency = safeSettings.hordeFrequency;
+  }
+  if (!compat.omitEntityUpgrades) {
+    userPayload.hunterUpgrades = safeMarket.hunterUpgrades;
+    userPayload.vehicleUpgrades = safeMarket.vehicleUpgrades;
   }
   if (!compat.omitAccountProgression) {
     userPayload.scorePoints = safeProgression.scorePoints;

@@ -53,6 +53,170 @@ export function canEnterVehicle(
   return !isRestingOnRoof && fuel > 0.01 && distToVehicle <= VEHICLE_ENTER_RANGE;
 }
 
+export type VehicleUpgradeKey = 'engine' | 'fuel' | 'ram' | 'armor' | 'turret';
+
+export const VEHICLE_UPGRADE_KEYS: readonly VehicleUpgradeKey[] = [
+  'engine',
+  'fuel',
+  'ram',
+  'armor',
+  'turret',
+];
+
+export const MAX_VEHICLE_UPGRADE_LEVEL = 10;
+
+export type VehicleUpgradeLevels = Record<VehicleUpgradeKey, number>;
+
+export interface VehicleUpgradeSpec {
+  key: VehicleUpgradeKey;
+  nameTr: string;
+  nameEn: string;
+  shortDescTr: string;
+  shortDescEn: string;
+  perLevelSummaryTr: string;
+  perLevelSummaryEn: string;
+  basePriceTl: number;
+  priceStepTl: number;
+}
+
+export const VEHICLE_UPGRADE_SPECS: readonly VehicleUpgradeSpec[] = [
+  {
+    key: 'engine',
+    nameTr: 'Turbo Motor',
+    nameEn: 'Turbo Engine',
+    shortDescTr: 'Tüm araçların azami hızını ve ivmelenmesini kalıcı olarak artırır.',
+    shortDescEn: 'Permanently boosts top speed and acceleration across all vehicles.',
+    perLevelSummaryTr: '+%6 Azami Hız · +%7 İvme',
+    perLevelSummaryEn: '+6% Top Speed · +7% Accel',
+    basePriceTl: 45,
+    priceStepTl: 25,
+  },
+  {
+    key: 'fuel',
+    nameTr: 'Genişletilmiş Yakıt Tankı',
+    nameEn: 'Extended Fuel Tank',
+    shortDescTr: 'Depo kapasitesini büyütür ve sürüş yakıt tüketimini azaltır.',
+    shortDescEn: 'Expands fuel capacity and lowers driving fuel consumption.',
+    perLevelSummaryTr: '+%16 Yakıt · -%4.5 Tüketim',
+    perLevelSummaryEn: '+16% Fuel · -4.5% Burn',
+    basePriceTl: 40,
+    priceStepTl: 25,
+  },
+  {
+    key: 'ram',
+    nameTr: 'Çelik Koçbaşı Tampon',
+    nameEn: 'Steel Ramming Bumper',
+    shortDescTr: 'Ezme genişliğini ve Boss çarpma hasarını yükseltir, ezme yakıtını düşürür.',
+    shortDescEn: 'Widens ram hit radius, boosts Boss crash damage, and cuts ram fuel cost.',
+    perLevelSummaryTr: '+%18 Boss Hasarı · +2.5px Genişlik',
+    perLevelSummaryEn: '+18% Boss Dmg · +2.5px Width',
+    basePriceTl: 50,
+    priceStepTl: 25,
+  },
+  {
+    key: 'armor',
+    nameTr: 'Zırhlı Şasi & Ganimet',
+    nameEn: 'Reinforced Chassis & Loot',
+    shortDescTr: 'Çarpışmada hız korumasını güçlendirir ve araçla ezilen zombilerden ekstra altın kazandırır.',
+    shortDescEn: 'Preserves speed on collisions and grants bonus coins from vehicle kills.',
+    perLevelSummaryTr: '+%8 Ezme Altını · Zırhlı Gövde',
+    perLevelSummaryEn: '+8% Ram Coins · Tougher Frame',
+    basePriceTl: 45,
+    priceStepTl: 25,
+  },
+  {
+    key: 'turret',
+    nameTr: 'Tavan Taret Sistemi',
+    nameEn: 'Roof Turret System',
+    shortDescTr: 'Sv.1’de TÜM araçlara otomatik tavan tareti ekler; seviye arttıkça hasar, ateş hızı ve delici güç artar.',
+    shortDescEn: 'Unlocks auto roof turret on ALL vehicles at Lv.1; higher levels boost damage, fire rate, and pierce.',
+    perLevelSummaryTr: '+10 Hasar · +%5.5 Atış Hızı (Sv.5 Delici)',
+    perLevelSummaryEn: '+10 Dmg · +5.5% Fire Rate (Lv.5 Pierce)',
+    basePriceTl: 60,
+    priceStepTl: 30,
+  },
+];
+
+export const VEHICLE_UPGRADE_BY_KEY: Record<VehicleUpgradeKey, VehicleUpgradeSpec> =
+  VEHICLE_UPGRADE_SPECS.reduce(
+    (acc, spec) => {
+      acc[spec.key] = spec;
+      return acc;
+    },
+    {} as Record<VehicleUpgradeKey, VehicleUpgradeSpec>
+  );
+
+export function createInitialVehicleUpgrades(): VehicleUpgradeLevels {
+  return {
+    engine: 0,
+    fuel: 0,
+    ram: 0,
+    armor: 0,
+    turret: 0,
+  };
+}
+
+function clampVehicleUpgradeLevel(raw: unknown): number {
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return 0;
+  return Math.max(0, Math.min(MAX_VEHICLE_UPGRADE_LEVEL, Math.floor(n)));
+}
+
+export function getVehicleTotalUpgradeLevel(levels?: Partial<VehicleUpgradeLevels>): number {
+  if (!levels) return 0;
+  return (
+    clampVehicleUpgradeLevel(levels.engine) +
+    clampVehicleUpgradeLevel(levels.fuel) +
+    clampVehicleUpgradeLevel(levels.ram) +
+    clampVehicleUpgradeLevel(levels.armor) +
+    clampVehicleUpgradeLevel(levels.turret)
+  );
+}
+
+export interface VehicleUpgradeBonus {
+  speedMult: number;
+  accelMult: number;
+  maxFuelMult: number;
+  fuelBurnMult: number;
+  ramRadiusBonus: number;
+  bossRamDamageMult: number;
+  ramFuelCostMult: number;
+  ramMomentumKeep: number;
+  wallBounceDamp: number;
+  vehicleKillCoinMult: number;
+  unlockTurretAll: boolean;
+  turretDamageBonus: number;
+  turretFireIntervalMult: number;
+  turretExtraPierce: number;
+}
+
+export function computeVehicleUpgradeBonus(
+  levels?: Partial<VehicleUpgradeLevels>
+): VehicleUpgradeBonus {
+  const engine = clampVehicleUpgradeLevel(levels?.engine);
+  const fuel = clampVehicleUpgradeLevel(levels?.fuel);
+  const ram = clampVehicleUpgradeLevel(levels?.ram);
+  const armor = clampVehicleUpgradeLevel(levels?.armor);
+  const turret = clampVehicleUpgradeLevel(levels?.turret);
+
+  return {
+    speedMult: Number((1 + engine * 0.06).toFixed(4)),
+    accelMult: Number((1 + engine * 0.07).toFixed(4)),
+    maxFuelMult: Number((1 + fuel * 0.16).toFixed(4)),
+    fuelBurnMult: Number(Math.max(0.55, 1 - fuel * 0.045).toFixed(4)),
+    ramRadiusBonus: Number((ram * 2.5).toFixed(2)),
+    bossRamDamageMult: Number((1 + ram * 0.18).toFixed(4)),
+    ramFuelCostMult: Number(Math.max(0.45, 1 - ram * 0.055).toFixed(4)),
+    ramMomentumKeep: Number(Math.min(0.99, 0.94 + armor * 0.005).toFixed(4)),
+    wallBounceDamp: Number(Math.min(0.65, 0.2 + armor * 0.045).toFixed(4)),
+    vehicleKillCoinMult: Number((1 + armor * 0.08).toFixed(4)),
+    unlockTurretAll: turret >= 1,
+    turretDamageBonus: turret * 10,
+    turretFireIntervalMult: Number(Math.max(0.45, 1 - turret * 0.055).toFixed(4)),
+    turretExtraPierce: turret >= 5 ? 1 : 0,
+  };
+}
+
 export interface VehicleKinematicsInput {
   angle: number;
   vx: number;
@@ -61,6 +225,9 @@ export interface VehicleKinematicsInput {
   inputX: number;
   inputY: number;
   dt: number;
+  maxSpeedMult?: number;
+  accelMult?: number;
+  fuelBurnMult?: number;
 }
 
 export interface VehicleKinematicsOutput {
@@ -88,6 +255,9 @@ function normalizeAngle(rad: number): number {
 export function stepVehicleKinematics(input: VehicleKinematicsInput): VehicleKinematicsOutput {
   const dt = Math.max(0, Math.min(0.1, input.dt));
   let { angle, vx, vy, fuel } = input;
+  const maxSpeed = VEHICLE_MAX_SPEED * Math.max(0.5, input.maxSpeedMult ?? 1);
+  const accel = VEHICLE_ACCEL * Math.max(0.5, input.accelMult ?? 1);
+  const fuelBurnMult = Math.max(0.35, Math.min(2, input.fuelBurnMult ?? 1));
 
   if (fuel <= 0) {
     const curSpeed = Math.hypot(vx, vy);
@@ -119,20 +289,21 @@ export function stepVehicleKinematics(input: VehicleKinematicsInput): VehicleKin
     }
 
     // Blend existing momentum smoothly toward desired velocity for grippy, weighty steering
-    const targetSpeed = VEHICLE_MAX_SPEED * throttle;
+    const targetSpeed = maxSpeed * throttle;
     const targetVx = Math.cos(angle) * targetSpeed;
     const targetVy = Math.sin(angle) * targetSpeed;
-    const blend = Math.min(1, (VEHICLE_ACCEL / VEHICLE_MAX_SPEED) * dt * 2.2);
+    const blend = Math.min(1, (accel / maxSpeed) * dt * 2.2);
     vx += (targetVx - vx) * blend;
     vy += (targetVy - vy) * blend;
 
     const speed = Math.hypot(vx, vy);
-    if (speed > VEHICLE_MAX_SPEED) {
-      vx = (vx / speed) * VEHICLE_MAX_SPEED;
-      vy = (vy / speed) * VEHICLE_MAX_SPEED;
+    if (speed > maxSpeed) {
+      vx = (vx / speed) * maxSpeed;
+      vy = (vy / speed) * maxSpeed;
     }
 
-    const burnRate = VEHICLE_FUEL_BURN_IDLE + VEHICLE_FUEL_BURN_DRIVE * (0.45 + 0.55 * throttle);
+    const burnRate =
+      (VEHICLE_FUEL_BURN_IDLE + VEHICLE_FUEL_BURN_DRIVE * (0.45 + 0.55 * throttle)) * fuelBurnMult;
     fuel = Math.max(0, fuel - burnRate * dt);
   } else {
     const curSpeed = Math.hypot(vx, vy);
@@ -140,7 +311,7 @@ export function stepVehicleKinematics(input: VehicleKinematicsInput): VehicleKin
     const ratio = curSpeed > 0.001 ? nextSpeed / curSpeed : 0;
     vx *= ratio;
     vy *= ratio;
-    fuel = Math.max(0, fuel - VEHICLE_FUEL_BURN_IDLE * dt);
+    fuel = Math.max(0, fuel - VEHICLE_FUEL_BURN_IDLE * fuelBurnMult * dt);
   }
 
   const finalSpeed = Math.hypot(vx, vy);
@@ -163,6 +334,11 @@ export interface VehicleRamResult {
   fuelCost: number;
 }
 
+export interface VehicleRamOptions {
+  bossDamageMult?: number;
+  fuelCostMult?: number;
+}
+
 /**
  * Evaluates ramming impact when a driven car strikes a zombie.
  * Standard/specialty zombies die immediately on high-speed impact; Boss zombies take heavy chunk damage.
@@ -170,20 +346,26 @@ export interface VehicleRamResult {
 export function computeVehicleRamDamage(
   speed: number,
   isBoss: boolean,
-  zombieMaxHp: number
+  zombieMaxHp: number,
+  opts?: VehicleRamOptions
 ): VehicleRamResult {
   if (speed < VEHICLE_RAM_MIN_SPEED) {
     return { canRam: false, damage: 0, instantKill: false, knockbackSpeed: 0, fuelCost: 0 };
   }
 
-  const speedFactor = Math.min(1.35, speed / VEHICLE_MAX_SPEED);
+  const bossDamageMult = Math.max(0.5, opts?.bossDamageMult ?? 1);
+  const fuelCostMult = Math.max(0.3, opts?.fuelCostMult ?? 1);
+  const speedFactor = Math.min(1.65, speed / VEHICLE_MAX_SPEED);
   if (isBoss) {
     return {
       canRam: true,
-      damage: Math.max(85, Math.round(zombieMaxHp * 0.22 * (0.75 + 0.35 * speedFactor))),
+      damage: Math.max(
+        85,
+        Math.round(zombieMaxHp * 0.22 * (0.75 + 0.35 * speedFactor) * bossDamageMult)
+      ),
       instantKill: false,
       knockbackSpeed: 340 + speed * 0.45,
-      fuelCost: VEHICLE_FUEL_BURN_RAM * 2.2,
+      fuelCost: Number((VEHICLE_FUEL_BURN_RAM * 2.2 * fuelCostMult).toFixed(3)),
     };
   }
 
@@ -192,6 +374,6 @@ export function computeVehicleRamDamage(
     damage: Math.max(999, Math.ceil(zombieMaxHp * 4)),
     instantKill: true,
     knockbackSpeed: 420 + speed * 0.55,
-    fuelCost: VEHICLE_FUEL_BURN_RAM,
+    fuelCost: Number((VEHICLE_FUEL_BURN_RAM * fuelCostMult).toFixed(3)),
   };
 }
