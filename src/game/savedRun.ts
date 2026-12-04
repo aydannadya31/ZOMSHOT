@@ -13,7 +13,7 @@ import {
   type WeaponLevelsMap,
 } from './arsenal';
 import { isValidGameMapId, type GameMapId } from './maps';
-import { DEFAULT_ROUND_DURATION, MAX_LIVES, MAX_UPGRADE_LEVEL } from './rules';
+import { DEFAULT_ROUND_DURATION, MAX_LIVES, MAX_UPGRADE_LEVEL, isValidHunterId } from './rules';
 import type { HunterId, UpgradeLevels } from './types';
 
 export interface SavedRunSnapshot {
@@ -74,7 +74,7 @@ export function sanitizeSavedRunSnapshot(raw: unknown): SavedRunSnapshot | null 
   }
 
   const mapId: GameMapId = isValidGameMapId(r.mapId) ? r.mapId : 'standard';
-  const hunterId: HunterId = r.hunterId === 'female' ? 'female' : 'male';
+  const hunterId: HunterId = isValidHunterId(r.hunterId) ? r.hunterId : 'male';
 
   const weaponLevels = createInitialWeaponLevels();
   if (r.weaponLevels && typeof r.weaponLevels === 'object') {

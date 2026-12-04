@@ -1,9 +1,10 @@
-import React from 'react';
-import { Crosshair, Shield, ShoppingBag } from 'lucide-react';
+import React, { useState } from 'react';
+import { ChevronRight, Crosshair, Shield, ShoppingBag, Users } from 'lucide-react';
+import { HUNTER_SHOWCASE_IMAGES } from '../game/hunterMedia';
 import { OUTFIT_MAP, WEAPON_MAP } from '../game/arsenal';
+import { HUNTER_DOSSIERS } from '../game/hunters';
 import type { Translations } from '../game/i18n';
 import {
-  HUNTER_PROFILES,
   MAX_DIAMONDS,
   MAX_STARS,
   MAX_UPGRADE_LEVEL,
@@ -19,12 +20,13 @@ import type { HudSnapshot, HunterId, UpgradeKey } from '../game/types';
 import { HoldRepeatButton } from './HoldRepeatButton';
 import { CoinIcon, UpgradeIcon } from './Icons';
 
+
 interface ShopModalProps {
   hud: HudSnapshot;
   portraits: Record<HunterId, string | null>;
   t: Translations;
   language: GameLanguage;
-  onSelectHunter: (hunterId: HunterId) => void;
+  onOpenCharacterSelect: () => void;
   onOpenArsenal: (tab?: 'weapons' | 'outfits') => void;
   onOpenMarket: () => void;
   onBuy: (key: UpgradeKey) => boolean | void;
@@ -32,7 +34,6 @@ interface ShopModalProps {
 }
 
 const UPGRADE_ORDER: UpgradeKey[] = ['weapon', 'health', 'speed', 'shield'];
-const HUNTER_IDS: HunterId[] = ['male', 'female'];
 
 const ACCENT_BY_KEY: Record<UpgradeKey, { bar: string; border: string; text: string }> = {
   weapon: { bar: 'bg-[#e87f35]', border: 'border-[#6e4526]', text: 'text-[#f2a663]' },
@@ -46,17 +47,21 @@ export function ShopModal({
   portraits,
   t,
   language,
-  onSelectHunter,
+  onOpenCharacterSelect,
   onOpenArsenal,
   onOpenMarket,
   onBuy,
   onContinue,
 }: ShopModalProps) {
+  const [showcaseFailed, setShowcaseFailed] = useState<Record<string, boolean>>({});
   const nextRound = hud.round + 1;
   const nextIsBoss = isBossRound(nextRound);
   const isTr = language === 'tr';
   const activeWeapon = WEAPON_MAP[hud.equippedWeaponId];
   const activeOutfit = OUTFIT_MAP[hud.equippedOutfitId];
+  const activeDossier = HUNTER_DOSSIERS[hud.hunterId];
+  const activeShowcase = HUNTER_SHOWCASE_IMAGES[hud.hunterId];
+  const activePortrait = portraits[hud.hunterId];
   const maxedCount = countMaxedUpgrades(hud.upgrades);
   const allFourMaxed = maxedCount >= 4;
 
@@ -153,12 +158,23 @@ export function ShopModal({
           </div>
         </div>
 
-        {/* Pre-Round Warrior Switcher (Kaan & Elif ONLY) + Arsenal (Weapons & Outfits) Quick Access */}
+        {/* Pre-Round Character Selection Entry + Arsenal (Weapons & Outfits) Quick Access */}
         <div className="px-4 py-2.5 sm:px-6 bg-[#15181a] border-b border-[#2a2723]">
           <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-            <span className="text-[11px] font-semibold uppercase tracking-widest text-[#b5aa98]">
-              {t.chooseNextHunter} ({t.roundLabel} {nextRound})
-            </span>
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="text-[11px] font-semibold uppercase tracking-widest text-[#b5aa98] shrink-0">
+                {t.chooseNextHunter} ({t.roundLabel} {nextRound})
+              </span>
+              <span className="text-[#5e564a] text-[10px]" aria-hidden="true">
+                ·
+              </span>
+              <span
+                data-testid="shop-upcoming-hunters-note"
+                className="text-[11px] font-medium text-[#f09e54] truncate"
+              >
+                {isTr ? 'Yeni karakterler yakında' : 'New characters coming soon'}
+              </span>
+            </div>
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
@@ -184,52 +200,54 @@ export function ShopModal({
               </button>
             </div>
           </div>
-          <div className="grid grid-cols-2 gap-2">
-            {HUNTER_IDS.map((id) => {
-              const profile = HUNTER_PROFILES[id];
-              const selected = hud.hunterId === id;
-              const portrait = portraits[id];
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  data-testid={`shop-hunter-${id}`}
-                  aria-pressed={selected}
-                  onClick={() => onSelectHunter(id)}
-                  className={`min-h-[48px] px-2.5 py-1.5 rounded-md border text-left flex items-center gap-2 transition-colors cursor-pointer ${
-                    selected
-                      ? 'bg-[#28241d] border-[#e8a948] shadow-[0_0_0_1px_rgba(232,169,72,0.35)]'
-                      : 'bg-[#1a1e21] border-[#33302b] hover:border-[#63594a]'
-                  }`}
-                >
-                  <div className="w-9 h-9 rounded bg-[#111315] border border-[#38332b] flex items-center justify-center overflow-hidden shrink-0">
-                    {portrait ? (
-                      <img src={portrait} alt={profile.name} className="w-8 h-8 object-contain" />
-                    ) : (
-                      <span className="font-display text-sm font-bold text-[#c7beae]">
-                        {profile.name[0]}
-                      </span>
-                    )}
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center justify-between gap-1">
-                      <span className="font-display text-base font-bold tracking-wide text-[#f5edd8] leading-none">
-                        {profile.name}
-                      </span>
-                      {selected && (
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-[#f5c851]">
-                          {t.activeBadge}
-                        </span>
-                      )}
-                    </div>
-                    <div className="text-[11px] text-[#a89e8c] truncate mt-0.5">
-                      {t.hunterWeapon[id]} · {t.hunterPerk[id]}
-                    </div>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
+
+          <button
+            type="button"
+            data-testid="shop-open-character-select-btn"
+            onClick={onOpenCharacterSelect}
+            className="group w-full min-h-[56px] px-3 py-2 rounded-md border border-[#e8a948]/80 hover:border-[#ffc46b] bg-[#211e19] hover:bg-[#2a251d] text-left flex items-center gap-3 transition-colors cursor-pointer"
+          >
+            <div className="w-10 h-12 rounded bg-[#111315] border border-[#6e522c] flex items-center justify-center overflow-hidden shrink-0">
+              {!showcaseFailed[hud.hunterId] ? (
+                <img
+                  src={activeShowcase}
+                  alt={activeDossier.name}
+                  referrerPolicy="no-referrer"
+                  onError={() =>
+                    setShowcaseFailed((prev) => ({ ...prev, [hud.hunterId]: true }))
+                  }
+                  className="w-full h-full object-cover object-top"
+                  draggable={false}
+                />
+              ) : activePortrait ? (
+                <img
+                  src={activePortrait}
+                  alt={activeDossier.name}
+                  className="w-9 h-9 object-contain"
+                  style={{ imageRendering: 'pixelated' }}
+                />
+              ) : (
+                <Users className="w-5 h-5 text-[#c7beae]" />
+              )}
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="flex items-baseline gap-2 min-w-0">
+                <span className="font-display text-lg font-bold tracking-wide text-[#f5edd8] leading-none truncate">
+                  {activeDossier.name}
+                </span>
+                <span className="text-xs text-[#b5aa98] truncate">
+                  {isTr ? activeDossier.roleTr : activeDossier.roleEn}
+                </span>
+              </div>
+              <div className="text-xs text-[#e0b05e] truncate mt-0.5">
+                {t.hunterWeapon[hud.hunterId]} · {t.hunterPerk[hud.hunterId]}
+              </div>
+            </div>
+            <div className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-[#2d2417] group-hover:bg-[#3d301e] border border-[#7a5b32] text-xs font-bold uppercase tracking-wider text-[#ffe1a8] transition-colors">
+              <span>{isTr ? 'Karakter Seç & Detay' : 'Change & Inspect'}</span>
+              <ChevronRight className="w-3.5 h-3.5 shrink-0 transition-transform group-hover:translate-x-0.5" />
+            </div>
+          </button>
         </div>
 
         {/* 4 Prestige Upgrade Cards Grid */}

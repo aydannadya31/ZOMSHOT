@@ -669,6 +669,69 @@ test('computeBarricadePlacement centers on clicked/tapped target, auto-orients p
   assert.equal(canPlaceBarricadeAt(clippedEnd, [building]), false);
 });
 
+test('hunter dossiers provide rich TR/EN lore, real base stats, and upcoming character teasers', async () => {
+  const {
+    HUNTER_DOSSIERS,
+    PLAYABLE_HUNTER_ORDER,
+    UPCOMING_HUNTER_TEASERS,
+    getHunterBaseStats,
+  } = await import('./hunters');
+  const { isMaleHunter, isShotgunHunter, isValidHunterId } = await import('./rules');
+
+  assert.deepEqual(PLAYABLE_HUNTER_ORDER, [
+    'male',
+    'female',
+    'female2',
+    'male3',
+    'male2',
+    'female3',
+  ]);
+  assert.ok(UPCOMING_HUNTER_TEASERS.length >= 2);
+
+  for (const id of PLAYABLE_HUNTER_ORDER) {
+    assert.equal(isValidHunterId(id), true);
+    const d = HUNTER_DOSSIERS[id];
+    assert.ok(d.name.length > 0);
+    assert.ok(d.bioTr.length > 40 && d.bioEn.length > 40);
+    assert.ok(d.perkDetailTr.length > 20 && d.perkDetailEn.length > 20);
+    assert.ok(d.strengthsTr.length >= 3 && d.strengthsEn.length >= 3);
+  }
+
+  assert.equal(isValidHunterId('unknown_hunter'), false);
+  assert.equal(isMaleHunter('male'), true);
+  assert.equal(isMaleHunter('male2'), true);
+  assert.equal(isMaleHunter('male3'), true);
+  assert.equal(isMaleHunter('female'), false);
+  assert.equal(isMaleHunter('female2'), false);
+  assert.equal(isMaleHunter('female3'), false);
+  assert.equal(isShotgunHunter('male'), true);
+  assert.equal(isShotgunHunter('male3'), true);
+  assert.equal(isShotgunHunter('female2'), false);
+  assert.equal(isShotgunHunter('male2'), false);
+  assert.equal(isShotgunHunter('female3'), false);
+
+  for (const teaser of UPCOMING_HUNTER_TEASERS) {
+    assert.ok(teaser.codenameTr.length > 0 && teaser.codenameEn.length > 0);
+    assert.ok(teaser.teaserTr.length > 20 && teaser.teaserEn.length > 20);
+  }
+
+  const kaanStats = getHunterBaseStats('male');
+  const elifStats = getHunterBaseStats('female');
+  const asyaStats = getHunterBaseStats('female2');
+  const demirStats = getHunterBaseStats('male3');
+  const tarikStats = getHunterBaseStats('male2');
+  const miraStats = getHunterBaseStats('female3');
+
+  assert.ok(kaanStats.maxShield > elifStats.maxShield);
+  assert.ok(elifStats.moveSpeed > kaanStats.moveSpeed);
+  assert.ok(elifStats.damage > kaanStats.damage);
+  assert.ok(demirStats.maxHp > kaanStats.maxHp && demirStats.maxShield > kaanStats.maxShield);
+  assert.ok(miraStats.moveSpeed > elifStats.moveSpeed);
+  assert.ok(asyaStats.maxHp > elifStats.maxHp && asyaStats.maxShield > elifStats.maxShield);
+  assert.ok(tarikStats.fireRatePerSec > kaanStats.fireRatePerSec);
+});
+
+
 
 
 

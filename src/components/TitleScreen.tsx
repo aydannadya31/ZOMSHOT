@@ -4,6 +4,7 @@ import {
   ArrowUpCircle,
   Award,
   BookmarkCheck,
+  ChevronRight,
   Clock,
   Cloud,
   CloudCheck,
@@ -17,7 +18,9 @@ import {
   Shield,
   ShoppingBag,
   Trophy,
+  Users,
 } from 'lucide-react';
+import { HUNTER_SHOWCASE_IMAGES } from '../game/hunterMedia';
 import {
   formatScorePoints,
   getNextAccountLevelCost,
@@ -43,10 +46,10 @@ import {
   type LeaderboardRow,
 } from '../game/cloudSave';
 import type { ContinuousMissionState } from '../game/continuousMissions';
+import { HUNTER_DOSSIERS, PLAYABLE_HUNTER_ORDER } from '../game/hunters';
 import type { Translations } from '../game/i18n';
 import { getGameMapSpec } from '../game/maps';
 import { formatTl, type MarketProfileState } from '../game/market';
-import { HUNTER_PROFILES } from '../game/rules';
 import type { SavedRunSnapshot } from '../game/savedRun';
 import type { GameLanguage } from '../game/settings';
 import type { HunterId } from '../game/types';
@@ -86,7 +89,7 @@ interface TitleScreenProps {
   leaderboardRefreshing: boolean;
   onSignInGoogle: () => void;
   onSignOutGoogle: () => void;
-  onSelectHunter: (hunterId: HunterId) => void;
+  onOpenCharacterSelect: () => void;
   onEquipOutfit: (outfitId: OutfitId) => void;
   onOpenArsenal: (tab?: 'weapons' | 'outfits') => void;
   onOpenMarket: (tab?: MarketModalTab) => void;
@@ -99,7 +102,6 @@ interface TitleScreenProps {
   onStart: () => void;
 }
 
-const HUNTER_ORDER: HunterId[] = ['male', 'female'];
 
 export function TitleScreen({
   bestScore,
@@ -127,7 +129,7 @@ export function TitleScreen({
   leaderboardRefreshing,
   onSignInGoogle,
   onSignOutGoogle,
-  onSelectHunter,
+  onOpenCharacterSelect,
   onEquipOutfit,
   onOpenArsenal,
   onOpenMarket,
@@ -142,6 +144,10 @@ export function TitleScreen({
   const isTr = language === 'tr';
   const isGoogleUser = isGoogleAuthUser(user);
   const [countdownNowMs, setCountdownNowMs] = useState<number>(() => Date.now());
+  const [showcaseFailed, setShowcaseFailed] = useState<Record<string, boolean>>({});
+  const activeHunterDossier = HUNTER_DOSSIERS[selectedHunter];
+  const activeHunterShowcase = HUNTER_SHOWCASE_IMAGES[selectedHunter];
+  const activeHunterSprite = portraits[selectedHunter];
 
   useEffect(() => {
     setCountdownNowMs(Date.now());
@@ -347,88 +353,95 @@ export function TitleScreen({
             {t.titleSubtitle}
           </p>
 
-          {/* Playable Combat Warriors: ONLY Kaan & Elif */}
+          {/* Character Selection Entry Card (Opens Dedicated CharacterSelectModal) */}
           <div className="mt-2 sm:mt-3 short:mt-1.5 max-w-xl" role="group" aria-label={t.selectCharacter}>
             <div className="flex items-center justify-between gap-2 mb-1">
-              <span className="text-[10px] sm:text-[11px] font-semibold uppercase tracking-[0.12em] text-[#b5aa98] hud-text-shadow">
-                {t.selectCharacter}
-              </span>
-              {equippedTitle ? (
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="text-[10px] sm:text-[11px] font-semibold uppercase tracking-[0.12em] text-[#b5aa98] hud-text-shadow shrink-0">
+                  {t.selectCharacter}
+                </span>
+                <span className="text-[#5e564a] text-[10px]" aria-hidden="true">
+                  ·
+                </span>
+                <span
+                  data-testid="title-upcoming-hunters-note"
+                  className="text-[10px] sm:text-[11px] font-medium text-[#f09e54] truncate"
+                >
+                  {isTr ? 'Yeni karakterler yakında eklenecek' : 'New characters coming soon'}
+                </span>
+              </div>
+              {equippedTitle && (
                 <button
                   type="button"
                   data-testid="title-equipped-title"
                   onClick={onOpenAchievements}
-                  className="inline-flex items-center gap-1 text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-[#ffd966] hover:text-[#ffea9e] cursor-pointer transition-colors"
+                  className="inline-flex items-center gap-1 text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-[#ffd966] hover:text-[#ffea9e] cursor-pointer transition-colors shrink-0"
                 >
                   <Crown className="w-3 h-3 shrink-0" />
                   <span>{equippedTitle.label}</span>
                 </button>
-              ) : (
-                <span className="text-[10px] sm:text-[11px] text-[#9b907f]">{t.huntersTab}</span>
               )}
             </div>
 
-            <div className="grid grid-cols-2 gap-1.5 sm:gap-2.5" data-testid="playable-hunters-grid">
-              {HUNTER_ORDER.map((id) => {
-                const profile = HUNTER_PROFILES[id];
-                const isSelected = selectedHunter === id;
-                const portraitUrl = portraits[id];
+            <button
+              type="button"
+              data-testid="open-character-select-btn"
+              onClick={onOpenCharacterSelect}
+              className="group w-full min-h-[60px] sm:min-h-[72px] short:min-h-[54px] text-left rounded-md p-2 sm:p-2.5 flex items-center gap-2.5 sm:gap-3 bg-[#171b1f]/94 hover:bg-[#1f252a]/96 active:scale-[0.99] border border-[#f09e54]/80 hover:border-[#ffb670] shadow-[0_8px_22px_rgba(0,0,0,0.65)] transition-all cursor-pointer"
+            >
+              <div className="w-11 h-14 sm:w-13 sm:h-16 short:w-10 short:h-12 rounded bg-[#0e1114] border border-[#6e4f2f] shrink-0 overflow-hidden flex items-center justify-center">
+                {!showcaseFailed[selectedHunter] ? (
+                  <img
+                    src={activeHunterShowcase}
+                    alt={activeHunterDossier.name}
+                    referrerPolicy="no-referrer"
+                    onError={() =>
+                      setShowcaseFailed((prev) => ({ ...prev, [selectedHunter]: true }))
+                    }
+                    className="w-full h-full object-cover object-top"
+                    draggable={false}
+                  />
+                ) : activeHunterSprite ? (
+                  <img
+                    src={activeHunterSprite}
+                    alt={activeHunterDossier.name}
+                    className="w-full h-full object-contain scale-105"
+                    style={{ imageRendering: 'pixelated' }}
+                    draggable={false}
+                  />
+                ) : (
+                  <Users className="w-5 h-5 text-[#9c9282]" />
+                )}
+              </div>
 
-                return (
-                  <button
-                    key={id}
-                    type="button"
-                    aria-pressed={isSelected}
-                    data-testid={`select-hunter-${id}`}
-                    onClick={() => onSelectHunter(id)}
-                    className={`min-h-[50px] sm:min-h-[64px] short:min-h-[48px] text-left rounded-md p-1.5 sm:p-2.5 flex items-center gap-2 border transition-all cursor-pointer ${
-                      isSelected
-                        ? 'bg-[#23272c]/95 border-[#f09e54] shadow-[0_6px_18px_rgba(0,0,0,0.65)]'
-                        : 'bg-[#15191c]/88 border-[#38332c] hover:border-[#665b4c] hover:bg-[#1b2024]/92'
-                    }`}
+              <div className="min-w-0 flex-1">
+                <div className="flex items-baseline gap-2 min-w-0">
+                  <span
+                    data-testid="title-active-hunter-name"
+                    className="font-display text-base sm:text-xl font-bold tracking-wide text-[#f6eedb] leading-none truncate"
                   >
-                    <div
-                      className={`w-9 h-10 sm:w-11 sm:h-12 short:w-8 short:h-9 rounded shrink-0 flex items-center justify-center overflow-hidden border ${
-                        isSelected
-                          ? 'bg-[#121518] border-[#785432]'
-                          : 'bg-[#101315] border-[#282622]'
-                      }`}
-                    >
-                      {portraitUrl ? (
-                        <img
-                          src={portraitUrl}
-                          alt={profile.name}
-                          className="w-full h-full object-contain scale-105"
-                          style={{ imageRendering: 'pixelated' }}
-                          draggable={false}
-                        />
-                      ) : (
-                        <div className="w-5 h-7 rounded-sm bg-[#272c30]" aria-hidden="true" />
-                      )}
-                    </div>
+                    {activeHunterDossier.name}
+                  </span>
+                  <span className="text-[11px] sm:text-xs font-medium text-[#b5aa98] truncate">
+                    {isTr ? activeHunterDossier.roleTr : activeHunterDossier.roleEn}
+                  </span>
+                </div>
+                <div className="mt-1 text-[10px] sm:text-xs font-medium text-[#e8b454] truncate">
+                  {t.hunterWeapon[selectedHunter]} · {t.hunterPerk[selectedHunter]}
+                </div>
+                <div className="hidden sm:block short:hidden mt-0.5 text-[11px] text-[#9e9585] truncate">
+                  {isTr
+                    ? `${PLAYABLE_HUNTER_ORDER.length} aktif karakter · Detaylı görünüm & bilgi için tıkla · Yeni karakterler yolda`
+                    : `${PLAYABLE_HUNTER_ORDER.length} active hunters · Click for full details & showcase · More coming soon`}
+                </div>
+              </div>
 
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center justify-between gap-1">
-                        <span className="font-display text-sm sm:text-base lg:text-lg font-bold tracking-wide text-[#f6eedb] leading-none truncate">
-                          {profile.name}
-                        </span>
-                        {isSelected && (
-                          <span className="text-[9px] sm:text-[10px] font-bold uppercase tracking-wider text-[#f2b35e] shrink-0">
-                            {t.selectedBadge}
-                          </span>
-                        )}
-                      </div>
-                      <div className="mt-0.5 text-[10px] sm:text-[11px] font-semibold text-[#d4a359] truncate">
-                        {t.hunterWeapon[id]}
-                      </div>
-                      <div className="hidden sm:block short:hidden text-[10px] text-[#a69d8c] truncate">
-                        {t.hunterPerk[id]}
-                      </div>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
+              <div className="shrink-0 flex items-center gap-1 px-2 sm:px-2.5 py-1.5 rounded bg-[#2a2219] group-hover:bg-[#382c1f] border border-[#785432] text-[10px] sm:text-xs font-bold uppercase tracking-wider text-[#ffd8a8] transition-colors">
+                <Users className="w-3.5 h-3.5 shrink-0 hidden sm:block" />
+                <span>{isTr ? 'Karakterler' : 'Hunters'}</span>
+                <ChevronRight className="w-3.5 h-3.5 shrink-0 transition-transform group-hover:translate-x-0.5" />
+              </div>
+            </button>
 
             {/* Compact Starter Loadout Strip: Active Weapon + Warrior Outfit Selector */}
             <div

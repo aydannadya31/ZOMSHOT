@@ -388,8 +388,18 @@ export function computeWeaponCombatStats(
   const spec = WEAPON_MAP[weaponId] ?? WEAPONS_CATALOG[0];
   const lv = Math.max(1, Math.min(MAX_WEAPON_UPGRADE_LEVEL, weaponLevel || 1));
   const globalBonusMult = 1 + Math.max(0, globalWeaponUpgradeLevel - 1) * 0.06;
-  const hunterDamageMult = hunterId === 'male' ? 1.05 : 1.0;
-  const hunterFireMult = hunterId === 'female' ? 0.94 : 1.0;
+  const hunterDamageMult =
+    hunterId === 'male' || hunterId === 'male3'
+      ? 1.05
+      : hunterId === 'female2'
+        ? 1.04
+        : 1.0;
+  const hunterFireMult =
+    hunterId === 'female3'
+      ? 0.91
+      : hunterId === 'female' || hunterId === 'male2'
+        ? 0.94
+        : 1.0;
 
   let damage = Math.round((spec.baseDamage + (lv - 1) * spec.damagePerLevel) * globalBonusMult * hunterDamageMult);
   let fireInterval = Math.max(

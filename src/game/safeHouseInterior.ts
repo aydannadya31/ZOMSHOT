@@ -1,5 +1,5 @@
 import type { GameMapId } from './maps';
-import { MAX_TOTAL_UPGRADE_LEVEL } from './rules';
+import { MAX_TOTAL_UPGRADE_LEVEL, isMaleHunter } from './rules';
 import type {
   HouseInteriorSession,
   HouseLootSpot,
@@ -411,7 +411,7 @@ function hashString(input: string): number {
  * Male hunter (Kaan) -> Female survivors; Female hunter (Elif) -> Male survivors.
  */
 export function getOppositeGenderSurvivors(hunterId: HunterId): HouseSurvivorProfile[] {
-  return hunterId === 'male' ? FEMALE_SURVIVORS : MALE_SURVIVORS;
+  return isMaleHunter(hunterId) ? FEMALE_SURVIVORS : MALE_SURVIVORS;
 }
 
 /**

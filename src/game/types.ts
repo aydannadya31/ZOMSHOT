@@ -14,7 +14,7 @@ export type GamePhase = 'title' | 'playing' | 'time_freeze' | 'shop' | 'paused' 
 
 export type UpgradeKey = 'weapon' | 'health' | 'speed' | 'shield';
 
-export type HunterId = 'male' | 'female';
+export type HunterId = 'male' | 'female' | 'female2' | 'male3' | 'male2' | 'female3';
 
 export type ZombieGender = 'male' | 'female';
 

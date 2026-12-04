@@ -1,3 +1,7 @@
+import asyaSheetUrl from '../assets/images/hunter_asya_sheet_1796311970980.jpg';
+import demirSheetUrl from '../assets/images/hunter_demir_sheet_1796311972847.jpg';
+import tarikSheetUrl from '../assets/images/hunter_tarik_sheet_1796311974982.jpg';
+import miraSheetUrl from '../assets/images/hunter_mira_sheet_1796311975838.jpg';
 import {
   CHRONO_WATCH_IMAGE,
   VEHICLES_CATALOG,
@@ -37,6 +41,10 @@ export interface SpriteBank {
 const HUNTER_SHEETS: Record<HunterId, string> = {
   male: './assets/aistudio/avc__d00e59ee.jfif',
   female: './assets/aistudio/bayan_avc__7302ef9a.jfif',
+  female2: asyaSheetUrl,
+  male3: demirSheetUrl,
+  male2: tarikSheetUrl,
+  female3: miraSheetUrl,
 };
 
 const ZOMBIE_SHEETS: Record<ZombieGender, string> = {
@@ -592,6 +600,10 @@ function buildFallbackDirections(
 function buildFallbackBank(): SpriteBank {
   const maleHunterFb = createFallbackSprite('#3e4e38', '#d4a17e', true);
   const femaleHunterFb = createFallbackSprite('#374b3e', '#deb292', true);
+  const female2HunterFb = createFallbackSprite('#465242', '#d9a787', true);
+  const male3HunterFb = createFallbackSprite('#5c412d', '#cfa080', true);
+  const male2HunterFb = createFallbackSprite('#45513c', '#d1a07e', true);
+  const female3HunterFb = createFallbackSprite('#4f573d', '#deb192', true);
 
   const palette: Record<ZombieArchetype, [string, string]> = {
     walker: ['#3d4a3a', '#7c8f76'],
@@ -615,11 +627,19 @@ function buildFallbackBank(): SpriteBank {
     hunters: {
       male: buildFallbackDirections(maleHunterFb, 'hunter'),
       female: buildFallbackDirections(femaleHunterFb, 'hunter'),
+      female2: buildFallbackDirections(female2HunterFb, 'hunter'),
+      male3: buildFallbackDirections(male3HunterFb, 'hunter'),
+      male2: buildFallbackDirections(male2HunterFb, 'hunter'),
+      female3: buildFallbackDirections(female3HunterFb, 'hunter'),
     },
     customHunters: {},
     hunterPortraits: {
       male: null,
       female: null,
+      female2: null,
+      male3: null,
+      male2: null,
+      female3: null,
     },
     zombies: {
       male: makeZombieFallback(),
@@ -1021,6 +1041,215 @@ function mapHunterSheet(
   };
 }
 
+/**
+ * Extracts a single cell from a clean 3x3 generated hunter turnaround sheet (black, dark charcoal,
+ * or pure white background) using corner-sampled border BFS + anti-halo feathering.
+ */
+function extractAdaptiveGridCell(
+  img: HTMLImageElement,
+  col: number,
+  row: number
+): ProcessedSprite {
+  const cellW = Math.floor(img.naturalWidth / 3);
+  const cellH = Math.floor(img.naturalHeight / 3);
+  const padX = Math.max(4, Math.floor(cellW * 0.03));
+  const padY = Math.max(4, Math.floor(cellH * 0.02));
+  const cropW = Math.max(16, cellW - padX * 2);
+  const cropH = Math.max(16, cellH - padY * 2);
+  const sx = col * cellW + padX;
+  const sy = row * cellH + padY;
+
+  const rawCanvas = document.createElement('canvas');
+  rawCanvas.width = cropW;
+  rawCanvas.height = cropH;
+  const rctx = rawCanvas.getContext('2d', { willReadFrequently: true })!;
+  rctx.drawImage(img, sx, sy, cropW, cropH, 0, 0, cropW, cropH);
+
+  const imageData = rctx.getImageData(0, 0, cropW, cropH);
+  const data = imageData.data;
+  const total = cropW * cropH;
+
+  // Sample 4 cell corners to auto-detect dark vs pure-white backdrop
+  const cornerCoords = [
+    [2, 2],
+    [cropW - 3, 2],
+    [2, cropH - 3],
+    [cropW - 3, cropH - 3],
+  ];
+  let sumR = 0;
+  let sumG = 0;
+  let sumB = 0;
+  for (const [cx, cy] of cornerCoords) {
+    const o = (cy * cropW + cx) * 4;
+    sumR += data[o];
+    sumG += data[o + 1];
+    sumB += data[o + 2];
+  }
+  const bgR = sumR / 4;
+  const bgG = sumG / 4;
+  const bgB = sumB / 4;
+  const bgLum = 0.299 * bgR + 0.587 * bgG + 0.114 * bgB;
+  const isLightBg = bgLum > 180;
+
+  const isBgPixel = (idx: number) => {
+    const o = idx * 4;
+    const r = data[o];
+    const g = data[o + 1];
+    const b = data[o + 2];
+    const maxC = Math.max(r, g, b);
+    const minC = Math.min(r, g, b);
+    const sat = maxC - minC;
+    const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+    if (isLightBg) {
+      return lum > 226 && sat < 24;
+    }
+    const dist = Math.abs(r - bgR) + Math.abs(g - bgG) + Math.abs(b - bgB);
+    return dist < 48 && lum < 44 && sat < 18;
+  };
+
+  const visited = new Uint8Array(total);
+  const queue = new Int32Array(total);
+  let qHead = 0;
+  let qTail = 0;
+
+  const push = (x: number, y: number) => {
+    const idx = y * cropW + x;
+    if (!visited[idx] && isBgPixel(idx)) {
+      visited[idx] = 1;
+      queue[qTail++] = idx;
+    }
+  };
+
+  for (let x = 0; x < cropW; x++) {
+    push(x, 0);
+    push(x, cropH - 1);
+  }
+  for (let y = 0; y < cropH; y++) {
+    push(0, y);
+    push(cropW - 1, y);
+  }
+
+  while (qHead < qTail) {
+    const idx = queue[qHead++];
+    data[idx * 4 + 3] = 0;
+    const x = idx % cropW;
+    const y = (idx - x) / cropW;
+    if (x > 0) push(x - 1, y);
+    if (x < cropW - 1) push(x + 1, y);
+    if (y > 0) push(x, y - 1);
+    if (y < cropH - 1) push(x, y + 1);
+  }
+
+  // Strip 1px anti-aliasing halo on light-background sheets (e.g., Tarik's white studio sheet)
+  if (isLightBg) {
+    const snap = new Uint8Array(total);
+    for (let i = 0; i < total; i++) snap[i] = data[i * 4 + 3];
+    for (let y = 1; y < cropH - 1; y++) {
+      for (let x = 1; x < cropW - 1; x++) {
+        const idx = y * cropW + x;
+        if (snap[idx] === 0) continue;
+        const touchesBg =
+          snap[idx - 1] === 0 ||
+          snap[idx + 1] === 0 ||
+          snap[idx - cropW] === 0 ||
+          snap[idx + cropW] === 0;
+        if (!touchesBg) continue;
+        const o = idx * 4;
+        const r = data[o];
+        const g = data[o + 1];
+        const b = data[o + 2];
+        const sat = Math.max(r, g, b) - Math.min(r, g, b);
+        const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+        if (lum > 185 && sat < 28) {
+          data[o + 3] = 0;
+        }
+      }
+    }
+  }
+
+  // Subtle brightness/clarity lift so all hunters read sharply on dark streets
+  for (let i = 0; i < total; i++) {
+    const o = i * 4;
+    if (data[o + 3] === 0) continue;
+    data[o] = Math.min(255, Math.round(data[o] * 1.12 + 5));
+    data[o + 1] = Math.min(255, Math.round(data[o + 1] * 1.12 + 5));
+    data[o + 2] = Math.min(255, Math.round(data[o + 2] * 1.1 + 4));
+  }
+
+  rctx.putImageData(imageData, 0, 0);
+
+  let minX = cropW;
+  let minY = cropH;
+  let maxX = 0;
+  let maxY = 0;
+  for (let y = 0; y < cropH; y++) {
+    for (let x = 0; x < cropW; x++) {
+      if (data[(y * cropW + x) * 4 + 3] > 24) {
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+    }
+  }
+
+  if (maxX <= minX || maxY <= minY) {
+    minX = 0;
+    minY = 0;
+    maxX = cropW - 1;
+    maxY = cropH - 1;
+  }
+
+  const bw = maxX - minX + 1;
+  const bh = maxY - minY + 1;
+  const outScale = Math.min(1, 118 / bh);
+  const outW = Math.max(16, Math.round(bw * outScale) + 4);
+  const outH = Math.max(16, Math.round(bh * outScale) + 4);
+
+  const outCanvas = document.createElement('canvas');
+  outCanvas.width = outW;
+  outCanvas.height = outH;
+  const octx = outCanvas.getContext('2d', { willReadFrequently: true })!;
+  octx.drawImage(rawCanvas, minX, minY, bw, bh, 2, 2, outW - 4, outH - 4);
+
+  return { canvas: outCanvas, width: outW, height: outH, footY: 0.92 };
+}
+
+function mapGeneratedHunterSheet(img: HTMLImageElement): {
+  dirs: Record<Direction8, ProcessedSprite[]>;
+  portraitUrl: string;
+} {
+  const c00 = extractAdaptiveGridCell(img, 0, 0); // SE (front-right)
+  const c10 = extractAdaptiveGridCell(img, 1, 0); // S  (front)
+  const c20 = extractAdaptiveGridCell(img, 2, 0); // SW (front-left)
+  const c01 = extractAdaptiveGridCell(img, 0, 1); // E  (right profile)
+  const c21 = extractAdaptiveGridCell(img, 2, 1); // W  (left profile)
+  const c02 = extractAdaptiveGridCell(img, 0, 2); // NE (back-right)
+  const c12 = extractAdaptiveGridCell(img, 1, 2); // N  (back)
+  const c22 = extractAdaptiveGridCell(img, 2, 2); // NW (back-left)
+
+  const basePoses: Record<Direction8, ProcessedSprite> = {
+    S: c10,
+    SE: c00,
+    SW: c20,
+    E: c01,
+    W: c21,
+    NE: c02,
+    N: c12,
+    NW: c22,
+  };
+
+  const dirs = {} as Record<Direction8, ProcessedSprite[]>;
+  for (const d of Object.keys(basePoses) as Direction8[]) {
+    dirs[d] = synthesizeWalkCycle(basePoses[d], d, 'hunter');
+  }
+
+  return {
+    dirs,
+    portraitUrl: c10.canvas.toDataURL('image/png'),
+  };
+}
+
 const ARCHETYPE_TINTS: Record<
   ZombieArchetype,
   { rMul: number; gMul: number; bMul: number; rAdd?: number; gAdd?: number; bAdd?: number } | undefined
@@ -1131,8 +1360,20 @@ export async function loadSpriteBank(): Promise<SpriteBank> {
     bank.zombies.male = mapZombieSheet(maleZombieImg, false);
     bank.zombies.female = mapZombieSheet(femaleZombieImg, true);
 
-    // Load all 10 extra zombie sprites, 15 redesigned vehicles, and Chrono Watch in parallel
+    const extraHunterIds: HunterId[] = ['female2', 'male3', 'male2', 'female3'];
+
+    // Load 4 new playable hunters, 10 extra zombie sprites, 15 redesigned vehicles, weapons, and Chrono Watch in parallel
     await Promise.all([
+      ...extraHunterIds.map(async (hid) => {
+        try {
+          const img = await loadImage(HUNTER_SHEETS[hid]);
+          const mapped = mapGeneratedHunterSheet(img);
+          bank.hunters[hid] = mapped.dirs;
+          bank.hunterPortraits[hid] = mapped.portraitUrl;
+        } catch (err) {
+          console.warn(`Could not load hunter sprite sheet ${hid}:`, err);
+        }
+      }),
       ...EXTRA_ZOMBIE_PATHS.map(async (src, idx) => {
         try {
           const img = await loadImage(src);

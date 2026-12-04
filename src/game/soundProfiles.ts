@@ -170,7 +170,7 @@ export function getWeaponAcousticProfile(
   weaponLevel: number
 ): WeaponAcousticProfile {
   const lvlBonus = Math.min(1, Math.max(0, (weaponLevel - 1) / 14));
-  if (hunterId === 'female') {
+  if (hunterId !== 'male' && hunterId !== 'male3') {
     return {
       crackFreqHz: 3400 - lvlBonus * 450,
       blastStartHz: 2100 - lvlBonus * 260,

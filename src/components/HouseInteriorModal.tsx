@@ -23,6 +23,7 @@ import {
   type SignalReading,
 } from '../game/houseFloorplan';
 import type { Translations } from '../game/i18n';
+import { isMaleHunter } from '../game/rules';
 import type { HouseInteriorSession, HunterId } from '../game/types';
 
 interface HouseInteriorModalProps {
@@ -1671,7 +1672,7 @@ export const HouseInteriorModal: React.FC<HouseInteriorModalProps> = ({
                         {survivor.name}
                       </h3>
                       <p className="text-xs text-[#d6c5ad] mt-0.5">
-                        {survivor.role} · {hunterId === 'male' ? t.femaleSurvivor : t.maleSurvivor}
+                        {survivor.role} · {isMaleHunter(hunterId) ? t.femaleSurvivor : t.maleSurvivor}
                       </p>
                     </div>
                   </div>

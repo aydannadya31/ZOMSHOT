@@ -5,6 +5,7 @@ import { Clock, Play, ScanEye } from 'lucide-react';
 import { AccountLevelModal } from './components/AccountLevelModal';
 import { AchievementsModal } from './components/AchievementsModal';
 import { ArsenalModal } from './components/ArsenalModal';
+import { CharacterSelectModal } from './components/CharacterSelectModal';
 import { GameHUD } from './components/GameHUD';
 import { HouseInteriorModal } from './components/HouseInteriorModal';
 import { MapsModal } from './components/MapsModal';
@@ -90,9 +91,11 @@ import {
 } from './game/market';
 import {
   DEFAULT_ROUND_DURATION,
+  HUNTER_PROFILES,
   MAX_LIVES,
   clearBestScore,
   createInitialUpgrades,
+  isValidHunterId,
   loadBestScore,
 } from './game/rules';
 import {
@@ -280,6 +283,7 @@ export default function App() {
   const [mapsModalOpen, setMapsModalOpen] = useState(false);
   const [achievementsModalOpen, setAchievementsModalOpen] = useState(false);
   const [accountLevelModalOpen, setAccountLevelModalOpen] = useState(false);
+  const [characterModalOpen, setCharacterModalOpen] = useState(false);
   const [pauseSavedFeedback, setPauseSavedFeedback] = useState(false);
   const pausedByArsenalRef = useRef(false);
 
@@ -325,6 +329,10 @@ export default function App() {
   const [hunterPortraits, setHunterPortraits] = useState<Record<HunterId, string | null>>({
     male: null,
     female: null,
+    female2: null,
+    male3: null,
+    male2: null,
+    female3: null,
   });
   const [hud, setHud] = useState<HudSnapshot>(() => ({
     ...INITIAL_HUD,
@@ -813,7 +821,7 @@ export default function App() {
     engine.startLoop();
 
     const hunterParam = params.get('hunter');
-    if (hunterParam === 'male' || hunterParam === 'female') {
+    if (isValidHunterId(hunterParam)) {
       setSelectedHunter(hunterParam);
       engine.setSelectedCharacter(hunterParam, 'default');
     }
@@ -917,6 +925,7 @@ export default function App() {
     setMapsModalOpen(false);
     setAchievementsModalOpen(false);
     setAccountLevelModalOpen(false);
+    setCharacterModalOpen(false);
     pausedByArsenalRef.current = false;
 
     // 4. Sync the wiped progress to cloud if signed in
@@ -1109,6 +1118,7 @@ export default function App() {
     setMarketModal((prev) => ({ ...prev, open: false }));
     setArsenalModal((prev) => ({ ...prev, open: false }));
     setAchievementsModalOpen(false);
+    setCharacterModalOpen(false);
     pausedByArsenalRef.current = false;
     engineRef.current?.setSelectedCharacter(selectedHunter, 'default');
     engineRef.current?.applySettings(settings);
@@ -1182,6 +1192,7 @@ export default function App() {
     setMarketModal((prev) => ({ ...prev, open: false }));
     setMapsModalOpen(false);
     setAccountLevelModalOpen(false);
+    setCharacterModalOpen(false);
     setPauseSavedFeedback(false);
     pausedByArsenalRef.current = false;
     engineRef.current?.setSelectedCharacter(selectedHunter, 'default');
@@ -1207,6 +1218,7 @@ export default function App() {
     setArsenalModal((prev) => ({ ...prev, open: false }));
     setMarketModal((prev) => ({ ...prev, open: false }));
     setMapsModalOpen(false);
+    setCharacterModalOpen(false);
     engineRef.current?.resumePausedRun();
     canvasRef.current?.focus();
   };
@@ -1227,6 +1239,7 @@ export default function App() {
     setArsenalModal((prev) => ({ ...prev, open: false }));
     setMarketModal((prev) => ({ ...prev, open: false }));
     setMapsModalOpen(false);
+    setCharacterModalOpen(false);
     setSelectedHunter(target.hunterId);
     engineRef.current?.applySettings(settings);
     engineRef.current?.loadSavedRun(target);
@@ -1363,7 +1376,7 @@ export default function App() {
           leaderboardRefreshing={leaderboardRefreshing}
           onSignInGoogle={handleSignInGoogle}
           onSignOutGoogle={handleSignOutGoogle}
-          onSelectHunter={handleSelectHunter}
+          onOpenCharacterSelect={() => setCharacterModalOpen(true)}
           onEquipOutfit={handleEquipOutfit}
           onOpenArsenal={handleOpenArsenal}
           onOpenMarket={handleOpenMarket}
@@ -1464,7 +1477,7 @@ export default function App() {
           session={hud.houseInterior}
           hunterId={hud.hunterId}
           playerPortraitUrl={hunterPortraits[hud.hunterId]}
-          playerDisplayName={hud.hunterId === 'male' ? 'Kaan' : 'Elif'}
+          playerDisplayName={HUNTER_PROFILES[hud.hunterId]?.name ?? 'Kaan'}
           coins={hud.coins}
           t={t}
           onSearchSpot={handleSearchHouseSpot}
@@ -1479,7 +1492,7 @@ export default function App() {
           portraits={hunterPortraits}
           t={t}
           language={settings.language}
-          onSelectHunter={handleSelectHunter}
+          onOpenCharacterSelect={() => setCharacterModalOpen(true)}
           onOpenArsenal={handleOpenArsenal}
           onOpenMarket={() => handleOpenMarket('exchange')}
           onBuy={handleBuyUpgrade}
@@ -1570,6 +1583,16 @@ export default function App() {
           language={settings.language}
           onEquipTitle={handleEquipTitle}
           onClose={() => setAchievementsModalOpen(false)}
+        />
+      )}
+
+      {characterModalOpen && (
+        <CharacterSelectModal
+          selectedHunter={phase === 'shop' ? hud.hunterId : selectedHunter}
+          portraits={hunterPortraits}
+          language={settings.language}
+          onSelectHunter={handleSelectHunter}
+          onClose={() => setCharacterModalOpen(false)}
         />
       )}
 

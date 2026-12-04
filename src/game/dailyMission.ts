@@ -1,3 +1,4 @@
+import { isShotgunHunter } from './rules';
 import type { HunterId, ZombieArchetype } from './types';
 
 export type DailyMissionKind =
@@ -253,9 +254,9 @@ export function applyDailyMissionEvent(
 
   switch (event.type) {
     case 'zombie_killed': {
-      if (state.kind === 'shotgun_kills' && !event.fromVehicleRam && event.hunterId === 'male') {
+      if (state.kind === 'shotgun_kills' && !event.fromVehicleRam && isShotgunHunter(event.hunterId)) {
         nextProgress += 1;
-      } else if (state.kind === 'rifle_kills' && !event.fromVehicleRam && event.hunterId === 'female') {
+      } else if (state.kind === 'rifle_kills' && !event.fromVehicleRam && !isShotgunHunter(event.hunterId)) {
         nextProgress += 1;
       } else if (state.kind === 'firearm_kills' && !event.fromVehicleRam) {
         nextProgress += 1;

@@ -45,6 +45,7 @@ import {
 } from './market';
 import { sanitizeSavedRunSnapshot, type SavedRunSnapshot } from './savedRun';
 import { sanitizeGameSettings, type GameSettings } from './settings';
+import { isValidHunterId } from './rules';
 import type { HunterId } from './types';
 
 export interface CloudUserSave {
@@ -231,7 +232,7 @@ export async function loadUserCloudSave(user: User): Promise<CloudUserSave | nul
       highestRound: clampNum(Number(d.highestRound ?? 1), 1, 1000),
       totalKills: clampNum(Number(d.totalKills ?? 0), 0, 10_000_000),
       savedCoins: clampNum(Number(d.savedCoins ?? 0), 0, 10_000_000),
-      selectedHunter: d.selectedHunter === 'female' ? 'female' : 'male',
+      selectedHunter: isValidHunterId(d.selectedHunter) ? d.selectedHunter : 'male',
       characterSkinId: cleanSkinId(d.characterSkinId),
       settings: sanitizeGameSettings({
         language: d.language,
@@ -342,7 +343,7 @@ export function buildUserCloudSavePayload(
   const highestRound = clampNum(input.highestRound, 1, 1000);
   const totalKills = clampNum(input.totalKills, 0, 10_000_000);
   const savedCoins = clampNum(input.savedCoins, 0, 10_000_000);
-  const selectedHunter: HunterId = input.selectedHunter === 'female' ? 'female' : 'male';
+  const selectedHunter: HunterId = isValidHunterId(input.selectedHunter) ? input.selectedHunter : 'male';
   const safeMarket = sanitizeMarketProfile(input.marketProfile ?? createInitialMarketProfile());
   const safeMission = input.continuousMission;
   const rawSavedRun = input.savedRun ? sanitizeSavedRunSnapshot(input.savedRun) : null;

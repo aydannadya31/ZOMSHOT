@@ -290,6 +290,27 @@ export interface HunterProfile {
   perk: string;
 }
 
+export const VALID_HUNTER_IDS: readonly HunterId[] = [
+  'male',
+  'female',
+  'female2',
+  'male3',
+  'male2',
+  'female3',
+];
+
+export function isValidHunterId(val: unknown): val is HunterId {
+  return typeof val === 'string' && (VALID_HUNTER_IDS as readonly string[]).includes(val);
+}
+
+export function isMaleHunter(hunterId: HunterId): boolean {
+  return hunterId === 'male' || hunterId === 'male2' || hunterId === 'male3';
+}
+
+export function isShotgunHunter(hunterId: HunterId): boolean {
+  return hunterId === 'male' || hunterId === 'male3';
+}
+
 export const HUNTER_PROFILES: Record<HunterId, HunterProfile> = {
   male: {
     id: 'male',
@@ -304,6 +325,34 @@ export const HUNTER_PROFILES: Record<HunterId, HunterProfile> = {
     role: 'Keskin Nişancı',
     weaponLabel: 'Keskin Tüfek',
     perk: '+Hız · Delici Yüksek Hasar',
+  },
+  female2: {
+    id: 'female2',
+    name: 'Asya',
+    role: 'Ağır Komando',
+    weaponLabel: 'Zırhlı Karabina',
+    perk: '+15 Can · +15 Kalkan · Delici',
+  },
+  male3: {
+    id: 'male3',
+    name: 'Demir',
+    role: 'Hurda Tankı',
+    weaponLabel: 'Süngülü Pompalı',
+    perk: '+30 Can · +20 Kalkan · Ağır Saçma',
+  },
+  male2: {
+    id: 'male2',
+    name: 'Tarık',
+    role: 'Taktik Korucu',
+    weaponLabel: 'Taktik Karabina',
+    perk: '+10 Can · Seri Atış · Dengeli',
+  },
+  female3: {
+    id: 'female3',
+    name: 'Mira',
+    role: 'Çöl Akıncısı',
+    weaponLabel: 'Akıncı Tüfeği',
+    perk: '+%14 Hız · Çok Seri Delici Atış',
   },
 };
 
@@ -549,18 +598,86 @@ export function computePlayerStats(
   const sExtra = Math.max(0, sTotal - MAX_UPGRADE_LEVEL);
   const shExtra = Math.max(0, shTotal - MAX_UPGRADE_LEVEL);
 
-  const isMarksman = hunterId === 'female';
+  const isMarksman = !isShotgunHunter(hunterId);
 
-  // Keep Lv.1 exact calibration (male=25, female=28) so Rounds 1-7 bullet progression stays exact
+  // Per-hunter base stat calibration (preserving exact Lv.1 Kaan=25 and Elif=28 calibration)
+  const hunterBaseDmg =
+    hunterId === 'female'
+      ? 28
+      : hunterId === 'female2'
+        ? 27
+        : hunterId === 'male3' || hunterId === 'male2'
+          ? 26
+          : 25;
+  const hunterBaseHp =
+    hunterId === 'male3'
+      ? 130
+      : hunterId === 'female2'
+        ? 115
+        : hunterId === 'male2'
+          ? 110
+          : hunterId === 'female3'
+            ? 95
+            : 100;
+  const hunterBaseShield =
+    hunterId === 'male3'
+      ? 55
+      : hunterId === 'female2'
+        ? 50
+        : hunterId === 'male' || hunterId === 'male2'
+          ? 45
+          : 35;
+  const hunterBaseSpeed =
+    hunterId === 'female3'
+      ? 234
+      : hunterId === 'female'
+        ? 220
+        : hunterId === 'male2'
+          ? 212
+          : hunterId === 'female2'
+            ? 208
+            : hunterId === 'male3'
+              ? 194
+              : 205;
+  const hunterBaseFireInterval =
+    hunterId === 'female3'
+      ? 0.37
+      : hunterId === 'male2'
+        ? 0.4
+        : hunterId === 'female2'
+          ? 0.43
+          : hunterId === 'female'
+            ? 0.46
+            : hunterId === 'male3'
+              ? 0.46
+              : 0.44;
+  const hunterBaseBulletSpeed =
+    hunterId === 'female'
+      ? 920
+      : hunterId === 'female3'
+        ? 900
+        : hunterId === 'male2'
+          ? 880
+          : hunterId === 'female2'
+            ? 850
+            : hunterId === 'male3'
+              ? 750
+              : 760;
+
   const wOrbBonus = wM.isUltimate ? 48 : 0;
   const baseDamage =
-    (isMarksman ? 28 + (wBase - 1) * 9 : 25 + (wBase - 1) * 7) +
+    hunterBaseDmg +
+    (wBase - 1) * (isMarksman ? 9 : 7) +
     Math.round(wExtra * (isMarksman ? 4.2 : 3.4)) +
     wOrbBonus;
 
-  const baseFireInterval = isMarksman
-    ? Math.max(0.11, 0.46 - (wBase - 1) * 0.036 - Math.min(0.06, wExtra * 0.0014) - (wM.isUltimate ? 0.02 : 0))
-    : Math.max(0.1, 0.44 - (wBase - 1) * 0.036 - Math.min(0.055, wExtra * 0.0013) - (wM.isUltimate ? 0.02 : 0));
+  const baseFireInterval = Math.max(
+    isMarksman ? 0.1 : 0.1,
+    hunterBaseFireInterval -
+      (wBase - 1) * 0.036 -
+      Math.min(0.06, wExtra * (isMarksman ? 0.0014 : 0.0013)) -
+      (wM.isUltimate ? 0.02 : 0)
+  );
 
   const basePellets = isMarksman
     ? wBase >= 7 ? 3 : wBase >= 4 ? 2 : 1
@@ -578,11 +695,15 @@ export function computePlayerStats(
     : wBase >= 6 ? 2 : wBase >= 4 ? 1 : 0;
   const pierce = basePierce + (wM.tier === 'orb' ? 3 : wM.tier === 'diamond' ? 2 : wM.tier === 'star' ? 1 : 0);
 
-  const maxHp = 100 + (hBase - 1) * 25 + hExtra * 14 + (hM.isUltimate ? 160 : 0);
-  const maxShield = (isMarksman ? 35 : 45) + (shBase - 1) * 25 + shExtra * 14 + (shM.isUltimate ? 140 : 0);
-  const shieldRegenRate = 4 + (shBase - 1) * 2.5 + shExtra * 0.65 + (shM.isUltimate ? 10 : 0);
+  const maxHp = hunterBaseHp + (hBase - 1) * 25 + hExtra * 14 + (hM.isUltimate ? 160 : 0);
+  const maxShield = hunterBaseShield + (shBase - 1) * 25 + shExtra * 14 + (shM.isUltimate ? 140 : 0);
+  const shieldRegenRate =
+    (hunterId === 'male3' || hunterId === 'female2' ? 5 : 4) +
+    (shBase - 1) * 2.5 +
+    shExtra * 0.65 +
+    (shM.isUltimate ? 10 : 0);
   const baseMoveSpeed =
-    (isMarksman ? 220 : 205) + (sBase - 1) * 20 + Math.min(130, Math.round(sExtra * 1.6)) + (sM.isUltimate ? 32 : 0);
+    hunterBaseSpeed + (sBase - 1) * 20 + Math.min(130, Math.round(sExtra * 1.6)) + (sM.isUltimate ? 32 : 0);
 
   // Higher prestige ranks grant passive zombie damage resistance (up to 35% at full Super Orb)
   const totalPrestigeRanks =
@@ -593,7 +714,10 @@ export function computePlayerStats(
   const passiveDamageReduction = Math.min(0.35, totalPrestigeRanks * 0.008);
 
   const weaponNames = isMarksman ? RIFLE_WEAPON_NAMES : SHOTGUN_WEAPON_NAMES;
-  const weaponBaseName = weaponNames[wBase - 1] ?? weaponNames[weaponNames.length - 1];
+  const weaponBaseName =
+    wBase === 1 && hunterId !== 'male' && hunterId !== 'female'
+      ? HUNTER_PROFILES[hunterId].weaponLabel
+      : (weaponNames[wBase - 1] ?? weaponNames[weaponNames.length - 1]);
   const weaponName = wM.isUltimate
     ? 'Süper Küre Silahı'
     : wM.tier === 'diamond'
@@ -611,7 +735,7 @@ export function computePlayerStats(
     fireInterval: weaponBoostActive ? Math.max(0.08, baseFireInterval * 0.72) : baseFireInterval,
     pellets: weaponBoostActive ? Math.min(9, pellets + 1) : pellets,
     spreadRad,
-    bulletSpeed: (isMarksman ? 920 : 760) + (wBase - 1) * 35 + Math.min(260, wExtra * 4),
+    bulletSpeed: hunterBaseBulletSpeed + (wBase - 1) * 35 + Math.min(260, wExtra * 4),
     pierce,
     weaponName,
     passiveDamageReduction,
