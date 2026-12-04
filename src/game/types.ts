@@ -8,7 +8,7 @@ import type {
 } from './arsenal';
 import type { ContinuousMissionState } from './continuousMissions';
 import type { HordeAlertToast, HordeHudState, HordeRewardToast } from './hordeEvent';
-import type { GameMapId } from './maps';
+import type { GameMapId, MapBiomeSystem } from './maps';
 
 export type GamePhase = 'title' | 'playing' | 'time_freeze' | 'shop' | 'paused' | 'gameover';
 
@@ -298,7 +298,17 @@ export type ObstacleArchitecture =
   | 'desert_ruin'
   | 'sand_bunker'
   | 'obsidian_bastion'
-  | 'lava_tower';
+  | 'lava_tower'
+  | 'jungle_banyan'
+  | 'jungle_temple'
+  | 'swamp_shack'
+  | 'cypress_mound'
+  | 'temple_obelisk'
+  | 'pharaoh_sanctum'
+  | 'cavern_stalagmite'
+  | 'crystal_spire'
+  | 'meteor_monolith'
+  | 'alien_hive';
 
 export interface RectObstacle {
   x: number;
@@ -353,6 +363,25 @@ export interface CityProp {
   seed: number;
 }
 
+export type BiomeZoneKind =
+  | 'healing_spring'
+  | 'spirit_wisp'
+  | 'solar_altar'
+  | 'resonance_crystal'
+  | 'plasma_rift';
+
+export interface BiomeInteractiveZone {
+  id: string;
+  kind: BiomeZoneKind;
+  x: number;
+  y: number;
+  radius: number;
+  seed?: number;
+  cooldown: number; // >0 while recharging after activation (for spirit_wisp / plasma_rift)
+  maxCooldown: number;
+  pulsePhase: number;
+}
+
 export interface CityChunk {
   cx: number;
   cy: number;
@@ -361,6 +390,7 @@ export interface CityChunk {
   district: 'avenue' | 'residential' | 'industrial' | 'courtyard';
   obstacles: RectObstacle[];
   props: CityProp[];
+  biomeZones?: BiomeInteractiveZone[];
   roadHorizontal: boolean;
   roadVertical: boolean;
 }
@@ -473,6 +503,14 @@ export interface HudSnapshot {
   mapId: GameMapId;
   mapName: string;
   mapNameEn: string;
+  biomeSystemStatus?: {
+    system: MapBiomeSystem;
+    labelTr: string;
+    labelEn: string;
+    activeBuffTr: string | null;
+    activeBuffEn: string | null;
+    accentColor: string;
+  } | null;
   hasPausedRun: boolean;
   continuousMission: ContinuousMissionState;
   missionToast: DailyMissionToast | null;

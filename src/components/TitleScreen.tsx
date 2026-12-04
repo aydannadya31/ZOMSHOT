@@ -48,7 +48,7 @@ import {
 import type { ContinuousMissionState } from '../game/continuousMissions';
 import { HUNTER_DOSSIERS, PLAYABLE_HUNTER_ORDER } from '../game/hunters';
 import type { Translations } from '../game/i18n';
-import { getGameMapSpec } from '../game/maps';
+import { getGameMapSpec, getPaidGameMaps } from '../game/maps';
 import { formatTl, type MarketProfileState } from '../game/market';
 import type { SavedRunSnapshot } from '../game/savedRun';
 import type { GameLanguage } from '../game/settings';
@@ -612,7 +612,7 @@ export function TitleScreen({
               <Map className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#f2b35e] shrink-0" />
               <span className="truncate">{isTr ? 'Haritalar' : 'Maps'}</span>
               <span className="font-mono-num text-[10px] sm:text-xs text-[#d6c29d]">
-                {unlockedPaidMapsCount}/5
+                {unlockedPaidMapsCount}/{getPaidGameMaps().length}
               </span>
             </button>
 

@@ -36,6 +36,18 @@ test('Firestore blueprint defines private users (with market/maps/savedRun/blood
   assert.ok(props.ownedExtraLives, 'ownedExtraLives must be documented');
   assert.ok(props.unlockedMapIds, 'unlockedMapIds must be documented');
   assert.ok(props.selectedMapId, 'selectedMapId must be documented');
+  for (const wildMapId of [
+    'ancient_jungle',
+    'cursed_swamp',
+    'sunken_temple',
+    'crystal_cavern',
+    'meteor_crater',
+  ]) {
+    assert.ok(
+      Array.isArray(props.selectedMapId.enum) && props.selectedMapId.enum.includes(wildMapId),
+      `firebase-blueprint.json selectedMapId.enum must include ${wildMapId}`
+    );
+  }
   assert.ok(props.missionIndex, 'missionIndex must be documented');
   assert.ok(props.savedRun, 'savedRun native object must be documented');
   assert.equal(props.savedRun.type, 'object', 'savedRun must be stored as a native object, not JSON string');
@@ -89,7 +101,19 @@ test('Firestore security rules enforce strict ownership, legacy-field safe updat
 
   // Market, unlocked maps array guarding, native savedRun, and achievements validation
   assert.match(rules, /function\s+isValidUnlockedMaps/);
-  assert.match(rules, /listVal\.size\(\)\s*<=\s*6/);
+  assert.match(rules, /listVal\.size\(\)\s*<=\s*11/);
+  for (const wildMapId of [
+    'ancient_jungle',
+    'cursed_swamp',
+    'sunken_temple',
+    'crystal_cavern',
+    'meteor_crater',
+  ]) {
+    assert.ok(
+      rules.includes(`'${wildMapId}'`),
+      `firestore.rules isValidMapId must allow ${wildMapId}`
+    );
+  }
   assert.match(rules, /function\s+isValidSavedRun/);
   assert.match(rules, /run\s+is\s+map/);
   assert.match(rules, /data\.ownedExtraLives\s*<=\s*10/);

@@ -89,7 +89,7 @@
         },
         "unlockedMapIds": {
           "type": "array",
-          "description": "Bounded list (1..6) of unlocked arena map IDs including standard and purchased arenas."
+          "description": "Bounded list (1..11) of unlocked arena map IDs including standard, 5 urban arenas, and 5 non-urban wilderness worlds."
         },
         "selectedMapId": {
           "type": "string",
@@ -99,7 +99,12 @@
             "toxic_harbor",
             "frozen_outpost",
             "crimson_desert",
-            "obsidian_citadel"
+            "obsidian_citadel",
+            "ancient_jungle",
+            "cursed_swamp",
+            "sunken_temple",
+            "crystal_cavern",
+            "meteor_crater"
           ],
           "description": "Currently selected playable arena map ID."
         },

@@ -27,6 +27,16 @@ export function getBuildingExtrusionHeight(o: RectObstacle): number {
   if (o.architecture === 'smelter_vat') return 42;
   if (o.architecture === 'ice_bunker' || o.architecture === 'desert_ruin') return 38 + o.floors * 16;
   if (o.architecture === 'lava_tower') return 64 + o.floors * 28;
+  if (o.architecture === 'jungle_banyan') return 58 + o.floors * 18;
+  if (o.architecture === 'jungle_temple') return 46 + o.floors * 22;
+  if (o.architecture === 'swamp_shack') return 44 + o.floors * 16;
+  if (o.architecture === 'cypress_mound') return 54 + o.floors * 18;
+  if (o.architecture === 'temple_obelisk') return 82 + o.floors * 24;
+  if (o.architecture === 'pharaoh_sanctum') return 52 + o.floors * 22;
+  if (o.architecture === 'cavern_stalagmite') return 56 + o.floors * 24;
+  if (o.architecture === 'crystal_spire') return 68 + o.floors * 24;
+  if (o.architecture === 'meteor_monolith') return 64 + o.floors * 24;
+  if (o.architecture === 'alien_hive') return 48 + o.floors * 20;
   return 44 + o.floors * 26;
 }
 
@@ -747,6 +757,376 @@ export class CityRenderer {
       gctx.beginPath();
       gctx.arc(mid, mid, 18, 0, Math.PI * 2);
       gctx.stroke();
+    } else if (this.mapId === 'ancient_jungle') {
+      // ANCIENT JUNGLE: Deep mossy rainforest floor, meandering mud trails, ferns & turquoise jungle brook (ZERO roads/asphalt!)
+      gctx.fillStyle = '#19301c';
+      gctx.fillRect(0, 0, CHUNK_SIZE, CHUNK_SIZE);
+
+      // Organic dappled moss & undergrowth patches
+      for (let i = 0; i < 24; i++) {
+        const px = rand() * CHUNK_SIZE;
+        const py = rand() * CHUNK_SIZE;
+        const rx = 34 + rand() * 68;
+        const ry = 24 + rand() * 52;
+        gctx.fillStyle = i % 3 === 0 ? 'rgba(42, 86, 44, 0.44)' : i % 3 === 1 ? 'rgba(17, 38, 22, 0.45)' : 'rgba(62, 114, 52, 0.24)';
+        gctx.beginPath();
+        gctx.ellipse(px, py, rx, ry, rand() * Math.PI, 0, Math.PI * 2);
+        gctx.fill();
+      }
+
+      // Winding organic jungle dirt footpaths (curved bezier trails connecting N/S/E/W clearings)
+      gctx.lineCap = 'round';
+      gctx.strokeStyle = '#3b2b1d';
+      gctx.lineWidth = 96;
+      gctx.beginPath();
+      gctx.moveTo(0, mid);
+      gctx.bezierCurveTo(CHUNK_SIZE * 0.3, mid - 38, CHUNK_SIZE * 0.7, mid + 38, CHUNK_SIZE, mid);
+      gctx.moveTo(mid, 0);
+      gctx.bezierCurveTo(mid + 34, CHUNK_SIZE * 0.3, mid - 34, CHUNK_SIZE * 0.7, mid, CHUNK_SIZE);
+      gctx.stroke();
+
+      // Lighter packed clay center trail + scattered ancient mossy flagstones
+      gctx.strokeStyle = '#4f3b28';
+      gctx.lineWidth = 58;
+      gctx.stroke();
+
+      // Central circular forest clearing glade
+      const gladeGrad = gctx.createRadialGradient(mid, mid, 18, mid, mid, 134);
+      gladeGrad.addColorStop(0, '#54402b');
+      gladeGrad.addColorStop(0.65, '#3b2c1e');
+      gladeGrad.addColorStop(1, 'rgba(25, 48, 28, 0)');
+      gctx.fillStyle = gladeGrad;
+      gctx.beginPath();
+      gctx.arc(mid, mid, 134, 0, Math.PI * 2);
+      gctx.fill();
+
+      // Ancient mossy temple stepping stones along trails
+      for (let s = 0; s < 26; s++) {
+        const sx = 32 + rand() * (CHUNK_SIZE - 64);
+        const sy = 32 + rand() * (CHUNK_SIZE - 64);
+        gctx.fillStyle = s % 2 === 0 ? 'rgba(116, 130, 102, 0.36)' : 'rgba(72, 140, 74, 0.34)';
+        gctx.beginPath();
+        gctx.ellipse(sx, sy, 8 + rand() * 8, 5 + rand() * 5, rand() * Math.PI, 0, Math.PI * 2);
+        gctx.fill();
+      }
+      // Subtle vine & root tendrils creeping across the jungle floor
+      gctx.strokeStyle = 'rgba(32, 68, 34, 0.65)';
+      gctx.lineWidth = 3;
+      for (let v = 0; v < 10; v++) {
+        const vx = rand() * CHUNK_SIZE;
+        const vy = rand() * CHUNK_SIZE;
+        gctx.beginPath();
+        gctx.moveTo(vx, vy);
+        gctx.quadraticCurveTo(vx + (rand() - 0.5) * 70, vy + (rand() - 0.5) * 70, vx + (rand() - 0.5) * 110, vy + (rand() - 0.5) * 110);
+        gctx.stroke();
+      }
+    } else if (this.mapId === 'cursed_swamp') {
+      // CURSED SWAMP: Deep murky bayou water, mud islets, lily pads & curved raised wooden boardwalk bridges!
+      gctx.fillStyle = '#0d2326';
+      gctx.fillRect(0, 0, CHUNK_SIZE, CHUNK_SIZE);
+
+      // Murky teal-emerald swamp depth currents & algae swirls
+      for (let i = 0; i < 20; i++) {
+        const wx = rand() * CHUNK_SIZE;
+        const wy = rand() * CHUNK_SIZE;
+        const r = 45 + rand() * 75;
+        const wg = gctx.createRadialGradient(wx, wy, 4, wx, wy, r);
+        wg.addColorStop(0, i % 2 === 0 ? 'rgba(26, 78, 76, 0.34)' : 'rgba(8, 22, 26, 0.45)');
+        wg.addColorStop(1, 'rgba(13, 35, 38, 0)');
+        gctx.fillStyle = wg;
+        gctx.beginPath();
+        gctx.arc(wx, wy, r, 0, Math.PI * 2);
+        gctx.fill();
+      }
+
+      // Scattered swamp mud islets beneath corner structures
+      const islets = [
+        { x: 118, y: 112, rx: 94, ry: 82 },
+        { x: 518, y: 114, rx: 92, ry: 80 },
+        { x: 120, y: 514, rx: 92, ry: 82 },
+        { x: 520, y: 516, rx: 94, ry: 82 },
+      ];
+      for (const isl of islets) {
+        gctx.fillStyle = 'rgba(28, 68, 64, 0.52)';
+        gctx.beginPath();
+        gctx.ellipse(isl.x, isl.y, isl.rx + 14, isl.ry + 12, 0.2, 0, Math.PI * 2);
+        gctx.fill();
+        gctx.fillStyle = '#243025';
+        gctx.beginPath();
+        gctx.ellipse(isl.x, isl.y, isl.rx, isl.ry, 0.2, 0, Math.PI * 2);
+        gctx.fill();
+      }
+
+      // Floating lily pads across the bog water
+      for (let l = 0; l < 28; l++) {
+        const lx = 24 + rand() * (CHUNK_SIZE - 48);
+        const ly = 24 + rand() * (CHUNK_SIZE - 48);
+        const lr = 6 + rand() * 7;
+        const gap = rand() * Math.PI * 2;
+        gctx.fillStyle = l % 3 === 0 ? '#2b6e4a' : '#1e523a';
+        gctx.beginPath();
+        gctx.moveTo(lx, ly);
+        gctx.arc(lx, ly, lr, gap + 0.3, gap + Math.PI * 2 - 0.3);
+        gctx.closePath();
+        gctx.fill();
+      }
+
+      // Raised curved wooden boardwalk planks (exact match to isPointInSwampBogWater!)
+      const drawBoardwalkCurve = (horizontal: boolean) => {
+        const step = 12;
+        for (let t = 0; t <= CHUNK_SIZE; t += step) {
+          if (horizontal) {
+            const cy = mid + Math.sin((t / CHUNK_SIZE) * Math.PI * 2) * 34;
+            gctx.fillStyle = '#1a120b';
+            gctx.fillRect(t - 1, cy - 54, step + 1, 108);
+            gctx.fillStyle = (Math.floor(t / step) % 2 === 0) ? '#523c28' : '#453120';
+            gctx.fillRect(t + 1, cy - 50, step - 2, 100);
+            gctx.fillStyle = '#2d1f14';
+            gctx.fillRect(t + 1, cy - 49, step - 2, 4);
+            gctx.fillRect(t + 1, cy + 45, step - 2, 4);
+          } else {
+            const cx = mid + Math.cos((t / CHUNK_SIZE) * Math.PI * 2) * 34;
+            gctx.fillStyle = '#1a120b';
+            gctx.fillRect(cx - 54, t - 1, 108, step + 1);
+            gctx.fillStyle = (Math.floor(t / step) % 2 === 0) ? '#523c28' : '#453120';
+            gctx.fillRect(cx - 50, t + 1, 100, step - 2);
+            gctx.fillStyle = '#2d1f14';
+            gctx.fillRect(cx - 49, t + 1, 4, step - 2);
+            gctx.fillRect(cx + 45, t + 1, 4, step - 2);
+          }
+        }
+      };
+      drawBoardwalkCurve(true);
+      drawBoardwalkCurve(false);
+
+      // Central octagonal wooden bayou pier hub
+      gctx.fillStyle = '#1b120b';
+      gctx.beginPath();
+      gctx.arc(mid, mid, 92, 0, Math.PI * 2);
+      gctx.fill();
+      gctx.fillStyle = '#5c442d';
+      gctx.beginPath();
+      gctx.arc(mid, mid, 86, 0, Math.PI * 2);
+      gctx.fill();
+      gctx.strokeStyle = 'rgba(28, 19, 12, 0.55)';
+      gctx.lineWidth = 1.5;
+      for (let py = mid - 78; py <= mid + 78; py += 12) {
+        gctx.beginPath();
+        gctx.moveTo(mid - 74, py);
+        gctx.lineTo(mid + 74, py);
+        gctx.stroke();
+      }
+      gctx.strokeStyle = 'rgba(92, 245, 232, 0.34)';
+      gctx.lineWidth = 2;
+      gctx.beginPath();
+      gctx.arc(mid, mid, 62, 0, Math.PI * 2);
+      gctx.stroke();
+    } else if (this.mapId === 'sunken_temple') {
+      // SUNKEN TEMPLE: Sunlit golden limestone courtyard mosaics, wind-rippled sand & turquoise oasis canals!
+      gctx.fillStyle = '#8b683b';
+      gctx.fillRect(0, 0, CHUNK_SIZE, CHUNK_SIZE);
+
+      // Sweeping golden desert sand ripples across base
+      for (let r = 0; r < 12; r++) {
+        const y0 = r * 56;
+        gctx.fillStyle = r % 2 === 0 ? 'rgba(204, 162, 92, 0.25)' : 'rgba(94, 64, 30, 0.2)';
+        gctx.beginPath();
+        gctx.moveTo(0, y0);
+        gctx.bezierCurveTo(CHUNK_SIZE * 0.35, y0 - 20, CHUNK_SIZE * 0.65, y0 + 22, CHUNK_SIZE, y0 - 8);
+        gctx.lineTo(CHUNK_SIZE, y0 + 28);
+        gctx.bezierCurveTo(CHUNK_SIZE * 0.65, y0 + 48, CHUNK_SIZE * 0.35, y0 + 12, 0, y0 + 28);
+        gctx.closePath();
+        gctx.fill();
+      }
+
+      // Monumental sandstone causeway avenues paved with carved limestone slabs
+      gctx.fillStyle = '#ab8752';
+      gctx.fillRect(0, mid - 74, CHUNK_SIZE, 148);
+      gctx.fillRect(mid - 74, 0, 148, CHUNK_SIZE);
+      gctx.strokeStyle = 'rgba(72, 48, 22, 0.36)';
+      gctx.lineWidth = 1.4;
+      for (let x = 0; x < CHUNK_SIZE; x += 32) {
+        for (let y = mid - 74; y < mid + 74; y += 32) {
+          gctx.strokeRect(x + 1, y + 1, 30, 30);
+        }
+      }
+      for (let y = 0; y < CHUNK_SIZE; y += 32) {
+        for (let x = mid - 74; x < mid + 74; x += 32) {
+          gctx.strokeRect(x + 1, y + 1, 30, 30);
+        }
+      }
+
+      // Shimmering turquoise oasis water canals bordering the temple causeways
+      const drawOasisCanal = (x: number, y: number, w: number, h: number) => {
+        gctx.fillStyle = '#5c4221';
+        gctx.fillRect(x - 3, y - 3, w + 6, h + 6);
+        gctx.fillStyle = '#1ba8a8';
+        gctx.fillRect(x, y, w, h);
+        gctx.fillStyle = 'rgba(156, 255, 245, 0.42)';
+        gctx.fillRect(x + (w > h ? 0 : 2), y + (h > w ? 0 : 2), w > h ? w : 3, h > w ? h : 3);
+      };
+      drawOasisCanal(0, mid - 86, mid - 94, 12);
+      drawOasisCanal(mid + 94, mid - 86, mid - 94, 12);
+      drawOasisCanal(0, mid + 74, mid - 94, 12);
+      drawOasisCanal(mid + 94, mid + 74, mid - 94, 12);
+      drawOasisCanal(mid - 86, 0, 12, mid - 94);
+      drawOasisCanal(mid - 86, mid + 94, 12, mid - 94);
+      drawOasisCanal(mid + 74, 0, 12, mid - 94);
+      drawOasisCanal(mid + 74, mid + 94, 12, mid - 94);
+
+      // Grand gilded Sun-Disk Pharaoh Mosaic in the central sanctuary plaza!
+      gctx.fillStyle = '#c49b5c';
+      gctx.beginPath();
+      gctx.arc(mid, mid, 92, 0, Math.PI * 2);
+      gctx.fill();
+      gctx.strokeStyle = '#f5ca5c';
+      gctx.lineWidth = 4;
+      gctx.beginPath();
+      gctx.arc(mid, mid, 84, 0, Math.PI * 2);
+      gctx.stroke();
+      gctx.strokeStyle = 'rgba(255, 224, 118, 0.72)';
+      gctx.lineWidth = 2;
+      for (let ray = 0; ray < 12; ray++) {
+        const a = (ray / 12) * Math.PI * 2;
+        gctx.beginPath();
+        gctx.moveTo(mid + Math.cos(a) * 28, mid + Math.sin(a) * 28);
+        gctx.lineTo(mid + Math.cos(a) * 78, mid + Math.sin(a) * 78);
+        gctx.stroke();
+      }
+      gctx.fillStyle = '#1b8a8f';
+      gctx.beginPath();
+      gctx.arc(mid, mid, 26, 0, Math.PI * 2);
+      gctx.fill();
+      gctx.strokeStyle = '#ffe078';
+      gctx.lineWidth = 3;
+      gctx.stroke();
+    } else if (this.mapId === 'crystal_cavern') {
+      // CRYSTAL CAVERN: Subterranean dark slate rock floor, terraced cavern strata & glowing cyan/amethyst mineral veins!
+      gctx.fillStyle = '#111221';
+      gctx.fillRect(0, 0, CHUNK_SIZE, CHUNK_SIZE);
+
+      // Organic stepped underground rock strata ledges
+      for (let i = 0; i < 16; i++) {
+        const rx = rand() * CHUNK_SIZE;
+        const ry = rand() * CHUNK_SIZE;
+        const rad = 44 + rand() * 88;
+        gctx.fillStyle = i % 2 === 0 ? 'rgba(30, 32, 58, 0.48)' : 'rgba(14, 15, 30, 0.56)';
+        gctx.beginPath();
+        gctx.ellipse(rx, ry, rad, rad * 0.72, rand() * Math.PI, 0, Math.PI * 2);
+        gctx.fill();
+        gctx.strokeStyle = 'rgba(92, 108, 172, 0.16)';
+        gctx.lineWidth = 1.5;
+        gctx.stroke();
+      }
+
+      // Naturally carved cavern floor chamber pathways
+      gctx.lineCap = 'round';
+      gctx.strokeStyle = '#1c2038';
+      gctx.lineWidth = 124;
+      gctx.beginPath();
+      gctx.moveTo(0, mid);
+      gctx.quadraticCurveTo(CHUNK_SIZE * 0.5, mid + (chunk.cx % 2 === 0 ? -24 : 24), CHUNK_SIZE, mid);
+      gctx.moveTo(mid, 0);
+      gctx.quadraticCurveTo(mid + (chunk.cy % 2 === 0 ? 24 : -24), CHUNK_SIZE * 0.5, mid, CHUNK_SIZE);
+      gctx.stroke();
+
+      // Luminous glowing amethyst & cyan crystal energy veins pulsing through the cave floor
+      for (let v = 0; v < 9; v++) {
+        const isCyan = v % 2 === 0;
+        const sx = rand() * CHUNK_SIZE;
+        const sy = rand() * CHUNK_SIZE;
+        const mx1 = sx + (rand() - 0.5) * 140;
+        const my1 = sy + (rand() - 0.5) * 140;
+        const ex = mx1 + (rand() - 0.5) * 140;
+        const ey = my1 + (rand() - 0.5) * 140;
+        gctx.strokeStyle = isCyan ? 'rgba(72, 234, 255, 0.22)' : 'rgba(186, 88, 255, 0.24)';
+        gctx.lineWidth = 9;
+        gctx.beginPath();
+        gctx.moveTo(sx, sy);
+        gctx.lineTo(mx1, my1);
+        gctx.lineTo(ex, ey);
+        gctx.stroke();
+        gctx.strokeStyle = isCyan ? 'rgba(154, 248, 255, 0.78)' : 'rgba(222, 148, 255, 0.78)';
+        gctx.lineWidth = 2;
+        gctx.stroke();
+      }
+
+      // Faceted crystalline central cavern chamber floor ring
+      gctx.strokeStyle = 'rgba(116, 238, 255, 0.42)';
+      gctx.lineWidth = 2.4;
+      gctx.beginPath();
+      for (let k = 0; k < 6; k++) {
+        const a = (k / 6) * Math.PI * 2;
+        const px = mid + Math.cos(a) * 86;
+        const py = mid + Math.sin(a) * 86;
+        if (k === 0) gctx.moveTo(px, py);
+        else gctx.lineTo(px, py);
+      }
+      gctx.closePath();
+      gctx.stroke();
+    } else if (this.mapId === 'meteor_crater') {
+      // METEOR CRATER: Scorched violet alien regolith, concentric impact crater rings & glowing magenta/cyan plasma fissures!
+      gctx.fillStyle = '#140e21';
+      gctx.fillRect(0, 0, CHUNK_SIZE, CHUNK_SIZE);
+
+      // Textured cosmic basalt regolith & smaller secondary impact craters
+      for (let i = 0; i < 14; i++) {
+        const cx0 = rand() * CHUNK_SIZE;
+        const cy0 = rand() * CHUNK_SIZE;
+        const r = 18 + rand() * 44;
+        gctx.fillStyle = 'rgba(10, 6, 18, 0.62)';
+        gctx.beginPath();
+        gctx.arc(cx0, cy0, r, 0, Math.PI * 2);
+        gctx.fill();
+        gctx.strokeStyle = 'rgba(128, 86, 178, 0.28)';
+        gctx.lineWidth = 2.2;
+        gctx.stroke();
+      }
+
+      // Grand concentric meteor impact blast basin at chunk center
+      const craterGrad = gctx.createRadialGradient(mid, mid, 14, mid, mid, 235);
+      craterGrad.addColorStop(0, '#2a1540');
+      craterGrad.addColorStop(0.45, '#1d1230');
+      craterGrad.addColorStop(0.82, '#271940');
+      craterGrad.addColorStop(1, 'rgba(20, 14, 33, 0)');
+      gctx.fillStyle = craterGrad;
+      gctx.beginPath();
+      gctx.arc(mid, mid, 235, 0, Math.PI * 2);
+      gctx.fill();
+
+      // Concentric shockwave rim rings
+      for (const ringR of [78, 152, 224]) {
+        gctx.strokeStyle = ringR === 152 ? 'rgba(240, 92, 255, 0.34)' : 'rgba(92, 236, 255, 0.22)';
+        gctx.lineWidth = ringR === 152 ? 2.5 : 1.6;
+        gctx.setLineDash(ringR === 224 ? [14, 10] : []);
+        gctx.beginPath();
+        gctx.arc(mid, mid, ringR, 0, Math.PI * 2);
+        gctx.stroke();
+      }
+      gctx.setLineDash([]);
+
+      // Radial jagged cosmic plasma fracture lines radiating from impact center
+      for (let f = 0; f < 8; f++) {
+        const a = (f / 8) * Math.PI * 2 + 0.22;
+        const r1 = 36 + rand() * 24;
+        const r2 = 165 + rand() * 120;
+        const x1 = mid + Math.cos(a) * r1;
+        const y1 = mid + Math.sin(a) * r1;
+        const x2 = mid + Math.cos(a + 0.08) * ((r1 + r2) * 0.5);
+        const y2 = mid + Math.sin(a + 0.08) * ((r1 + r2) * 0.5);
+        const x3 = mid + Math.cos(a - 0.05) * r2;
+        const y3 = mid + Math.sin(a - 0.05) * r2;
+        gctx.strokeStyle = f % 2 === 0 ? 'rgba(244, 72, 224, 0.28)' : 'rgba(66, 244, 255, 0.24)';
+        gctx.lineWidth = 7;
+        gctx.beginPath();
+        gctx.moveTo(x1, y1);
+        gctx.lineTo(x2, y2);
+        gctx.lineTo(x3, y3);
+        gctx.stroke();
+        gctx.strokeStyle = f % 2 === 0 ? 'rgba(255, 162, 252, 0.78)' : 'rgba(164, 252, 255, 0.76)';
+        gctx.lineWidth = 1.6;
+        gctx.stroke();
+      }
     } else {
       // STANDARD CITY: Classic post-apocalyptic asphalt, concrete sidewalks, crosswalks & storm drains
       gctx.fillStyle =
@@ -860,6 +1240,15 @@ export class CityRenderer {
   private renderQuickGroundFallback(ctx: CanvasRenderingContext2D, chunk: CityChunk): void {
     const ox = chunk.cx * CHUNK_SIZE;
     const oy = chunk.cy * CHUNK_SIZE;
+    if (getGameMapSpec(this.mapId).realm === 'wilderness') {
+      ctx.fillStyle = this.palette.sidewalkBase;
+      ctx.fillRect(ox, oy, CHUNK_SIZE, CHUNK_SIZE);
+      ctx.fillStyle = this.palette.asphaltBase;
+      ctx.beginPath();
+      ctx.arc(ox + CHUNK_SIZE * 0.5, oy + CHUNK_SIZE * 0.5, 130, 0, Math.PI * 2);
+      ctx.fill();
+      return;
+    }
     const blockSize = (CHUNK_SIZE - ROAD_WIDTH) / 2;
     ctx.fillStyle = this.palette.sidewalkBase;
     ctx.fillRect(ox, oy, CHUNK_SIZE, CHUNK_SIZE);
@@ -922,7 +1311,11 @@ export class CityRenderer {
               ? `rgba(255, 142, 66, ${(1 - phase) * 0.52})`
               : this.mapId === 'frozen_outpost'
                 ? `rgba(204, 244, 255, ${(1 - phase) * 0.45})`
-                : `rgba(148, 190, 206, ${(1 - phase) * 0.36})`;
+                : this.mapId === 'ancient_jungle' || this.mapId === 'cursed_swamp' || this.mapId === 'sunken_temple'
+                  ? `rgba(92, 245, 232, ${(1 - phase) * 0.52})`
+                  : this.mapId === 'crystal_cavern' || this.mapId === 'meteor_crater'
+                    ? `rgba(232, 128, 255, ${(1 - phase) * 0.55})`
+                    : `rgba(148, 190, 206, ${(1 - phase) * 0.36})`;
         ctx.strokeStyle = rippleColor;
         ctx.lineWidth = 1.2;
         ctx.beginPath();
@@ -941,6 +1334,261 @@ export class CityRenderer {
         ctx.ellipse(p.x + Math.sin(time * 1.4 + p.seed) * 4, p.y - puff * 10, 7 + puff * 9, 4 + puff * 5, 0, 0, Math.PI * 2);
         ctx.fill();
       }
+    }
+  }
+
+  /**
+   * Renders interactive ground-plane biome system zones for the 5 wilderness worlds:
+   * Healing Springs, Spirit Wisps, Solar Altars (+ Solar Flare beams), Resonance Crystals, and Plasma Rifts.
+   */
+  public renderBiomeZones(
+    ctx: CanvasRenderingContext2D,
+    chunk: CityChunk,
+    time: number,
+    solarState?: { phase: 'idle' | 'warning' | 'active'; progress: number }
+  ): void {
+    const zones = chunk.biomeZones;
+    if (!zones || zones.length === 0) return;
+    const S = WORLD_PERSPECTIVE_Y;
+
+    for (let i = 0; i < zones.length; i++) {
+      const z = zones[i];
+      const zx = z.x;
+      const zy = z.y * S;
+      const pulse = 0.5 + 0.5 * Math.sin(time * 3.6 + z.pulsePhase);
+      const ready = z.cooldown <= 0;
+
+      ctx.save();
+      if (z.kind === 'healing_spring') {
+        // Ancient Jungle: Luminous turquoise healing forest spring
+        const rx = z.radius;
+        const ry = z.radius * S;
+        const grad = ctx.createRadialGradient(zx, zy, 6, zx, zy, rx);
+        grad.addColorStop(0, `rgba(124, 255, 236, ${0.52 + pulse * 0.16})`);
+        grad.addColorStop(0.55, `rgba(34, 196, 196, ${0.34 + pulse * 0.1})`);
+        grad.addColorStop(1, 'rgba(20, 148, 138, 0)');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.ellipse(zx, zy, rx, ry, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Concentric rippling water rings + mossy rim stones
+        ctx.strokeStyle = `rgba(164, 255, 240, ${0.5 + pulse * 0.35})`;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.ellipse(zx, zy, rx * (0.48 + pulse * 0.18), ry * (0.48 + pulse * 0.18), 0, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Floating emerald-cyan healing pluses
+        for (let k = 0; k < 3; k++) {
+          const hp = (time * 0.7 + k * 0.33 + z.pulsePhase) % 1;
+          const hx = zx + Math.cos(k * 2.1 + z.pulsePhase) * 26;
+          const hy = zy - 4 - hp * 28;
+          ctx.fillStyle = `rgba(178, 255, 224, ${(1 - hp) * 0.85})`;
+          ctx.fillRect(hx - 4, hy - 1.2, 8, 2.4);
+          ctx.fillRect(hx - 1.2, hy - 4, 2.4, 8);
+        }
+
+        ctx.font = '700 10px "Barlow Condensed", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#061a19';
+        ctx.fillText('ŞİFA PINARI', zx + 1, zy - ry * 0.55 + 1);
+        ctx.fillStyle = '#a8fff0';
+        ctx.fillText('ŞİFA PINARI', zx, zy - ry * 0.55);
+      } else if (z.kind === 'spirit_wisp') {
+        // Cursed Swamp: Hovering ghostly cyan Spirit Wisp lantern (shoot or touch for AoE Nova!)
+        const bob = Math.sin(time * 4.4 + z.pulsePhase) * 5;
+        const glowR = ready ? 44 + pulse * 10 : 20;
+        const g = ctx.createRadialGradient(zx, zy - 12 + bob, 2, zx, zy - 12 + bob, glowR);
+        g.addColorStop(0, ready ? 'rgba(182, 255, 250, 0.92)' : 'rgba(84, 158, 162, 0.35)');
+        g.addColorStop(0.45, ready ? 'rgba(48, 232, 226, 0.42)' : 'rgba(40, 96, 102, 0.12)');
+        g.addColorStop(1, 'rgba(32, 180, 185, 0)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(zx, zy - 12 + bob, glowR, 0, Math.PI * 2);
+        ctx.fill();
+
+        if (ready) {
+          ctx.strokeStyle = `rgba(116, 255, 246, ${0.65 + pulse * 0.3})`;
+          ctx.lineWidth = 1.8;
+          ctx.setLineDash([5, 4]);
+          ctx.beginPath();
+          ctx.ellipse(zx, zy + 2, 26 + pulse * 4, (26 + pulse * 4) * S, 0, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.setLineDash([]);
+
+          ctx.fillStyle = '#e8fffd';
+          ctx.beginPath();
+          ctx.arc(zx, zy - 14 + bob, 8.5 + pulse * 1.6, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.font = '700 10px "Barlow Condensed", sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillStyle = '#071719';
+          ctx.fillText('RUH FENERİ · VUR!', zx + 1, zy - 30 + bob);
+          ctx.fillStyle = '#8efcf5';
+          ctx.fillText('RUH FENERİ · VUR!', zx, zy - 31 + bob);
+        } else {
+          ctx.strokeStyle = 'rgba(104, 212, 212, 0.45)';
+          ctx.lineWidth = 2;
+          const pct = Math.max(0, 1 - z.cooldown / Math.max(1, z.maxCooldown));
+          ctx.beginPath();
+          ctx.arc(zx, zy - 8, 11, -Math.PI * 0.5, -Math.PI * 0.5 + pct * Math.PI * 2);
+          ctx.stroke();
+        }
+      } else if (z.kind === 'solar_altar') {
+        // Sunken Temple: Golden Solar Altar that blasts scorching solar beams during Solar Flare!
+        const phase = solarState?.phase ?? 'idle';
+        const rx = z.radius;
+        const ry = z.radius * S;
+
+        // Carved sandstone sun ring on ground
+        ctx.strokeStyle =
+          phase === 'active'
+            ? `rgba(255, 224, 92, ${0.85 + pulse * 0.15})`
+            : phase === 'warning'
+              ? `rgba(255, 168, 52, ${0.55 + Math.sin(time * 18) * 0.4})`
+              : 'rgba(235, 186, 84, 0.34)';
+        ctx.lineWidth = phase === 'active' ? 3.5 : 2;
+        ctx.beginPath();
+        ctx.ellipse(zx, zy, rx, ry, 0, 0, Math.PI * 2);
+        ctx.stroke();
+
+        if (phase === 'warning' || phase === 'active') {
+          const fillG = ctx.createRadialGradient(zx, zy, 8, zx, zy, rx);
+          if (phase === 'active') {
+            fillG.addColorStop(0, 'rgba(255, 248, 178, 0.62)');
+            fillG.addColorStop(0.55, 'rgba(255, 186, 52, 0.34)');
+            fillG.addColorStop(1, 'rgba(255, 140, 24, 0)');
+          } else {
+            fillG.addColorStop(0, 'rgba(255, 200, 72, 0.25)');
+            fillG.addColorStop(1, 'rgba(255, 160, 42, 0)');
+          }
+          ctx.fillStyle = fillG;
+          ctx.beginPath();
+          ctx.ellipse(zx, zy, rx, ry, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Tall vertical golden solar sunbeam pillar during active flare!
+        if (phase === 'active') {
+          const beamW = rx * 0.68;
+          const beamG = ctx.createLinearGradient(zx - beamW, zy, zx + beamW, zy);
+          beamG.addColorStop(0, 'rgba(255, 210, 72, 0)');
+          beamG.addColorStop(0.35, 'rgba(255, 224, 96, 0.28)');
+          beamG.addColorStop(0.5, 'rgba(255, 252, 210, 0.56)');
+          beamG.addColorStop(0.65, 'rgba(255, 224, 96, 0.28)');
+          beamG.addColorStop(1, 'rgba(255, 210, 72, 0)');
+          ctx.fillStyle = beamG;
+          ctx.fillRect(zx - beamW, zy - 260, beamW * 2, 260);
+        }
+
+        // Central golden sun pedestal
+        ctx.fillStyle = '#4a3214';
+        ctx.beginPath();
+        ctx.ellipse(zx, zy, 18, 12, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = phase === 'active' ? '#fff4b0' : '#f2bd49';
+        ctx.beginPath();
+        ctx.arc(zx, zy - 6, 9, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.font = '700 10px "Barlow Condensed", sans-serif';
+        ctx.textAlign = 'center';
+        const lbl = phase === 'active' ? 'GÜNEŞ PATLAMASI · 2× ALTIN!' : phase === 'warning' ? 'GÜNEŞ YÜKSELİYOR...' : 'GÜNEŞ SUNAĞI';
+        ctx.fillStyle = '#1a1004';
+        ctx.fillText(lbl, zx + 1, zy - 22);
+        ctx.fillStyle = phase === 'active' ? '#fff4a8' : '#ffd573';
+        ctx.fillText(lbl, zx, zy - 23);
+      } else if (z.kind === 'resonance_crystal') {
+        // Crystal Cavern: Harmonic aura field (+1 Pierce, Chain Lightning & 2x Shield Regen inside!)
+        const rx = z.radius;
+        const ry = z.radius * S;
+        const auraG = ctx.createRadialGradient(zx, zy, 12, zx, zy, rx);
+        auraG.addColorStop(0, `rgba(110, 242, 255, ${0.24 + pulse * 0.1})`);
+        auraG.addColorStop(0.65, `rgba(164, 92, 255, ${0.14 + pulse * 0.06})`);
+        auraG.addColorStop(1, 'rgba(130, 72, 240, 0)');
+        ctx.fillStyle = auraG;
+        ctx.beginPath();
+        ctx.ellipse(zx, zy, rx, ry, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.strokeStyle = `rgba(126, 244, 255, ${0.48 + pulse * 0.3})`;
+        ctx.lineWidth = 2;
+        ctx.setLineDash([8, 6]);
+        ctx.beginPath();
+        ctx.ellipse(zx, zy, rx, ry, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Faceted glowing floating crystal pylon at center
+        const bob = Math.sin(time * 3.2 + z.pulsePhase) * 3.5;
+        ctx.fillStyle = '#5eeeff';
+        ctx.beginPath();
+        ctx.moveTo(zx, zy - 34 + bob);
+        ctx.lineTo(zx + 11, zy - 14 + bob);
+        ctx.lineTo(zx, zy + 2 + bob);
+        ctx.lineTo(zx - 11, zy - 14 + bob);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = '#d48cff';
+        ctx.beginPath();
+        ctx.moveTo(zx, zy - 34 + bob);
+        ctx.lineTo(zx + 11, zy - 14 + bob);
+        ctx.lineTo(zx, zy - 10 + bob);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.font = '700 10px "Barlow Condensed", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#09091c';
+        ctx.fillText('KRİSTAL REZONANS', zx + 1, zy - 40 + bob);
+        ctx.fillStyle = '#9cf6ff';
+        ctx.fillText('KRİSTAL REZONANS', zx, zy - 41 + bob);
+      } else if (z.kind === 'plasma_rift') {
+        // Meteor Crater: Swirling magenta-cyan Plasma EMP Rift (shoot or enter to detonate EMP!)
+        const rx = ready ? 36 + pulse * 6 : 22;
+        const ry = rx * S;
+        const riftG = ctx.createRadialGradient(zx, zy, 3, zx, zy, rx * 1.45);
+        riftG.addColorStop(0, ready ? 'rgba(255, 196, 255, 0.9)' : 'rgba(130, 74, 168, 0.32)');
+        riftG.addColorStop(0.45, ready ? 'rgba(244, 68, 228, 0.52)' : 'rgba(92, 42, 128, 0.16)');
+        riftG.addColorStop(1, 'rgba(62, 232, 255, 0)');
+        ctx.fillStyle = riftG;
+        ctx.beginPath();
+        ctx.ellipse(zx, zy, rx * 1.45, ry * 1.45, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        if (ready) {
+          // Orbiting cosmic plasma arcs
+          for (let k = 0; k < 2; k++) {
+            const a = time * 4 + k * Math.PI + z.pulsePhase;
+            ctx.strokeStyle = k === 0 ? '#ff72f5' : '#66f5ff';
+            ctx.lineWidth = 2.2;
+            ctx.beginPath();
+            ctx.ellipse(zx, zy, rx, ry, 0, a, a + 1.4);
+            ctx.stroke();
+          }
+          ctx.fillStyle = '#ffffff';
+          ctx.beginPath();
+          ctx.ellipse(zx, zy, 8, 5, 0, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.font = '700 10px "Barlow Condensed", sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillStyle = '#12061c';
+          ctx.fillText('PLAZMA EMP · VUR!', zx + 1, zy - 26);
+          ctx.fillStyle = '#ff9cf7';
+          ctx.fillText('PLAZMA EMP · VUR!', zx, zy - 27);
+        } else {
+          ctx.strokeStyle = 'rgba(240, 110, 255, 0.45)';
+          ctx.lineWidth = 2;
+          const pct = Math.max(0, 1 - z.cooldown / Math.max(1, z.maxCooldown));
+          ctx.beginPath();
+          ctx.arc(zx, zy, 13, -Math.PI * 0.5, -Math.PI * 0.5 + pct * Math.PI * 2);
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
     }
   }
 
@@ -1141,6 +1789,51 @@ export class CityRenderer {
         trimColor = '#452630';
         facadeColor = '#21151c';
         sideColor = '#120b0f';
+      } else if (arch === 'jungle_banyan') {
+        roofColor = '#23592c';
+        trimColor = '#3f8a42';
+        facadeColor = '#4a3522';
+        sideColor = '#2e2014';
+      } else if (arch === 'jungle_temple') {
+        roofColor = '#4c5944';
+        trimColor = '#738564';
+        facadeColor = '#56614d';
+        sideColor = '#363d30';
+      } else if (arch === 'swamp_shack') {
+        roofColor = '#334031';
+        trimColor = '#5c4b36';
+        facadeColor = '#4c3a27';
+        sideColor = '#2e2217';
+      } else if (arch === 'cypress_mound') {
+        roofColor = '#1b473a';
+        trimColor = '#2e6b54';
+        facadeColor = '#362d22';
+        sideColor = '#211b14';
+      } else if (arch === 'temple_obelisk' || arch === 'pharaoh_sanctum') {
+        roofColor = '#b88f52';
+        trimColor = '#ebd07c';
+        facadeColor = '#a67f46';
+        sideColor = '#73562c';
+      } else if (arch === 'cavern_stalagmite') {
+        roofColor = '#2d314d';
+        trimColor = '#4d5580';
+        facadeColor = '#252840';
+        sideColor = '#161829';
+      } else if (arch === 'crystal_spire') {
+        roofColor = o.accentColor || '#68e8ff';
+        trimColor = '#d2a6ff';
+        facadeColor = '#3b2c6e';
+        sideColor = '#221847';
+      } else if (arch === 'meteor_monolith') {
+        roofColor = '#2a1c42';
+        trimColor = '#e65eff';
+        facadeColor = '#1f1533';
+        sideColor = '#120b21';
+      } else if (arch === 'alien_hive') {
+        roofColor = '#2b2042';
+        trimColor = '#5cf0ff';
+        facadeColor = '#35224a';
+        sideColor = '#1e122e';
       }
     }
 
@@ -1282,6 +1975,89 @@ export class CityRenderer {
         const sx = bx + 14 + s * 32 - skewX * 0.48;
         ctx.fillRect(sx, by + bh - extH * 0.52, 14, 10);
       }
+    } else if (arch === 'jungle_banyan' || arch === 'cypress_mound') {
+      // Organic gnarled bark flutes & draping hanging vines
+      ctx.strokeStyle = 'rgba(24, 16, 10, 0.58)';
+      ctx.lineWidth = 3;
+      for (let gx = bx + 12; gx < bx + bw - 8; gx += 16) {
+        ctx.beginPath();
+        ctx.moveTo(gx, by + bh);
+        ctx.quadraticCurveTo(gx - skewX * 0.4 + 6, by + bh - extH * 0.5, gx - skewX, ry + bh);
+        ctx.stroke();
+      }
+      // Hanging emerald moss vines
+      ctx.strokeStyle = arch === 'jungle_banyan' ? '#49ad52' : '#4fa88f';
+      ctx.lineWidth = 2.4;
+      for (let vx = rx + 10; vx < rx + bw - 10; vx += 18) {
+        ctx.beginPath();
+        ctx.moveTo(vx, ry + bh);
+        ctx.lineTo(vx + Math.sin(vx) * 4, ry + bh + extH * (0.45 + (vx % 3) * 0.14));
+        ctx.stroke();
+      }
+    } else if (arch === 'jungle_temple') {
+      // Carved stepped Mayan stone tiers & draped moss patches
+      ctx.strokeStyle = 'rgba(20, 28, 18, 0.62)';
+      ctx.lineWidth = 2;
+      for (let tier = 1; tier <= 3; tier++) {
+        const t = tier / 4;
+        ctx.beginPath();
+        ctx.moveTo(bx - skewX * t, by + bh - extH * t);
+        ctx.lineTo(bx + bw - skewX * t, by + bh - extH * t);
+        ctx.stroke();
+      }
+      ctx.fillStyle = 'rgba(78, 158, 72, 0.45)';
+      ctx.fillRect(rx + 6, ry + bh, bw * 0.42, 14);
+      ctx.fillRect(rx + bw * 0.62, ry + bh + 6, bw * 0.28, 18);
+    } else if (arch === 'swamp_shack') {
+      // Wooden bayou stilt posts & horizontal timber cabin siding + warm swamp lantern window
+      ctx.fillStyle = '#1b140d';
+      ctx.fillRect(bx + 6, by + bh - 18, 8, 18);
+      ctx.fillRect(bx + bw - 14, by + bh - 18, 8, 18);
+      ctx.strokeStyle = 'rgba(22, 14, 8, 0.55)';
+      ctx.lineWidth = 1.6;
+      for (let py = ry + bh + 8; py < by + bh - 18; py += 9) {
+        ctx.beginPath();
+        ctx.moveTo(rx, py);
+        ctx.lineTo(bx + bw, py);
+        ctx.stroke();
+      }
+      ctx.fillStyle = '#6cf7eb';
+      ctx.fillRect(bx + bw * 0.5 - 9 - skewX * 0.5, by + bh - extH * 0.56, 18, 12);
+    } else if (arch === 'temple_obelisk' || arch === 'pharaoh_sanctum') {
+      // Carved golden hieroglyph bands & fluted temple pillars
+      ctx.fillStyle = '#f5ca5c';
+      ctx.fillRect(rx + 4, ry + bh + 6, bw - 8, 4);
+      ctx.fillRect(bx - skewX * 0.35 + 6, by + bh - extH * 0.35, bw - 12, 3);
+      ctx.strokeStyle = 'rgba(68, 42, 16, 0.55)';
+      ctx.lineWidth = 2;
+      for (let col = bx + 16; col < bx + bw - 12; col += 22) {
+        ctx.beginPath();
+        ctx.moveTo(col, by + bh);
+        ctx.lineTo(col - skewX, ry + bh);
+        ctx.stroke();
+      }
+    } else if (arch === 'cavern_stalagmite' || arch === 'crystal_spire') {
+      // Faceted rock / crystal prism ridges with bioluminescent cyan-amethyst veins
+      ctx.strokeStyle = arch === 'crystal_spire' ? 'rgba(138, 248, 255, 0.68)' : 'rgba(164, 104, 255, 0.52)';
+      ctx.lineWidth = 2;
+      for (let fx = bx + 14; fx < bx + bw - 10; fx += 20) {
+        ctx.beginPath();
+        ctx.moveTo(fx, by + bh - 4);
+        ctx.lineTo(fx - skewX * 0.55 + 4, by + bh - extH * 0.55);
+        ctx.lineTo(fx - skewX, ry + bh + 4);
+        ctx.stroke();
+      }
+    } else if (arch === 'meteor_monolith' || arch === 'alien_hive') {
+      // Levitating cosmic monolith energy veins / chitinous glowing alien cells
+      const pulse = 0.65 + Math.sin(time * 4.5 + o.x * 0.05) * 0.3;
+      ctx.strokeStyle = arch === 'meteor_monolith' ? `rgba(244, 96, 255, ${pulse})` : `rgba(88, 244, 255, ${pulse})`;
+      ctx.lineWidth = 2.4;
+      for (let gx = bx + 14; gx < bx + bw - 12; gx += 22) {
+        ctx.beginPath();
+        ctx.moveTo(gx, by + bh - 6);
+        ctx.lineTo(gx - skewX, ry + bh + 8);
+        ctx.stroke();
+      }
     }
     ctx.restore();
 
@@ -1357,8 +2133,18 @@ export class CityRenderer {
       }
     }
 
-    // Ground-floor recessed entrance doorway (skipped on shipping containers & smelter vats)
-    if (arch !== 'container' && arch !== 'smelter_vat') {
+    // Ground-floor recessed entrance doorway (only on habitable buildings & sanctuaries)
+    const noDoorArch =
+      arch === 'container' ||
+      arch === 'smelter_vat' ||
+      arch === 'jungle_banyan' ||
+      arch === 'cypress_mound' ||
+      arch === 'temple_obelisk' ||
+      arch === 'cavern_stalagmite' ||
+      arch === 'crystal_spire' ||
+      arch === 'meteor_monolith' ||
+      arch === 'alien_hive';
+    if (!noDoorArch || isSafe) {
       const doorX = Math.round(bx + bw * 0.5 - 11);
       const doorY = Math.round(by + bh - 24);
       ctx.fillStyle = '#0d1013';
@@ -1456,12 +2242,13 @@ export class CityRenderer {
       ctx.fillStyle = roofGlow;
       ctx.fillRect(rx + 6, ry + 6, bw - 12, bh - 12);
 
+      const safeLabel = getGameMapSpec(this.mapId).safeHouseLabelTr || 'MOLA ÇATISI';
       ctx.font = '700 12px "Barlow Condensed", sans-serif';
       ctx.textAlign = 'center';
       ctx.fillStyle = '#071713';
-      ctx.fillText('MOLA ÇATISI', padCx + 1, ry + bh - 11);
+      ctx.fillText(safeLabel, padCx + 1, ry + bh - 11);
       ctx.fillStyle = '#9efce2';
-      ctx.fillText('MOLA ÇATISI', padCx, ry + bh - 12);
+      ctx.fillText(safeLabel, padCx, ry + bh - 12);
 
       if (options?.highlightSafeHouse && !options?.isRestingHere) {
         ctx.strokeStyle = `rgba(112, 245, 208, ${0.5 + pulse * 0.45})`;
@@ -1626,6 +2413,163 @@ export class CityRenderer {
       ctx.strokeStyle = '#ff5738';
       ctx.lineWidth = 2;
       ctx.strokeRect(rx + 11, ry + 11, bw - 22, bh - 22);
+    } else if (arch === 'jungle_banyan' || arch === 'cypress_mound') {
+      // Lush layered organic rainforest / bayou tree canopy bursting beyond the trunk!
+      const isJungle = arch === 'jungle_banyan';
+      const baseLeaf = isJungle ? '#1c4f24' : '#163d34';
+      const midLeaf = isJungle ? '#2f7a36' : '#245c4b';
+      const hiLeaf = isJungle ? '#52ad47' : '#3e856d';
+      const rMain = Math.max(bw, bh) * 0.48;
+      const lobes = [
+        { dx: -rMain * 0.42, dy: -rMain * 0.25, r: rMain * 0.58, col: baseLeaf },
+        { dx: rMain * 0.42, dy: -rMain * 0.18, r: rMain * 0.55, col: baseLeaf },
+        { dx: 0, dy: rMain * 0.34, r: rMain * 0.56, col: baseLeaf },
+        { dx: -rMain * 0.22, dy: -rMain * 0.08, r: rMain * 0.52, col: midLeaf },
+        { dx: rMain * 0.24, dy: rMain * 0.06, r: rMain * 0.48, col: midLeaf },
+        { dx: -4, dy: -8, r: rMain * 0.36, col: hiLeaf },
+      ];
+      for (const lb of lobes) {
+        ctx.fillStyle = lb.col;
+        ctx.beginPath();
+        ctx.arc(padCx + lb.dx, padCy + lb.dy, lb.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      if (isJungle) {
+        // Golden tropical canopy blossoms
+        ctx.fillStyle = '#ffe066';
+        ctx.beginPath();
+        ctx.arc(padCx - 14, padCy - 10, 3.2, 0, Math.PI * 2);
+        ctx.arc(padCx + 16, padCy + 6, 2.8, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else if (arch === 'jungle_temple') {
+      // Stepped ziggurat Mayan stone pyramid tiers with glowing turquoise altar glyph
+      ctx.fillStyle = '#5c6b52';
+      ctx.fillRect(rx + 12, ry + 12, bw - 24, bh - 24);
+      ctx.fillStyle = '#738564';
+      ctx.fillRect(rx + 22, ry + 20, bw - 44, bh - 40);
+      ctx.strokeStyle = '#54f0d8';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(padCx - 12, padCy - 10, 24, 20);
+    } else if (arch === 'swamp_shack') {
+      // Pitched mossy shingle roof with ridge beam & glowing cyan bayou charm lantern
+      ctx.fillStyle = '#2a3628';
+      ctx.fillRect(rx + 4, ry + 4, bw - 8, bh - 8);
+      ctx.strokeStyle = '#6e573c';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(rx + 6, padCy);
+      ctx.lineTo(rx + bw - 6, padCy);
+      ctx.stroke();
+      ctx.fillStyle = '#74fff4';
+      ctx.beginPath();
+      ctx.arc(rx + bw - 18, ry + bh - 16, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (arch === 'temple_obelisk') {
+      // Tapered golden pyramidion cap gleaming at the summit of the obelisk!
+      ctx.fillStyle = '#f5ca5c';
+      ctx.beginPath();
+      ctx.moveTo(rx + 6, ry + 6);
+      ctx.lineTo(rx + bw - 6, ry + 6);
+      ctx.lineTo(rx + bw - 6, ry + bh - 6);
+      ctx.lineTo(rx + 6, ry + bh - 6);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#fff0a8';
+      ctx.beginPath();
+      ctx.moveTo(rx + 6, ry + 6);
+      ctx.lineTo(rx + bw - 6, ry + 6);
+      ctx.lineTo(padCx, padCy);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#c4912b';
+      ctx.beginPath();
+      ctx.moveTo(rx + bw - 6, ry + 6);
+      ctx.lineTo(rx + bw - 6, ry + bh - 6);
+      ctx.lineTo(padCx, padCy);
+      ctx.closePath();
+      ctx.fill();
+    } else if (arch === 'pharaoh_sanctum') {
+      // Colonnaded limestone roof with inlaid turquoise & gold sun scarab medallion
+      ctx.strokeStyle = '#f5ca5c';
+      ctx.lineWidth = 2.4;
+      ctx.strokeRect(rx + 10, ry + 10, bw - 20, bh - 20);
+      ctx.fillStyle = '#1b9496';
+      ctx.beginPath();
+      ctx.arc(padCx, padCy, Math.min(bw, bh) * 0.28, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#ffe588';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    } else if (arch === 'cavern_stalagmite') {
+      // Jagged faceted dark cave boulder summit with glowing crystal crust
+      ctx.fillStyle = '#383d61';
+      ctx.beginPath();
+      ctx.moveTo(padCx, ry + 6);
+      ctx.lineTo(rx + bw - 8, padCy - 6);
+      ctx.lineTo(rx + bw - 14, ry + bh - 8);
+      ctx.lineTo(rx + 12, ry + bh - 10);
+      ctx.lineTo(rx + 8, padCy - 4);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(134, 240, 255, 0.45)';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+    } else if (arch === 'crystal_spire') {
+      // Radiant faceted amethyst-cyan crystal cluster crown!
+      const col = o.accentColor || '#66efff';
+      const g = ctx.createRadialGradient(padCx, padCy, 2, padCx, padCy, Math.max(bw, bh) * 0.55);
+      g.addColorStop(0, '#ffffff');
+      g.addColorStop(0.45, col);
+      g.addColorStop(1, 'rgba(72, 34, 148, 0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(padCx, padCy, Math.max(bw, bh) * 0.52, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = col;
+      ctx.beginPath();
+      ctx.moveTo(padCx, ry - 12);
+      ctx.lineTo(rx + bw - 10, padCy);
+      ctx.lineTo(padCx, ry + bh - 6);
+      ctx.lineTo(rx + 10, padCy);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
+      ctx.beginPath();
+      ctx.moveTo(padCx, ry - 12);
+      ctx.lineTo(rx + bw - 10, padCy);
+      ctx.lineTo(padCx, padCy);
+      ctx.closePath();
+      ctx.fill();
+    } else if (arch === 'meteor_monolith') {
+      // Anti-gravity floating dark obsidian-violet monolith with glowing orbital ring!
+      const ringR = Math.min(bw, bh) * 0.4;
+      ctx.strokeStyle = '#ff6ef5';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.ellipse(padCx, padCy, ringR, ringR * 0.65, 0.3, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = '#5cf4ff';
+      ctx.beginPath();
+      ctx.arc(padCx, padCy, 9, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (arch === 'alien_hive') {
+      // Organic chitinous alien bio-dome with glowing cyan spore core
+      const domeR = Math.min(bw, bh) * 0.36;
+      const pulse = 0.72 + Math.sin(time * 4.5 + o.x * 0.07) * 0.24;
+      const g = ctx.createRadialGradient(padCx, padCy, 3, padCx, padCy, domeR * 1.25);
+      g.addColorStop(0, '#c2ffff');
+      g.addColorStop(0.45, `rgba(74, 238, 255, ${pulse})`);
+      g.addColorStop(1, 'rgba(196, 62, 235, 0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(padCx, padCy, domeR * 1.25, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#d45cff';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.arc(padCx, padCy, domeR, 0, Math.PI * 2);
+      ctx.stroke();
     } else if (bw > 86 && bh > 56) {
       // Classic urban rooftop HVAC unit & skylight
       ctx.fillStyle = 'rgba(0, 0, 0, 0.36)';
@@ -2831,7 +3775,15 @@ export class CityRenderer {
             ? '255, 92, 68'
             : this.mapId === 'industrial_foundry'
               ? '255, 168, 82'
-              : '255, 224, 148';
+              : this.mapId === 'cursed_swamp'
+                ? '92, 250, 240'
+                : this.mapId === 'crystal_cavern'
+                  ? '148, 226, 255'
+                  : this.mapId === 'meteor_crater'
+                    ? '246, 114, 255'
+                    : this.mapId === 'ancient_jungle'
+                      ? '216, 255, 118'
+                      : '255, 224, 148';
 
     if (on) {
       const coneFlicker = 0.92 + Math.sin(time * 6 + p.seed) * 0.08;
@@ -2953,6 +3905,102 @@ export class CityRenderer {
       ctx.moveTo(x - 2, y);
       ctx.lineTo(x - 3, y - 32);
       ctx.stroke();
+      return;
+    }
+
+    if (this.mapId === 'ancient_jungle' || this.mapId === 'sunken_temple') {
+      // Tropical Jungle / Desert Oasis swaying Palm Tree with arched fronds!
+      ctx.strokeStyle = this.mapId === 'ancient_jungle' ? '#5c4128' : '#7a5934';
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.moveTo(x, y + 2);
+      ctx.quadraticCurveTo(x + 4 + windSway * 0.4, y - 16, x + windSway, y - 34);
+      ctx.stroke();
+      const topX = x + windSway;
+      const topY = y - 34;
+      const frondCol = this.mapId === 'ancient_jungle' ? '#369440' : '#4a8f45';
+      ctx.strokeStyle = frondCol;
+      ctx.lineWidth = 3.5;
+      for (let f = 0; f < 6; f++) {
+        const a = (f / 6) * Math.PI * 2 + 0.3;
+        const fx = topX + Math.cos(a) * 20;
+        const fy = topY + Math.sin(a) * 13 + 5;
+        ctx.beginPath();
+        ctx.moveTo(topX, topY);
+        ctx.quadraticCurveTo(topX + Math.cos(a) * 12, topY + Math.sin(a) * 4 - 6, fx, fy);
+        ctx.stroke();
+      }
+      return;
+    }
+
+    if (this.mapId === 'cursed_swamp') {
+      // Weeping Bayou Cypress Tree with hanging Spanish moss
+      ctx.fillStyle = '#382a1e';
+      ctx.beginPath();
+      ctx.moveTo(x - 7, y + 3);
+      ctx.lineTo(x + 7, y + 3);
+      ctx.lineTo(x + 3 + windSway * 0.4, y - 28);
+      ctx.lineTo(x - 3 + windSway * 0.4, y - 28);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#1b473c';
+      ctx.beginPath();
+      ctx.arc(x + windSway, y - 30, 18, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#5ab89f';
+      ctx.lineWidth = 1.6;
+      for (let m = -12; m <= 12; m += 6) {
+        ctx.beginPath();
+        ctx.moveTo(x + m + windSway * 0.8, y - 24);
+        ctx.lineTo(x + m + upperSway, y - 8);
+        ctx.stroke();
+      }
+      return;
+    }
+
+    if (this.mapId === 'crystal_cavern') {
+      // Giant Bioluminescent Cavern Mushroom!
+      ctx.fillStyle = '#8b9cc4';
+      ctx.fillRect(x - 3.5, y - 20, 7, 22);
+      const capGrad = ctx.createRadialGradient(x, y - 24, 2, x, y - 22, 18);
+      capGrad.addColorStop(0, '#aef9ff');
+      capGrad.addColorStop(0.55, '#686ef5');
+      capGrad.addColorStop(1, '#31236e');
+      ctx.fillStyle = capGrad;
+      ctx.beginPath();
+      ctx.ellipse(x, y - 22, 17, 10, 0, Math.PI, Math.PI * 2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#c4fbff';
+      ctx.beginPath();
+      ctx.arc(x - 6, y - 26, 2.2, 0, Math.PI * 2);
+      ctx.arc(x + 5, y - 25, 2.6, 0, Math.PI * 2);
+      ctx.fill();
+      return;
+    }
+
+    if (this.mapId === 'meteor_crater') {
+      // Levitating Anti-Gravity Alien Crystal Shard hovering over scorched ground!
+      const hover = Math.sin(time * 3.2 + p.seed) * 4;
+      ctx.fillStyle = 'rgba(244, 96, 255, 0.22)';
+      ctx.beginPath();
+      ctx.ellipse(x, y + 2, 14, 7, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#e55eff';
+      ctx.beginPath();
+      ctx.moveTo(x, y - 38 + hover);
+      ctx.lineTo(x + 10, y - 18 + hover);
+      ctx.lineTo(x, y - 6 + hover);
+      ctx.lineTo(x - 10, y - 18 + hover);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#70f6ff';
+      ctx.beginPath();
+      ctx.moveTo(x, y - 38 + hover);
+      ctx.lineTo(x + 10, y - 18 + hover);
+      ctx.lineTo(x, y - 16 + hover);
+      ctx.closePath();
+      ctx.fill();
       return;
     }
 

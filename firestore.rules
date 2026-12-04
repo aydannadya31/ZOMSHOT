@@ -73,14 +73,19 @@ service cloud.firestore {
         'toxic_harbor',
         'frozen_outpost',
         'crimson_desert',
-        'obsidian_citadel'
+        'obsidian_citadel',
+        'ancient_jungle',
+        'cursed_swamp',
+        'sunken_temple',
+        'crystal_cavern',
+        'meteor_crater'
       ];
     }
 
     function isValidUnlockedMaps(listVal) {
       return listVal is list &&
         listVal.size() >= 1 &&
-        listVal.size() <= 6 &&
+        listVal.size() <= 11 &&
         listVal[0] is string &&
         listVal.hasOnly([
           'standard',
@@ -88,7 +93,12 @@ service cloud.firestore {
           'toxic_harbor',
           'frozen_outpost',
           'crimson_desert',
-          'obsidian_citadel'
+          'obsidian_citadel',
+          'ancient_jungle',
+          'cursed_swamp',
+          'sunken_temple',
+          'crystal_cavern',
+          'meteor_crater'
         ]);
     }
 

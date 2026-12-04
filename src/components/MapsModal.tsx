@@ -1,6 +1,13 @@
-import React from 'react';
-import { Check, Lock, Map, Play, ShoppingBag, Skull, X } from 'lucide-react';
-import { GAME_MAPS, isMapUnlocked, type GameMapId } from '../game/maps';
+import React, { useState } from 'react';
+import { Check, Compass, Lock, Map, Play, ShoppingBag, Skull, Sparkles, X } from 'lucide-react';
+import {
+  GAME_MAPS,
+  getPaidGameMaps,
+  isMapUnlocked,
+  type GameMapId,
+  type MapRealm,
+} from '../game/maps';
+import { MAP_PREVIEW_IMAGES } from '../game/mapMedia';
 import { formatTl, type MarketProfileState } from '../game/market';
 import type { GameLanguage } from '../game/settings';
 
@@ -22,7 +29,13 @@ export function MapsModal({
   onClose,
 }: MapsModalProps) {
   const isTr = language === 'tr';
+  const [realmFilter, setRealmFilter] = useState<'all' | MapRealm>('all');
+  const paidMapsCount = getPaidGameMaps().length;
   const unlockedPaidCount = Math.max(0, profile.unlockedMapIds.length - 1);
+  const urbanCount = GAME_MAPS.filter((m) => m.realm === 'urban').length;
+  const wildernessCount = GAME_MAPS.filter((m) => m.realm === 'wilderness').length;
+  const visibleMaps =
+    realmFilter === 'all' ? GAME_MAPS : GAME_MAPS.filter((m) => m.realm === realmFilter);
 
   return (
     <div
@@ -40,15 +53,15 @@ export function MapsModal({
               <Map className="w-3.5 h-3.5 shrink-0" />
               <span>
                 {isTr
-                  ? `OYUN ALANLARI · ${unlockedPaidCount}/5 ÖZEL HARİTA AÇIK`
-                  : `GAME ARENAS · ${unlockedPaidCount}/5 SPECIAL MAPS UNLOCKED`}
+                  ? `OYUN ALANLARI · ${unlockedPaidCount}/${paidMapsCount} ÖZEL HARİTA AÇIK`
+                  : `GAME ARENAS · ${unlockedPaidCount}/${paidMapsCount} SPECIAL MAPS UNLOCKED`}
               </span>
             </div>
             <h2
               id="maps-modal-title"
               className="font-display text-2xl sm:text-3xl font-bold tracking-wide text-[#f6eedb] leading-tight mt-0.5"
             >
-              {isTr ? 'HARİTALAR' : 'ARENA MAPS'}
+              {isTr ? 'HARİTALAR & YENİ DÜNYALAR' : 'ARENA MAPS & WORLDS'}
             </h2>
           </div>
 
@@ -78,22 +91,72 @@ export function MapsModal({
           </div>
         </div>
 
-        {/* Info Strip */}
-        <div className="px-4 sm:px-6 py-2.5 bg-[#121518] border-b border-[#292620] text-xs text-[#bfb5a3] flex flex-wrap items-center justify-between gap-2">
-          <span>
+        {/* Realm Filter Tabs & Info Strip */}
+        <div className="px-4 sm:px-6 py-2.5 bg-[#121518] border-b border-[#292620] flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label={isTr ? 'Harita Kategorisi' : 'Map Category'}>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={realmFilter === 'all'}
+              data-testid="maps-filter-all"
+              onClick={() => setRealmFilter('all')}
+              className={`min-h-[34px] px-3 py-1 rounded-md font-display text-xs sm:text-sm font-bold tracking-wider uppercase border cursor-pointer transition-colors ${
+                realmFilter === 'all'
+                  ? 'bg-[#2a2319] border-[#e8b454] text-[#fff3d6]'
+                  : 'bg-[#171b1f] border-[#343029] text-[#b5aa98] hover:border-[#695c48]'
+              }`}
+            >
+              {isTr ? `Tümü (${GAME_MAPS.length})` : `All (${GAME_MAPS.length})`}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={realmFilter === 'wilderness'}
+              data-testid="maps-filter-wilderness"
+              onClick={() => setRealmFilter('wilderness')}
+              className={`min-h-[34px] px-3 py-1 rounded-md font-display text-xs sm:text-sm font-bold tracking-wider uppercase border inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                realmFilter === 'wilderness'
+                  ? 'bg-[#122925] border-[#5ee0b2] text-[#e4fff5]'
+                  : 'bg-[#171b1f] border-[#343029] text-[#b5aa98] hover:border-[#4c967a]'
+              }`}
+            >
+              <Compass className="w-3.5 h-3.5 text-[#62f0b8] shrink-0" />
+              <span>
+                {isTr ? `Vahşi & Yeni Dünyalar (${wildernessCount})` : `Wilderness Worlds (${wildernessCount})`}
+              </span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={realmFilter === 'urban'}
+              data-testid="maps-filter-urban"
+              onClick={() => setRealmFilter('urban')}
+              className={`min-h-[34px] px-3 py-1 rounded-md font-display text-xs sm:text-sm font-bold tracking-wider uppercase border cursor-pointer transition-colors ${
+                realmFilter === 'urban'
+                  ? 'bg-[#26201a] border-[#d69752] text-[#fff1de]'
+                  : 'bg-[#171b1f] border-[#343029] text-[#b5aa98] hover:border-[#695c48]'
+              }`}
+            >
+              {isTr ? `Şehir Haritaları (${urbanCount})` : `Urban Arenas (${urbanCount})`}
+            </button>
+          </div>
+
+          <span className="text-[11px] sm:text-xs text-[#bfb5a3]">
             {isTr
-              ? 'Her özel oyun alanı standart alandan daha yoğun ve zorludur. Özel haritalar marketten ayrı ayrı satın alınarak açılır.'
-              : 'Every special arena features tougher, denser zombie waves than Standard. Purchase each map individually in the Market to unlock.'}
+              ? 'Şehir dışındaki 5 yeni dünya kendine özgü doğa yapıları ve aktif oyun sistemleri içerir.'
+              : '5 non-city worlds introduce distinct terrain structures and active gameplay systems.'}
           </span>
         </div>
 
-        {/* 6 Arena Grid (Standard + 5 Harder Paid Maps) */}
+        {/* Arena Grid */}
         <div className="flex-1 overflow-y-auto p-4 sm:p-6">
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {GAME_MAPS.map((m) => {
+            {visibleMaps.map((m) => {
               const unlocked = isMapUnlocked(m.id, profile.unlockedMapIds);
               const isSelected = profile.selectedMapId === m.id;
               const name = isTr ? m.nameTr : m.nameEn;
+              const previewSrc = MAP_PREVIEW_IMAGES[m.id] ?? m.previewImage;
+              const isWilderness = m.realm === 'wilderness';
 
               return (
                 <article
@@ -103,20 +166,24 @@ export function MapsModal({
                     isSelected
                       ? 'bg-[#1b221e] border-[#5ee0b2] shadow-[0_8px_24px_rgba(0,0,0,0.65)]'
                       : unlocked
-                        ? 'bg-[#181c20] border-[#453e34] hover:border-[#786a55]'
-                        : 'bg-[#14171a] border-[#2f2c27]'
+                        ? isWilderness
+                          ? 'bg-[#171d22] border-[#3c5952] hover:border-[#67b89c]'
+                          : 'bg-[#181c20] border-[#453e34] hover:border-[#786a55]'
+                        : isWilderness
+                          ? 'bg-[#14191d] border-[#2d3a3c]'
+                          : 'bg-[#14171a] border-[#2f2c27]'
                   }`}
                 >
                   <div>
                     {/* 4:3 Preview Header */}
                     <div className="relative aspect-[4/3] w-full overflow-hidden bg-[#101316]">
-                      {m.previewImage ? (
+                      {previewSrc ? (
                         <img
-                          src={m.previewImage}
+                          src={previewSrc}
                           alt={name}
                           referrerPolicy="no-referrer"
                           className={`w-full h-full object-cover ${
-                            unlocked ? '' : 'grayscale-[40%] brightness-55'
+                            unlocked ? '' : 'grayscale-[35%] brightness-60'
                           }`}
                           draggable={false}
                         />
@@ -135,10 +202,16 @@ export function MapsModal({
                         </div>
                       )}
 
-                      <div className="absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-[#101316] via-[#101316]/75 to-transparent" />
+                      <div className="absolute inset-x-0 bottom-0 h-22 bg-gradient-to-t from-[#101316] via-[#101316]/80 to-transparent" />
 
                       <div className="absolute top-2.5 left-2.5 right-2.5 flex items-center justify-between gap-2 text-[10px] font-bold uppercase tracking-wider">
-                        <span className="bg-[#0e1114]/88 text-[#f2b35e] px-2 py-0.5 rounded border border-[#594b36]">
+                        <span
+                          className={`px-2 py-0.5 rounded border ${
+                            isWilderness
+                              ? 'bg-[#0c1c1b]/90 text-[#72f5cb] border-[#377d69]'
+                              : 'bg-[#0e1114]/88 text-[#f2b35e] border-[#594b36]'
+                          }`}
+                        >
                           {isTr ? m.difficultyLabelTr : m.difficultyLabelEn}
                         </span>
                         {!unlocked && (
@@ -160,11 +233,29 @@ export function MapsModal({
                       </h3>
                     </div>
 
-                    {/* Telemetry & Description */}
+                    {/* Telemetry, Description & Active Biome System */}
                     <div className="p-3.5">
                       <p className="text-xs text-[#c7beae] leading-snug min-h-[34px]">
                         {isTr ? m.subtitleTr : m.subtitleEn}
                       </p>
+
+                      {isWilderness && (
+                        <div
+                          className="mt-2.5 pl-2.5 py-1.5 pr-2 bg-[#0f161a]/90 border-l-2 rounded-r"
+                          style={{ borderLeftColor: m.palette.ambientSparkColor }}
+                        >
+                          <div
+                            className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide"
+                            style={{ color: m.palette.ambientSparkColor }}
+                          >
+                            <Sparkles className="w-3 h-3 shrink-0" />
+                            <span className="truncate">{isTr ? m.systemNameTr : m.systemNameEn}</span>
+                          </div>
+                          <p className="mt-0.5 text-[11px] text-[#d9d2c4] leading-snug">
+                            {isTr ? m.systemDescTr : m.systemDescEn}
+                          </p>
+                        </div>
+                      )}
 
                       <div className="mt-3 pt-2.5 border-t border-[#282621] grid grid-cols-2 gap-x-3 gap-y-1.5 text-[11px]">
                         <div className="flex items-center justify-between text-[#a89e8c]">

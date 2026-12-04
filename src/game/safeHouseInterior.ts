@@ -236,6 +236,126 @@ export const MAP_INTERIOR_ROOMS: Record<GameMapId, HouseInteriorRoomTemplate[]> 
       ],
     },
   ],
+  ancient_jungle: [
+    {
+      id: 'jungle-shrine',
+      title: 'Maya Orman Tapınağı Sığınağı',
+      subtitle: 'Sarmaşıklarla kaplı taş sunakların arasında keşif sandıklarını ve şifalı iksir keselerini tara.',
+      imageUrl: '/src/assets/images/map_ancient_jungle_1796381946372.jpg',
+      spots: [
+        { id: 'moss-altar', label: 'Yosunlu Taş Sunak', hint: 'Oyma taş kapağın altındaki kutu', xPct: 24, yPct: 52 },
+        { id: 'explorer-satchel', label: 'Kaşif Sırt Çantası', hint: 'Banyan köklerinin yanındaki çanta', xPct: 58, yPct: 68 },
+        { id: 'spring-cache', label: 'Pınar Başı Sandığı', hint: 'Turkuaz suyun kenarındaki ahşap kasa', xPct: 80, yPct: 58 },
+      ],
+    },
+    {
+      id: 'jungle-treehouse',
+      title: 'Banyan Gözetleme Barınağı',
+      subtitle: 'Yağmur ormanı kanopisinin altında bambu raflarda saklanan hayatta kalma malzemelerini topla.',
+      imageUrl: '/src/assets/images/house_interior_living_1795702115554.jpg',
+      spots: [
+        { id: 'bamboo-rack', label: 'Bambu Malzeme Rafı', hint: 'Halatların ardındaki çelik kutu', xPct: 22, yPct: 56 },
+        { id: 'herb-pouch', label: 'Şifalı Bitki Çantası', hint: 'Ahşap masadaki ilk yardım kesesi', xPct: 56, yPct: 72 },
+        { id: 'hunter-crate', label: 'Orman Avcısı Kasası', hint: 'Köşedeki su geçirmez mühimmat kutusu', xPct: 82, yPct: 50 },
+      ],
+    },
+  ],
+  cursed_swamp: [
+    {
+      id: 'swamp-stilt-cabin',
+      title: 'Bataklık Kazıklı Kulübesi',
+      subtitle: 'Gaz lambasının titrek ışığında nemli ahşap sandıkları ve bataklık feneri zulalarını yokla.',
+      imageUrl: '/src/assets/images/map_cursed_swamp_1796381948766.jpg',
+      spots: [
+        { id: 'marsh-trunk', label: 'Su Geçirmez Avcı Sandığı', hint: 'Tahta döşeme altındaki gizli göz', xPct: 24, yPct: 60 },
+        { id: 'wisp-lantern-shelf', label: 'Fenerci Rafı', hint: 'Parlayan şişelerin yanındaki paket', xPct: 58, yPct: 52 },
+        { id: 'boatman-pack', label: 'Kayıkçı Çantası', hint: 'İskele kapısının ardındaki ağır çanta', xPct: 80, yPct: 68 },
+      ],
+    },
+    {
+      id: 'swamp-dock-house',
+      title: 'Sisli İskele Barınağı',
+      subtitle: 'Dışarıdaki bataklık sisi koyulaşırken eski balıkçı dolaplarını ve ağ sandıklarını incele.',
+      imageUrl: '/src/assets/images/house_interior_kitchen_1795702117516.jpg',
+      spots: [
+        { id: 'net-locker', label: 'Balıkçı Dolabı', hint: 'Ağların arkasına gizlenmiş zırh kutusu', xPct: 28, yPct: 64 },
+        { id: 'bayou-medkit', label: 'Bataklık Panzehir Çantası', hint: 'Masa üzerindeki yeşil mühürlü kutu', xPct: 62, yPct: 70 },
+        { id: 'cypress-box', label: 'Selvi Sandığı', hint: 'Kiriş altındaki demir kilitli sandık', xPct: 78, yPct: 46 },
+      ],
+    },
+  ],
+  sunken_temple: [
+    {
+      id: 'temple-oasis-hall',
+      title: 'Altın Vaha Tapınak Odası',
+      subtitle: 'Meşale ışığında parlayan hiyeroglif duvarların dibindeki kadim hazine sandıklarını aç.',
+      imageUrl: '/src/assets/images/map_sunken_temple_1796381949152.jpg',
+      spots: [
+        { id: 'pharaoh-coffer', label: 'Firavun Altın Sandığı', hint: 'Mozaik kaidenin üzerindeki ağır sandık', xPct: 24, yPct: 56 },
+        { id: 'oasis-amphora', label: 'Vaha Testisi Zulası', hint: 'Turkuaz kanalın yanındaki gizli bölme', xPct: 56, yPct: 68 },
+        { id: 'solar-relic', label: 'Güneş Muhafızı Dolabı', hint: 'Sütun arkasına saklanmış ekipman paketi', xPct: 82, yPct: 48 },
+      ],
+    },
+    {
+      id: 'temple-scribe-chamber',
+      title: 'Kumtaşı Yazıcı Mahzeni',
+      subtitle: 'Güneş fırtınasından korunaklı taş odada antik haritaları ve arkeolog sandıklarını incele.',
+      imageUrl: '/src/assets/images/house_interior_bedroom_1795702119114.jpg',
+      spots: [
+        { id: 'arch-trunk', label: 'Arkeolog Sandığı', hint: 'Taş duvarın dibindeki deri kasa', xPct: 22, yPct: 64 },
+        { id: 'gold-urn', label: 'Altın Süslemeli Kavanoz', hint: 'Rafın üst gözündeki gizli kasa', xPct: 52, yPct: 48 },
+        { id: 'desert-pack', label: 'Keşif Ekibi Çantası', hint: 'Kandil altındaki dolu erzak çantası', xPct: 76, yPct: 66 },
+      ],
+    },
+  ],
+  crystal_cavern: [
+    {
+      id: 'cavern-miner-outpost',
+      title: 'Yeraltı Kristal Madenci Üssü',
+      subtitle: 'Ametist damarlarının mor ışığında jeolog kasalarını ve enerji hücrelerini tara.',
+      imageUrl: '/src/assets/images/map_crystal_cavern_1796381950112.jpg',
+      spots: [
+        { id: 'crystal-case', label: 'Kristal Numune Kasası', hint: 'Parlayan kuvars sütununun dibindeki kutu', xPct: 24, yPct: 54 },
+        { id: 'drill-locker', label: 'Madenci Ekipman Dolabı', hint: 'Tünel girişindeki çelik dolap', xPct: 58, yPct: 68 },
+        { id: 'spore-jar', label: 'Işıklı Mantar Kutusu', hint: 'Mavi mantarların yanındaki mühürlü çanta', xPct: 80, yPct: 52 },
+      ],
+    },
+    {
+      id: 'cavern-geode-vault',
+      title: 'Derin Geode Sığınağı',
+      subtitle: 'Yeraltı sarsıntılarından izole kristal odada unutulmuş yüksek teknoloji kitleri bul.',
+      imageUrl: '/src/assets/images/house_interior_living_1795702115554.jpg',
+      spots: [
+        { id: 'resonance-pack', label: 'Rezonans Akü Sandığı', hint: 'Jeneratör yanındaki parlak kasa', xPct: 20, yPct: 58 },
+        { id: 'cave-medkit', label: 'Yeraltı Kurtarma Çantası', hint: 'Kaya tezgah üzerindeki kırmızı çanta', xPct: 54, yPct: 72 },
+        { id: 'amethyst-box', label: 'Ametist Zırh Bölmesi', hint: 'Sarkıt arkasındaki kilitli bölme', xPct: 82, yPct: 48 },
+      ],
+    },
+  ],
+  meteor_crater: [
+    {
+      id: 'crater-drop-pod',
+      title: 'Yörünge İniş Kapsülü',
+      subtitle: 'Anti-yerçekimi kalkanlı uzay kapsülünün içinde acil durum silah ve plazma dolaplarını ara.',
+      imageUrl: '/src/assets/images/map_meteor_crater_1796381951257.jpg',
+      spots: [
+        { id: 'orbital-armory', label: 'Yörünge Silah Dolabı', hint: 'Kapsül kapısı yanındaki titanyum bölme', xPct: 24, yPct: 54 },
+        { id: 'plasma-cell', label: 'Plazma Enerji Kasası', hint: 'Kontrol konsolunun altındaki mavi kasa', xPct: 58, yPct: 68 },
+        { id: 'eva-kit', label: 'Kozmik Hayatta Kalma Kiti', hint: 'Hava kilidi köşesindeki acil çanta', xPct: 80, yPct: 50 },
+      ],
+    },
+    {
+      id: 'crater-research-pod',
+      title: 'Krater Bilim Modülü',
+      subtitle: 'Dışarıda kozmik fırtına eserken meteor laboratuvarındaki zırh ve kalkan kitlerini topla.',
+      imageUrl: '/src/assets/images/house_interior_kitchen_1795702117516.jpg',
+      spots: [
+        { id: 'meteor-locker', label: 'Meteor Analiz Dolabı', hint: 'Örnek haznesi yanındaki çelik kasa', xPct: 26, yPct: 62 },
+        { id: 'grav-pack', label: 'Yerçekimi Denge Çantası', hint: 'Masa üzerindeki mor mühürlü çanta', xPct: 60, yPct: 70 },
+        { id: 'beacon-trunk', label: 'Sinyal Verici Sandığı', hint: 'Anten panelinin dibindeki ağır sandık', xPct: 80, yPct: 46 },
+      ],
+    },
+  ],
 };
 
 /**

@@ -138,9 +138,12 @@ import {
 import {
   applyMapDifficultyToWave,
   applyUserSpawnRateToWave,
+  computeBiomeModifiers,
   computeChunkRoamPackSize,
   computeMapSpawnBatch,
   getGameMapSpec,
+  isPointInSwampBogWater,
+  isWildernessMap,
   scaleZombieStatsForMap,
   type GameMapId,
 } from './maps';
@@ -155,6 +158,7 @@ import {
 import type {
   AchievementToast,
   AcidPool,
+  BiomeInteractiveZone,
   ChestToast,
   ChronoWatchPickup,
   CityChunk,
@@ -268,6 +272,21 @@ export class GameEngine {
   private selectedMapId: GameMapId = 'standard';
   private activeRunMapId: GameMapId = 'standard';
   private hasPausedRun = false;
+  // Active wilderness biome system runtime state
+  private solarCycleTimer = 0;
+  private solarPhase: 'idle' | 'warning' | 'active' = 'idle';
+  private inHealingSpring = false;
+  private inSwampWater = false;
+  private inCrystalResonance = false;
+  private biomeArcs: Array<{
+    x1: number;
+    y1: number;
+    x2: number;
+    y2: number;
+    life: number;
+    maxLife: number;
+    color: string;
+  }> = [];
   private bossDefeated = false;
   private bossVictoryTimer = 0;
   private startRoundOverride = 1;
@@ -871,8 +890,17 @@ export class GameEngine {
       this.outfitLevels[this.equippedOutfitId] ?? 1
     );
     const accountBonus = computeAccountLevelBonus(this.accountLevel);
+    const biomeMods = computeBiomeModifiers({
+      mapId: this.activeRunMapId,
+      inHealingSpring: this.inHealingSpring,
+      inSwampWater: this.inSwampWater,
+      solarSurgeActive: this.solarPhase === 'active',
+      inCrystalResonance: this.inCrystalResonance,
+    });
     const speedMult =
-      (1 + outfitStats.bonusSpeedPct / 100) * (1 + accountBonus.bonusSpeedPct / 100);
+      (1 + outfitStats.bonusSpeedPct / 100) *
+      (1 + accountBonus.bonusSpeedPct / 100) *
+      biomeMods.playerSpeedMult;
     const damageWithAccountBonus = Math.round(
       wStats.damage * (1 + accountBonus.bonusDamagePct / 100)
     );
@@ -880,17 +908,18 @@ export class GameEngine {
       ...base,
       maxHp: base.maxHp + outfitStats.bonusHp + accountBonus.bonusMaxHp,
       maxShield: base.maxShield + outfitStats.bonusShield + accountBonus.bonusMaxShield,
+      shieldRegenRate: base.shieldRegenRate * biomeMods.shieldRegenMult,
       moveSpeed: Math.round(base.moveSpeed * speedMult),
       passiveDamageReduction: Math.min(
         0.74,
         base.passiveDamageReduction + outfitStats.bonusArmor + accountBonus.bonusArmor
       ),
       damage: damageWithAccountBonus,
-      fireInterval: wStats.fireInterval,
+      fireInterval: wStats.fireInterval * biomeMods.fireIntervalMult,
       pellets: wStats.pellets,
       spreadRad: wStats.spreadRad,
-      bulletSpeed: wStats.bulletSpeed,
-      pierce: wStats.pierce,
+      bulletSpeed: Math.round(wStats.bulletSpeed * biomeMods.bulletSpeedMult),
+      pierce: wStats.pierce + biomeMods.extraPierce,
       weaponName: wStats.weaponName,
       splashRadius: wStats.splashRadius,
       bulletColor: wStats.bulletColor,
@@ -1345,6 +1374,12 @@ export class GameEngine {
     this.acidPools = [];
     this.coinPickups = [];
     this.floatingTexts = [];
+    this.solarCycleTimer = 0;
+    this.solarPhase = 'idle';
+    this.inHealingSpring = false;
+    this.inSwampWater = false;
+    this.inCrystalResonance = false;
+    this.biomeArcs = [];
     for (let i = 0; i < this.particles.length; i++) this.particles[i].active = false;
 
     this.round = this.startRoundOverride;
@@ -3370,12 +3405,36 @@ export class GameEngine {
           m.y = Math.random() * this.viewHeight;
         }
         if (m.y > this.viewHeight + 10) m.y = -10;
-      } else if (mapId === 'toxic_harbor') {
-        // Floating chemical spores drifting lazily in harbor air
-        m.x += Math.sin(this.worldTime * 1.3 + i * 0.9) * 16 * dt;
+      } else if (mapId === 'toxic_harbor' || mapId === 'cursed_swamp') {
+        // Floating chemical spores / misty bayou fireflies drifting lazily
+        m.x += Math.sin(this.worldTime * 1.3 + i * 0.9) * 18 * dt;
         m.y += (m.vy * 0.55 - 4) * dt;
         if (m.y < -12) m.y = this.viewHeight + 10;
         if (m.y > this.viewHeight + 12) m.y = -10;
+      } else if (mapId === 'ancient_jungle' || mapId === 'crystal_cavern') {
+        // Bobbing jungle fireflies / shimmering crystal dust motes
+        m.x += Math.cos(this.worldTime * 1.6 + i * 1.1) * 20 * dt;
+        m.y += Math.sin(this.worldTime * 1.4 + i * 0.7) * 16 * dt;
+        if (m.x < -10) m.x = this.viewWidth + 10;
+        if (m.x > this.viewWidth + 10) m.x = -10;
+        if (m.y < -10) m.y = this.viewHeight + 10;
+        if (m.y > this.viewHeight + 10) m.y = -10;
+      } else if (mapId === 'meteor_crater') {
+        // Anti-gravity cosmic plasma shards drifting upward!
+        m.x += Math.sin(this.worldTime * 1.8 + i) * 12 * dt;
+        m.y -= (Math.abs(m.vy) * 1.2 + 18) * dt;
+        if (m.y < -12) {
+          m.y = this.viewHeight + 10;
+          m.x = Math.random() * this.viewWidth;
+        }
+      } else if (mapId === 'sunken_temple') {
+        // Warm shimmering golden oasis desert breeze
+        m.x -= (Math.abs(m.vx) * 1.4 + 26) * dt;
+        m.y += Math.sin(this.worldTime + i) * 8 * dt;
+        if (m.x < -12) {
+          m.x = this.viewWidth + 12;
+          m.y = Math.random() * this.viewHeight;
+        }
       } else {
         m.x += m.vx * dt;
         m.y += m.vy * dt;
@@ -3385,13 +3444,17 @@ export class GameEngine {
     }
     for (let i = 0; i < this.drizzleStreaks.length; i++) {
       const r = this.drizzleStreaks[i];
-      if (mapId === 'crimson_desert') {
-        r.x -= r.speed * 1.15 * dt;
-        r.y += r.speed * 0.16 * dt;
+      if (mapId === 'crimson_desert' || mapId === 'sunken_temple') {
+        r.x -= r.speed * 1.05 * dt;
+        r.y += r.speed * 0.14 * dt;
       } else if (mapId === 'frozen_outpost') {
         r.x -= r.speed * 0.58 * dt;
         r.y += r.speed * 0.62 * dt;
-      } else if (mapId === 'industrial_foundry' || mapId === 'obsidian_citadel') {
+      } else if (
+        mapId === 'industrial_foundry' ||
+        mapId === 'obsidian_citadel' ||
+        mapId === 'meteor_crater'
+      ) {
         r.x -= r.speed * 0.18 * dt;
         r.y -= r.speed * 0.45 * dt;
         if (r.y < -24) {
@@ -3632,6 +3695,7 @@ export class GameEngine {
     this.updateCoins(dt);
     this.updateChests(dt);
     this.updateChronoWatches();
+    this.updateBiomeSystems(dt);
     this.updateParticlesAndTexts(dt);
     this.updateShellCasings(dt);
 
@@ -3658,6 +3722,203 @@ export class GameEngine {
       this.hudSyncTimer = 0;
       this.pushHudSnapshot();
     }
+  }
+
+  private updateBiomeSystems(dt: number): void {
+    // Decay visual chain-lightning / EMP arcs
+    for (let i = this.biomeArcs.length - 1; i >= 0; i--) {
+      this.biomeArcs[i].life -= dt;
+      if (this.biomeArcs[i].life <= 0) {
+        this.biomeArcs.splice(i, 1);
+      }
+    }
+
+    const mapSpec = getGameMapSpec(this.activeRunMapId);
+    if (mapSpec.realm !== 'wilderness') {
+      this.inHealingSpring = false;
+      this.inSwampWater = false;
+      this.inCrystalResonance = false;
+      this.solarPhase = 'idle';
+      return;
+    }
+
+    const p = this.player;
+    const pCx = worldToChunkCoord(p.x);
+    const pCy = worldToChunkCoord(p.y);
+
+    // Tick zone cooldowns in surrounding chunks
+    const nearbyZones: BiomeInteractiveZone[] = [];
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const ch = this.chunks.get(getChunkKey(pCx + dx, pCy + dy));
+        if (!ch?.biomeZones) continue;
+        for (let i = 0; i < ch.biomeZones.length; i++) {
+          const z = ch.biomeZones[i];
+          if (z.cooldown > 0) z.cooldown = Math.max(0, z.cooldown - dt);
+          nearbyZones.push(z);
+        }
+      }
+    }
+
+    this.inHealingSpring = false;
+    this.inSwampWater = false;
+    this.inCrystalResonance = false;
+
+    if (mapSpec.biomeSystem === 'spore_bloom') {
+      // Ancient Jungle: Turquoise Healing Springs restore HP & Shield smoothly
+      for (let i = 0; i < nearbyZones.length; i++) {
+        const z = nearbyZones[i];
+        if (z.kind !== 'healing_spring') continue;
+        if (Math.hypot(p.x - z.x, p.y - z.y) <= z.radius + p.radius) {
+          this.inHealingSpring = true;
+          break;
+        }
+      }
+      if (this.inHealingSpring && !this.pendingGameOver) {
+        const mods = computeBiomeModifiers({ mapId: this.activeRunMapId, inHealingSpring: true });
+        if (p.hp < p.maxHp) {
+          p.hp = Math.min(p.maxHp, p.hp + mods.healingPerSec * dt);
+          p.displayHp = Math.max(p.displayHp, p.hp);
+        }
+        if (p.shield < p.maxShield) {
+          p.shield = Math.min(p.maxShield, p.shield + mods.shieldHealPerSec * dt);
+        }
+        if (Math.random() < dt * 7) {
+          this.spawnParticle(
+            p.x + (Math.random() - 0.5) * 26,
+            p.y + (Math.random() - 0.5) * 16,
+            (Math.random() - 0.5) * 14,
+            -26 - Math.random() * 18,
+            3,
+            '#8cfce8',
+            0.45,
+            0.9
+          );
+        }
+      }
+    } else if (mapSpec.biomeSystem === 'bog_tide') {
+      // Cursed Swamp: Bog water slow off wooden boardwalks + touchable/shootable Spirit Wisps
+      this.inSwampWater = !this.activeVehicle && isPointInSwampBogWater(p.x, p.y, CHUNK_SIZE);
+      for (let i = 0; i < nearbyZones.length; i++) {
+        const z = nearbyZones[i];
+        if (z.kind === 'spirit_wisp' && z.cooldown <= 0) {
+          if (Math.hypot(p.x - z.x, p.y - z.y) <= z.radius + p.radius) {
+            this.triggerBiomeZoneExplosion(z);
+          }
+        }
+      }
+    } else if (mapSpec.biomeSystem === 'solar_curse') {
+      // Sunken Temple: 16s Solar Flare cycle (0..9.3 idle, 9.3..11.5 warning, 11.5..16 active)
+      const prevPhase = this.solarPhase;
+      this.solarCycleTimer = (this.solarCycleTimer + dt) % 16;
+      if (this.solarCycleTimer >= 11.5) {
+        this.solarPhase = 'active';
+      } else if (this.solarCycleTimer >= 9.3) {
+        this.solarPhase = 'warning';
+      } else {
+        this.solarPhase = 'idle';
+      }
+      if (this.solarPhase === 'active' && prevPhase !== 'active') {
+        this.addFloatingText(p.x, p.y - 42, 'GÜNEŞ PATLAMASI! 2× ALTIN + HIZLI ATIŞ', '#ffe678', 1.15);
+        this.trauma = Math.min(0.42, this.trauma + 0.16);
+      }
+      if (this.solarPhase === 'active') {
+        for (let i = 0; i < nearbyZones.length; i++) {
+          const z = nearbyZones[i];
+          if (z.kind !== 'solar_altar') continue;
+          const scorchDmg = 45 * dt;
+          for (let zi = 0; zi < this.zombies.length; zi++) {
+            const zombie = this.zombies[zi];
+            if (zombie.aiState === 'ko') continue;
+            if (Math.hypot(zombie.x - z.x, zombie.y - z.y) <= z.radius + zombie.radius) {
+              this.hitZombie(zombie, scorchDmg, zombie.x - z.x, zombie.y - z.y);
+            }
+          }
+        }
+      }
+    } else if (mapSpec.biomeSystem === 'crystal_resonance') {
+      // Crystal Cavern: Fighting near Resonance Crystals grants +1 Pierce, Chain Lightning & 2x Shield Regen
+      for (let i = 0; i < nearbyZones.length; i++) {
+        const z = nearbyZones[i];
+        if (z.kind !== 'resonance_crystal') continue;
+        if (Math.hypot(p.x - z.x, p.y - z.y) <= z.radius + p.radius) {
+          this.inCrystalResonance = true;
+          break;
+        }
+      }
+    } else if (mapSpec.biomeSystem === 'low_gravity') {
+      // Meteor Crater: Touchable / shootable Plasma EMP Rifts!
+      for (let i = 0; i < nearbyZones.length; i++) {
+        const z = nearbyZones[i];
+        if (z.kind === 'plasma_rift' && z.cooldown <= 0) {
+          if (Math.hypot(p.x - z.x, p.y - z.y) <= z.radius + p.radius) {
+            this.triggerBiomeZoneExplosion(z);
+          }
+        }
+      }
+    }
+  }
+
+  private triggerBiomeZoneExplosion(zone: BiomeInteractiveZone): void {
+    if (zone.cooldown > 0) return;
+    const isPlasma = zone.kind === 'plasma_rift';
+    zone.cooldown = zone.maxCooldown || (isPlasma ? 18 : 16);
+    const blastRadius = isPlasma ? 240 : 205;
+    const blastDamage = isPlasma ? 110 : 85;
+    const bonusCoins = isPlasma ? 35 : 25;
+    const primaryColor = isPlasma ? '#ff70f5' : '#6efcf2';
+    const secondaryColor = isPlasma ? '#66f5ff' : '#d8fffa';
+
+    let hitCount = 0;
+    for (let i = 0; i < this.zombies.length; i++) {
+      const z = this.zombies[i];
+      if (z.aiState === 'ko') continue;
+      const dx = z.x - zone.x;
+      const dy = z.y - zone.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist <= blastRadius + z.radius) {
+        hitCount++;
+        const pushScale = isPlasma ? 540 : 380;
+        this.hitZombie(z, blastDamage, (dx / (dist || 1)) * pushScale, (dy / (dist || 1)) * pushScale);
+        if (this.biomeArcs.length < 18) {
+          this.biomeArcs.push({
+            x1: zone.x,
+            y1: zone.y - 10,
+            x2: z.x,
+            y2: z.y - 8,
+            life: 0.28,
+            maxLife: 0.28,
+            color: primaryColor,
+          });
+        }
+      }
+    }
+
+    this.coins += bonusCoins;
+    this.burstParticles(
+      zone.x,
+      zone.y - 10,
+      isPlasma ? 34 : 26,
+      [primaryColor, secondaryColor, '#ffffff'],
+      90,
+      isPlasma ? 360 : 280,
+      3,
+      6.5,
+      0.24,
+      0.56
+    );
+    this.trauma = Math.min(0.65, this.trauma + (isPlasma ? 0.36 : 0.26));
+    this.addFloatingText(
+      zone.x,
+      zone.y - 34,
+      isPlasma
+        ? `PLAZMA EMP! ${hitCount > 0 ? `${hitCount} ZOMBİ · ` : ''}+${bonusCoins} ALTIN`
+        : `RUH PATLAMASI! ${hitCount > 0 ? `${hitCount} ZOMBİ · ` : ''}+${bonusCoins} ALTIN`,
+      primaryColor,
+      1.15
+    );
+    this.sound.playExplosion();
+    triggerHaptic(22, this.vibrationEnabled);
   }
 
   private updateAmbientZombieAudio(dt: number): void {
@@ -4806,8 +5067,12 @@ export class GameEngine {
           }
         }
 
-        z.vx = (moveX + sepX * 0.9) * z.speed;
-        z.vy = (moveY + sepY * 0.9) * z.speed;
+        const swampSlowMult =
+          this.activeRunMapId === 'cursed_swamp' && isPointInSwampBogWater(z.x, z.y, CHUNK_SIZE)
+            ? 0.72
+            : 1;
+        z.vx = (moveX + sepX * 0.9) * z.speed * swampSlowMult;
+        z.vy = (moveY + sepY * 0.9) * z.speed * swampSlowMult;
         z.angle = Math.atan2(dy, dx);
         z.facing = angleToDirection8(z.angle);
       }
@@ -5191,6 +5456,27 @@ export class GameEngine {
         }
         if (b.life <= 0) continue;
 
+        // Check shootable interactive biome zones (Cursed Swamp Spirit Wisps & Meteor Crater Plasma EMP Rifts)
+        if (this.activeRunMapId === 'cursed_swamp' || this.activeRunMapId === 'meteor_crater') {
+          const bChunk = this.chunks.get(getChunkKey(worldToChunkCoord(b.x), worldToChunkCoord(b.y)));
+          if (bChunk?.biomeZones) {
+            let triggeredZone = false;
+            for (let zi = 0; zi < bChunk.biomeZones.length; zi++) {
+              const bz = bChunk.biomeZones[zi];
+              if (bz.cooldown > 0) continue;
+              if (bz.kind !== 'spirit_wisp' && bz.kind !== 'plasma_rift') continue;
+              if (Math.hypot(b.x - bz.x, b.y - bz.y) <= Math.max(26, bz.radius * 0.72) + b.radius) {
+                this.triggerBiomeZoneExplosion(bz);
+                this.projectiles.splice(i, 1);
+                b.life = 0;
+                triggeredZone = true;
+                break;
+              }
+            }
+            if (triggeredZone || b.life <= 0) continue;
+          }
+        }
+
         // Check zombie hits
         let destroyed = false;
         for (let zIdx = 0; zIdx < this.zombies.length; zIdx++) {
@@ -5208,6 +5494,34 @@ export class GameEngine {
               break;
             }
             this.hitZombie(z, b.damage, b.vx, b.vy);
+            // Crystal Cavern Resonance: arc chain lightning to nearest secondary zombie within 140px!
+            if (this.activeRunMapId === 'crystal_cavern' && this.inCrystalResonance) {
+              let chainTarget: ZombieEntity | null = null;
+              let bestDistSq = 140 * 140;
+              for (let cz = 0; cz < this.zombies.length; cz++) {
+                const cand = this.zombies[cz];
+                if (cand.id === z.id || cand.aiState === 'ko') continue;
+                const dSq = (cand.x - z.x) ** 2 + (cand.y - z.y) ** 2;
+                if (dSq < bestDistSq) {
+                  bestDistSq = dSq;
+                  chainTarget = cand;
+                }
+              }
+              if (chainTarget) {
+                this.hitZombie(chainTarget, Math.max(4, Math.round(b.damage * 0.45)), chainTarget.x - z.x, chainTarget.y - z.y);
+                if (this.biomeArcs.length < 22) {
+                  this.biomeArcs.push({
+                    x1: z.x,
+                    y1: z.y - 10,
+                    x2: chainTarget.x,
+                    y2: chainTarget.y - 10,
+                    life: 0.18,
+                    maxLife: 0.18,
+                    color: '#78f4ff',
+                  });
+                }
+              }
+            }
             if (b.pierceLeft > 0) {
               b.pierceLeft--;
             } else {
@@ -5244,7 +5558,11 @@ export class GameEngine {
     z.hitFlash = 0.08;
 
     const bLen = Math.hypot(bvx, bvy) || 1;
-    const kb = (fromVehicleRam ? 320 : 195) * (fromVehicleRam && !z.isBoss ? 1 : z.knockbackResist);
+    const biomeKbMult = this.activeRunMapId === 'meteor_crater' ? 2.1 : 1;
+    const kb =
+      (fromVehicleRam ? 320 : 195) *
+      biomeKbMult *
+      (fromVehicleRam && !z.isBoss ? 1 : z.knockbackResist);
     z.knockVx += (bvx / bLen) * kb;
     z.knockVy += (bvy / bLen) * kb;
 
@@ -5300,9 +5618,11 @@ export class GameEngine {
         this.bestScore = this.score;
       }
 
-      // Drop collectible coins
+      // Drop collectible coins (doubled during Sunken Temple Solar Flare!)
+      const solarGoldMult =
+        this.activeRunMapId === 'sunken_temple' && this.solarPhase === 'active' ? 2 : 1;
       const coinCount = z.isBoss ? 8 : z.archetype === 'brute' ? 3 : z.archetype === 'spitter' ? 2 : 1;
-      const valueEach = Math.max(2, Math.round(z.coinDrop / coinCount));
+      const valueEach = Math.max(2, Math.round((z.coinDrop * solarGoldMult) / coinCount));
       const autoMagnetize = Boolean(z.isBoss) || hasAllFourUpgradesMaxed(this.upgrades);
       for (let c = 0; c < coinCount; c++) {
         const a = Math.random() * Math.PI * 2;
@@ -5317,6 +5637,18 @@ export class GameEngine {
           age: 0,
           magnetized: autoMagnetize,
         });
+      }
+
+      // Ancient Jungle Essence: 30% chance on zombie kill to release nature heal (+3 HP when injured)
+      if (
+        this.activeRunMapId === 'ancient_jungle' &&
+        !this.pendingGameOver &&
+        this.player.hp < this.player.maxHp &&
+        Math.random() < 0.3
+      ) {
+        this.player.hp = Math.min(this.player.maxHp, this.player.hp + 3);
+        this.player.displayHp = Math.max(this.player.displayHp, this.player.hp);
+        this.addFloatingText(z.x, z.y - 24, '+3 DOĞA ŞİFASI', '#7efce0', 0.88);
       }
 
       // Rare Chrono Watch drop from slain Boss (45%) or Armored Brute (6%)
@@ -5810,6 +6142,7 @@ export class GameEngine {
       mapId: this.activeRunMapId,
       mapName: getGameMapSpec(this.activeRunMapId).nameTr,
       mapNameEn: getGameMapSpec(this.activeRunMapId).nameEn,
+      biomeSystemStatus: this.buildBiomeSystemHudStatus(),
       hasPausedRun: this.hasPausedRun,
       continuousMission: { ...this.continuousMission },
       missionToast: this.missionToast,
@@ -5830,6 +6163,73 @@ export class GameEngine {
       minimapBlips,
       minimapObstacles,
     });
+  }
+
+  private buildBiomeSystemHudStatus(): HudSnapshot['biomeSystemStatus'] {
+    const spec = getGameMapSpec(this.activeRunMapId);
+    if (spec.realm !== 'wilderness') return null;
+    if (spec.biomeSystem === 'spore_bloom') {
+      return {
+        system: 'spore_bloom',
+        labelTr: 'Şifa Pınarları & Orman Özü',
+        labelEn: 'Healing Springs & Jungle Essence',
+        activeBuffTr: this.inHealingSpring ? 'ŞİFA PINARI AKTİF (+CAN & KALKAN)' : null,
+        activeBuffEn: this.inHealingSpring ? 'HEALING SPRING ACTIVE (+HP & SHIELD)' : null,
+        accentColor: '#6ffce6',
+      };
+    }
+    if (spec.biomeSystem === 'bog_tide') {
+      return {
+        system: 'bog_tide',
+        labelTr: 'Ruh Fenerlerini Vur · Alan Patlaması',
+        labelEn: 'Shoot Spirit Wisps · Spirit Nova',
+        activeBuffTr: this.inSwampWater ? 'BATAKLIK SUYU (ZOMBİLER -%28 YAVAŞ)' : null,
+        activeBuffEn: this.inSwampWater ? 'SWAMP MIRE (ZOMBIES -28% SLOW)' : null,
+        accentColor: '#5cf7ee',
+      };
+    }
+    if (spec.biomeSystem === 'solar_curse') {
+      return {
+        system: 'solar_curse',
+        labelTr: 'Güneş Sunağı Döngüsü (16 sn)',
+        labelEn: 'Solar Altar Cycle (16s)',
+        activeBuffTr:
+          this.solarPhase === 'active'
+            ? 'GÜNEŞ PATLAMASI · 2× ALTIN & HIZLI ATIŞ'
+            : this.solarPhase === 'warning'
+              ? 'GÜNEŞ PATLAMASI YAKLAŞIYOR...'
+              : null,
+        activeBuffEn:
+          this.solarPhase === 'active'
+            ? 'SOLAR FLARE · 2× GOLD & RAPID FIRE'
+            : this.solarPhase === 'warning'
+              ? 'SOLAR FLARE INCOMING...'
+              : null,
+        accentColor: '#ffd966',
+      };
+    }
+    if (spec.biomeSystem === 'crystal_resonance') {
+      return {
+        system: 'crystal_resonance',
+        labelTr: 'Rezonans Kristali Yakınında Savaş',
+        labelEn: 'Fight Near Resonance Crystals',
+        activeBuffTr: this.inCrystalResonance
+          ? 'KRİSTAL REZONANS · +1 DELME & ZİNCİR ŞİMŞEK'
+          : null,
+        activeBuffEn: this.inCrystalResonance
+          ? 'CRYSTAL RESONANCE · +1 PIERCE & CHAIN LIGHTNING'
+          : null,
+        accentColor: '#8cf2ff',
+      };
+    }
+    return {
+      system: 'low_gravity',
+      labelTr: 'Düşük Yerçekimi +%18 Hız · Plazma EMP',
+      labelEn: 'Low Gravity +18% Speed · Plasma EMP',
+      activeBuffTr: 'DÜŞÜK YERÇEKİMİ AKTİF (+%18 HIZ · 2× İTME)',
+      activeBuffEn: 'LOW GRAVITY ACTIVE (+18% SPEED · 2× KNOCKBACK)',
+      accentColor: '#ff70f3',
+    };
   }
 
   private flushDeferredPersistence(force = false): void {
@@ -6031,7 +6431,18 @@ export class GameEngine {
     ctx.save();
     ctx.translate(halfW + shakeX - this.camX, this.viewHeight * 0.5 + shakeY - this.camY * S);
 
-    // 0. Grounded fallen zombie corpse remnants & spent bouncing shell casings
+    // 0. Grounded fallen zombie corpse remnants, interactive biome zones & spent bouncing shell casings
+    for (let cy = minCy; cy <= maxCy; cy++) {
+      for (let cx = minCx; cx <= maxCx; cx++) {
+        const chunk = this.chunks.get(getChunkKey(cx, cy));
+        if (chunk?.biomeZones && chunk.biomeZones.length > 0) {
+          this.cityRenderer.renderBiomeZones(ctx, chunk, this.worldTime, {
+            phase: this.solarPhase,
+            progress: this.solarCycleTimer / 16,
+          });
+        }
+      }
+    }
     this.renderCorpses(ctx, camLeft, camRight, camTopWorld, camBottomWorld);
     this.renderShellCasings(ctx, camLeft, camRight, camTopWorld, camBottomWorld);
 
@@ -6408,6 +6819,35 @@ export class GameEngine {
       ctx.restore();
     }
 
+    // 5b. Active Crystal Chain-Lightning & EMP shock arcs
+    if (this.biomeArcs.length > 0) {
+      ctx.save();
+      ctx.lineCap = 'round';
+      for (let i = 0; i < this.biomeArcs.length; i++) {
+        const arc = this.biomeArcs[i];
+        const alpha = Math.max(0, arc.life / arc.maxLife);
+        const y1 = arc.y1 * S;
+        const y2 = arc.y2 * S;
+        const mx1 = arc.x1 + (arc.x2 - arc.x1) * 0.35 + (Math.random() - 0.5) * 18;
+        const my1 = y1 + (y2 - y1) * 0.35 + (Math.random() - 0.5) * 14;
+        const mx2 = arc.x1 + (arc.x2 - arc.x1) * 0.68 + (Math.random() - 0.5) * 18;
+        const my2 = y1 + (y2 - y1) * 0.68 + (Math.random() - 0.5) * 14;
+        ctx.globalAlpha = alpha * 0.85;
+        ctx.strokeStyle = arc.color;
+        ctx.lineWidth = 4.2;
+        ctx.beginPath();
+        ctx.moveTo(arc.x1, y1);
+        ctx.lineTo(mx1, my1);
+        ctx.lineTo(mx2, my2);
+        ctx.lineTo(arc.x2, y2);
+        ctx.stroke();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
     // 6. Particles & floating combat popups (projected to 2.5D oblique Y)
     for (let i = 0; i < this.particles.length; i++) {
       const pt = this.particles[i];
@@ -6457,22 +6897,35 @@ export class GameEngine {
     ctx.strokeStyle =
       this.activeRunMapId === 'frozen_outpost'
         ? 'rgba(226, 245, 255, 1)'
-        : this.activeRunMapId === 'crimson_desert'
-          ? 'rgba(248, 186, 122, 0.85)'
+        : this.activeRunMapId === 'crimson_desert' || this.activeRunMapId === 'sunken_temple'
+          ? 'rgba(248, 198, 122, 0.85)'
           : this.activeRunMapId === 'industrial_foundry'
             ? 'rgba(255, 162, 72, 0.85)'
             : this.activeRunMapId === 'obsidian_citadel'
               ? 'rgba(255, 92, 58, 0.9)'
               : this.activeRunMapId === 'toxic_harbor'
                 ? 'rgba(132, 245, 148, 0.72)'
-                : 'rgba(182, 206, 224, 1)';
-    ctx.lineWidth = this.activeRunMapId === 'frozen_outpost' ? 2.1 : this.activeRunMapId === 'crimson_desert' ? 1.4 : 1;
+                : this.activeRunMapId === 'ancient_jungle'
+                  ? 'rgba(164, 248, 152, 0.7)'
+                  : this.activeRunMapId === 'cursed_swamp'
+                    ? 'rgba(92, 245, 238, 0.68)'
+                    : this.activeRunMapId === 'crystal_cavern'
+                      ? 'rgba(148, 224, 255, 0.72)'
+                      : this.activeRunMapId === 'meteor_crater'
+                        ? 'rgba(248, 114, 255, 0.82)'
+                        : 'rgba(182, 206, 224, 1)';
+    ctx.lineWidth =
+      this.activeRunMapId === 'frozen_outpost'
+        ? 2.1
+        : this.activeRunMapId === 'crimson_desert' || this.activeRunMapId === 'sunken_temple'
+          ? 1.4
+          : 1;
     // Batch all weather streaks into a single GPU stroke draw call
     ctx.globalAlpha = 0.08;
     ctx.beginPath();
     for (let i = 0; i < this.drizzleStreaks.length; i++) {
       const r = this.drizzleStreaks[i];
-      if (this.activeRunMapId === 'crimson_desert') {
+      if (this.activeRunMapId === 'crimson_desert' || this.activeRunMapId === 'sunken_temple') {
         ctx.moveTo(r.x, r.y);
         ctx.lineTo(r.x - r.len * 1.45, r.y + r.len * 0.22);
       } else if (this.activeRunMapId === 'frozen_outpost') {
@@ -6480,7 +6933,8 @@ export class GameEngine {
         ctx.lineTo(r.x - r.len * 0.45, r.y + r.len * 0.55);
       } else if (
         this.activeRunMapId === 'industrial_foundry' ||
-        this.activeRunMapId === 'obsidian_citadel'
+        this.activeRunMapId === 'obsidian_citadel' ||
+        this.activeRunMapId === 'meteor_crater'
       ) {
         ctx.moveTo(r.x, r.y);
         ctx.lineTo(r.x + 2, r.y + r.len * 0.35);
@@ -6496,9 +6950,13 @@ export class GameEngine {
     for (let i = 0; i < this.ashMotes.length; i++) {
       const m = this.ashMotes[i];
       ctx.globalAlpha = m.alpha;
-      if (this.activeRunMapId === 'frozen_outpost' || this.activeRunMapId === 'toxic_harbor') {
+      if (
+        this.activeRunMapId === 'frozen_outpost' ||
+        this.activeRunMapId === 'toxic_harbor' ||
+        isWildernessMap(this.activeRunMapId)
+      ) {
         ctx.beginPath();
-        ctx.arc(m.x, m.y, m.size * 0.65, 0, Math.PI * 2);
+        ctx.arc(m.x, m.y, m.size * 0.72, 0, Math.PI * 2);
         ctx.fill();
       } else {
         ctx.fillRect(m.x, m.y, m.size, m.size);

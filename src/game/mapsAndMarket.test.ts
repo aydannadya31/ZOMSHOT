@@ -8,12 +8,17 @@ import {
   syncContinuousMissionContext,
 } from './continuousMissions';
 import {
+  ALL_GAME_MAP_IDS,
   applyMapDifficultyToWave,
+  computeBiomeModifiers,
   GAME_MAPS,
   getGameMapSpec,
   getPaidGameMaps,
   isMapUnlocked,
+  isPointInSwampBogWater,
+  isWildernessMap,
   scaleZombieStatsForMap,
+  WILDERNESS_MAP_IDS,
   type GameMapId,
 } from './maps';
 import {
@@ -51,11 +56,12 @@ import {
   MAX_WEAPON_UPGRADE_LEVEL,
 } from './arsenal';
 
-test('all 5 paid arenas are strictly harder than Standard across swarm, spawn, HP, speed, and damage', () => {
+test('all 10 paid arenas are strictly harder than Standard across swarm, spawn, HP, speed, and damage', () => {
   const std = getGameMapSpec('standard');
   const paid = getPaidGameMaps();
-  assert.equal(GAME_MAPS.length, 6);
-  assert.equal(paid.length, 5);
+  assert.equal(GAME_MAPS.length, 11);
+  assert.equal(paid.length, 10);
+  assert.equal(WILDERNESS_MAP_IDS.length, 5);
 
   const baseWave = computeWaveDifficulty(2, 45);
   const stdWave = applyMapDifficultyToWave(baseWave, std);
@@ -144,12 +150,17 @@ test('paid maps require individual purchase in Market before selection', () => {
   assert.equal(bought.profile.tlBalance, 0);
   assert.equal(isMapUnlocked('industrial_foundry', bought.profile.unlockedMapIds), true);
 
-  // Other 4 paid maps MUST remain locked
+  // Other 9 paid maps MUST remain locked
   const others: GameMapId[] = [
     'toxic_harbor',
     'frozen_outpost',
     'crimson_desert',
     'obsidian_citadel',
+    'ancient_jungle',
+    'cursed_swamp',
+    'sunken_temple',
+    'crystal_cavern',
+    'meteor_crater',
   ];
   for (const id of others) {
     assert.equal(isMapUnlocked(id, bought.profile.unlockedMapIds), false);
@@ -467,19 +478,11 @@ test('sanitizeSavedRunSnapshot preserves valid snapshots and rejects corrupted i
   assert.equal(withOutfits.outfitLevels?.camo_bandolier, 1);
 });
 
-test('all 6 maps generate distinct outdoor architectural structures and layouts in generateCityChunk', async () => {
-  const { generateCityChunk } = await import('./cityGen');
-  const mapIds: GameMapId[] = [
-    'standard',
-    'industrial_foundry',
-    'toxic_harbor',
-    'frozen_outpost',
-    'crimson_desert',
-    'obsidian_citadel',
-  ];
+test('all 11 maps generate distinct outdoor structures and the 5 wilderness worlds have non-urban layouts & interactive biome zones', async () => {
+  const { generateCityChunk, getChunkVehicleSpecs } = await import('./cityGen');
 
   const archSignatures = new Set<string>();
-  for (const mapId of mapIds) {
+  for (const mapId of ALL_GAME_MAP_IDS) {
     const chunks = [
       generateCityChunk(0, 0, 4242, mapId),
       generateCityChunk(1, 0, 4242, mapId),
@@ -487,19 +490,71 @@ test('all 6 maps generate distinct outdoor architectural structures and layouts 
     ];
     assert.equal(chunks[0].mapId, mapId);
     const allBuildings = chunks.flatMap((c) => c.obstacles.filter((o) => o.kind === 'building'));
-    assert.ok(allBuildings.length >= 6, `${mapId} must generate buildings/structures across starter chunks`);
+    assert.ok(allBuildings.length >= 6, `${mapId} must generate structures across starter chunks`);
     const arches = Array.from(new Set(allBuildings.map((o) => o.architecture ?? 'apartment'))).sort();
     archSignatures.add(arches.join(','));
-    // Spawn chunk (0, 0) must always guarantee a Safe-House structure
+
+    // Spawn chunk (0, 0) must always guarantee an enterable Safe-House structure
     const safeHouses = chunks[0].obstacles.filter((o) => o.isSafeHouse);
     assert.ok(safeHouses.length >= 1, `${mapId} spawn chunk must include an enterable Safe-House`);
+
+    if (isWildernessMap(mapId)) {
+      // Every wilderness chunk must include active interactive biome zones and zero urban roadblocks/manholes
+      for (const chunk of chunks) {
+        assert.ok(
+          (chunk.biomeZones?.length ?? 0) >= 1,
+          `${mapId} chunk (${chunk.cx},${chunk.cy}) must generate at least 1 interactive biomeZone`
+        );
+        const roadblocks = chunk.obstacles.filter((o) => o.isRoadblock);
+        assert.equal(roadblocks.length, 0, `${mapId} wilderness chunk must have zero urban roadblocks`);
+        const manholes = chunk.props.filter((p) => p.kind === 'manhole');
+        assert.equal(manholes.length, 0, `${mapId} wilderness chunk must have zero urban manholes`);
+      }
+      // Wilderness spawn vehicle must be rugged off-road variant 11
+      const starterVehicles = getChunkVehicleSpecs(0, 0, chunks[0], 4242);
+      assert.ok(starterVehicles.length >= 1);
+      assert.equal(starterVehicles[0].variant, 11);
+    }
   }
 
   assert.equal(
     archSignatures.size,
-    mapIds.length,
-    'Each of the 6 maps must generate a unique combination of outdoor ObstacleArchitecture types'
+    ALL_GAME_MAP_IDS.length,
+    'Each of the 11 maps must generate a unique combination of outdoor ObstacleArchitecture types'
   );
+});
+
+test('all 5 wilderness biome systems produce distinct active combat modifiers and swamp boardwalk geometry', () => {
+  // 1. Ancient Jungle: Healing Spring restores HP & Shield
+  const jungleDry = computeBiomeModifiers({ mapId: 'ancient_jungle', inHealingSpring: false });
+  const jungleSpring = computeBiomeModifiers({ mapId: 'ancient_jungle', inHealingSpring: true });
+  assert.equal(jungleDry.healingPerSec, 0);
+  assert.ok(jungleSpring.healingPerSec >= 14);
+  assert.ok(jungleSpring.shieldHealPerSec >= 12);
+
+  // 2. Cursed Swamp: Bog water slows player & zombies, boardwalk stays dry
+  const swampWater = computeBiomeModifiers({ mapId: 'cursed_swamp', inSwampWater: true });
+  assert.ok(swampWater.playerSpeedMult < 1);
+  assert.ok(swampWater.zombieSpeedMult < swampWater.playerSpeedMult);
+  assert.equal(isPointInSwampBogWater(320, 320, 640), false, 'center pier must be dry');
+  assert.equal(isPointInSwampBogWater(60, 60, 640), true, 'deep bog corner must be swamp water');
+
+  // 3. Sunken Temple: Solar Flare boosts fire rate and doubles gold drops
+  const solarActive = computeBiomeModifiers({ mapId: 'sunken_temple', solarSurgeActive: true });
+  assert.ok(solarActive.fireIntervalMult < 1);
+  assert.equal(solarActive.goldDropMult, 2);
+
+  // 4. Crystal Cavern: Resonance grants pierce, 2x shield regen, and chain lightning
+  const crystalNear = computeBiomeModifiers({ mapId: 'crystal_cavern', inCrystalResonance: true });
+  assert.equal(crystalNear.extraPierce, 1);
+  assert.equal(crystalNear.shieldRegenMult, 2);
+  assert.equal(crystalNear.chainLightningActive, true);
+
+  // 5. Meteor Crater: Permanent low gravity boosts speed, bullet speed, and knockback
+  const lowGrav = computeBiomeModifiers({ mapId: 'meteor_crater' });
+  assert.ok(lowGrav.playerSpeedMult > 1.1);
+  assert.ok(lowGrav.bulletSpeedMult > 1.2);
+  assert.ok(lowGrav.knockbackMult >= 2);
 });
 
 test('in-game coins and coinVault convert to TL in Market and bought TL can purchase Market items', () => {

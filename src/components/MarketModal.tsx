@@ -28,7 +28,8 @@ import {
   type OutfitId,
   type WeaponId,
 } from '../game/arsenal';
-import { getPaidGameMaps, isMapUnlocked, type GameMapId } from '../game/maps';
+import { getPaidGameMaps, isMapUnlocked, type GameMapId, type MapRealm } from '../game/maps';
+import { MAP_PREVIEW_IMAGES } from '../game/mapMedia';
 import {
   COIN_TO_TL_BASE_RATE,
   COIN_TO_TL_MIN_CONVERT,
@@ -103,8 +104,13 @@ export function MarketModal({
 }: MarketModalProps) {
   const isTr = language === 'tr';
   const [tab, setTab] = useState<MarketModalTab>(initialTab);
+  const [mapRealmFilter, setMapRealmFilter] = useState<'all' | MapRealm>('all');
   const [feedback, setFeedback] = useState<{ kind: 'success' | 'error'; text: string } | null>(null);
   const paidMaps = getPaidGameMaps();
+  const visiblePaidMaps =
+    mapRealmFilter === 'all' ? paidMaps : paidMaps.filter((m) => m.realm === mapRealmFilter);
+  const urbanPaidCount = paidMaps.filter((m) => m.realm === 'urban').length;
+  const wildernessPaidCount = paidMaps.filter((m) => m.realm === 'wilderness').length;
   const safeRunCoins = Math.max(0, Math.floor(activeRunCoins));
   const totalCoins = safeRunCoins + profile.coinVault;
   const convertAllTl = Math.floor(totalCoins / COIN_TO_TL_BASE_RATE);
@@ -463,7 +469,7 @@ export function MarketModal({
             >
               <Map className="w-3.5 h-3.5 text-[#62e6b0]" />
               <span>
-                {isTr ? 'Haritalar' : 'Maps'} ({profile.unlockedMapIds.length - 1}/5)
+                {isTr ? 'Haritalar' : 'Maps'} ({profile.unlockedMapIds.length - 1}/{paidMaps.length})
               </span>
             </button>
           </div>
@@ -1105,115 +1111,198 @@ export function MarketModal({
           )}
 
           {tab === 'maps' && (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {paidMaps.map((m) => {
-                const unlocked = isMapUnlocked(m.id, profile.unlockedMapIds);
-                const canAfford = profile.tlBalance >= m.priceTl;
-                const name = isTr ? m.nameTr : m.nameEn;
-
-                return (
-                  <div
-                    key={m.id}
-                    data-testid={`market-map-card-${m.id}`}
-                    className={`rounded-lg overflow-hidden border flex flex-col justify-between bg-[#181c20] ${
-                      unlocked ? 'border-[#3d8f70]' : 'border-[#453d32]'
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-1 border-b border-[#292620]">
+                <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label={isTr ? 'Harita Kategorisi' : 'Map Category'}>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={mapRealmFilter === 'all'}
+                    data-testid="market-maps-filter-all"
+                    onClick={() => setMapRealmFilter('all')}
+                    className={`min-h-[34px] px-3 py-1 rounded-md font-display text-xs sm:text-sm font-bold tracking-wider uppercase border cursor-pointer transition-colors ${
+                      mapRealmFilter === 'all'
+                        ? 'bg-[#2a2319] border-[#e8b454] text-[#fff3d6]'
+                        : 'bg-[#171b1f] border-[#343029] text-[#b5aa98] hover:border-[#695c48]'
                     }`}
                   >
-                    <div>
-                      <div className="relative aspect-[4/3] w-full bg-[#101316] overflow-hidden">
-                        {m.previewImage && (
-                          <img
-                            src={m.previewImage}
-                            alt={name}
-                            referrerPolicy="no-referrer"
-                            className={`w-full h-full object-cover ${unlocked ? '' : 'brightness-75 saturate-75'}`}
-                            draggable={false}
-                          />
-                        )}
-                        <div className="absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-[#121518] via-[#121518]/75 to-transparent" />
-                        <div className="absolute bottom-2.5 left-3 right-3 flex items-end justify-between gap-2">
-                          <div className="min-w-0">
-                            <div className="text-[10px] font-bold uppercase tracking-widest text-[#f2b35e]">
-                              {isTr ? m.difficultyLabelTr : m.difficultyLabelEn}
+                    {isTr ? `Tümü (${paidMaps.length})` : `All (${paidMaps.length})`}
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={mapRealmFilter === 'wilderness'}
+                    data-testid="market-maps-filter-wilderness"
+                    onClick={() => setMapRealmFilter('wilderness')}
+                    className={`min-h-[34px] px-3 py-1 rounded-md font-display text-xs sm:text-sm font-bold tracking-wider uppercase border inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                      mapRealmFilter === 'wilderness'
+                        ? 'bg-[#122925] border-[#5ee0b2] text-[#e4fff5]'
+                        : 'bg-[#171b1f] border-[#343029] text-[#b5aa98] hover:border-[#4c967a]'
+                    }`}
+                  >
+                    <Sparkles className="w-3.5 h-3.5 text-[#62f0b8] shrink-0" />
+                    <span>
+                      {isTr ? `Yeni Vahşi Dünyalar (${wildernessPaidCount})` : `New Wilderness Worlds (${wildernessPaidCount})`}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={mapRealmFilter === 'urban'}
+                    data-testid="market-maps-filter-urban"
+                    onClick={() => setMapRealmFilter('urban')}
+                    className={`min-h-[34px] px-3 py-1 rounded-md font-display text-xs sm:text-sm font-bold tracking-wider uppercase border cursor-pointer transition-colors ${
+                      mapRealmFilter === 'urban'
+                        ? 'bg-[#26201a] border-[#d69752] text-[#fff1de]'
+                        : 'bg-[#171b1f] border-[#343029] text-[#b5aa98] hover:border-[#695c48]'
+                    }`}
+                  >
+                    {isTr ? `Şehir (${urbanPaidCount})` : `Urban (${urbanPaidCount})`}
+                  </button>
+                </div>
+                <span className="text-[11px] text-[#b5aa98]">
+                  {isTr
+                    ? 'Her dünya kalıcı olarak açılır ve kendine özgü sistemler sunar.'
+                    : 'Every world unlocks permanently with its own combat mechanics.'}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {visiblePaidMaps.map((m) => {
+                  const unlocked = isMapUnlocked(m.id, profile.unlockedMapIds);
+                  const canAfford = profile.tlBalance >= m.priceTl;
+                  const name = isTr ? m.nameTr : m.nameEn;
+                  const previewSrc = MAP_PREVIEW_IMAGES[m.id] ?? m.previewImage;
+                  const isWilderness = m.realm === 'wilderness';
+
+                  return (
+                    <div
+                      key={m.id}
+                      data-testid={`market-map-card-${m.id}`}
+                      className={`rounded-lg overflow-hidden border flex flex-col justify-between bg-[#181c20] ${
+                        unlocked
+                          ? 'border-[#3d8f70]'
+                          : isWilderness
+                            ? 'border-[#335356]'
+                            : 'border-[#453d32]'
+                      }`}
+                    >
+                      <div>
+                        <div className="relative aspect-[4/3] w-full bg-[#101316] overflow-hidden">
+                          {previewSrc && (
+                            <img
+                              src={previewSrc}
+                              alt={name}
+                              referrerPolicy="no-referrer"
+                              className={`w-full h-full object-cover ${unlocked ? '' : 'brightness-75 saturate-75'}`}
+                              draggable={false}
+                            />
+                          )}
+                          <div className="absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-[#121518] via-[#121518]/75 to-transparent" />
+                          <div className="absolute bottom-2.5 left-3 right-3 flex items-end justify-between gap-2">
+                            <div className="min-w-0">
+                              <div
+                                className="text-[10px] font-bold uppercase tracking-widest"
+                                style={{ color: isWilderness ? m.palette.ambientSparkColor : '#f2b35e' }}
+                              >
+                                {isTr ? m.difficultyLabelTr : m.difficultyLabelEn}
+                              </div>
+                              <h3 className="font-display text-xl font-bold text-[#f7efe0] leading-tight truncate">
+                                {name}
+                              </h3>
                             </div>
-                            <h3 className="font-display text-xl font-bold text-[#f7efe0] leading-tight truncate">
-                              {name}
-                            </h3>
+                            <span className="font-mono-num text-sm font-bold text-[#62f0b8] shrink-0">
+                              {unlocked ? (isTr ? 'AÇIK' : 'OWNED') : formatTl(m.priceTl)}
+                            </span>
                           </div>
-                          <span className="font-mono-num text-sm font-bold text-[#62f0b8] shrink-0">
-                            {unlocked ? (isTr ? 'AÇIK' : 'OWNED') : formatTl(m.priceTl)}
-                          </span>
+                        </div>
+
+                        <div className="p-3.5">
+                          <p className="text-xs text-[#c7beae] leading-snug">
+                            {isTr ? m.subtitleTr : m.subtitleEn}
+                          </p>
+                          {isWilderness && (
+                            <div
+                              className="mt-2.5 pl-2.5 py-1.5 pr-2 bg-[#10161b]/90 border-l-2 rounded-r"
+                              style={{ borderLeftColor: m.palette.ambientSparkColor }}
+                            >
+                              <div
+                                className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide"
+                                style={{ color: m.palette.ambientSparkColor }}
+                              >
+                                <Sparkles className="w-3 h-3 shrink-0" />
+                                <span className="truncate">{isTr ? m.systemNameTr : m.systemNameEn}</span>
+                              </div>
+                              <p className="mt-0.5 text-[11px] text-[#d9d2c4] leading-snug">
+                                {isTr ? m.systemDescTr : m.systemDescEn}
+                              </p>
+                            </div>
+                          )}
+                          <div className="mt-2.5 text-[11px] font-mono-num text-[#e6d7bd] flex flex-wrap items-center gap-x-2 gap-y-1">
+                            <span className="text-[#ffae66]">
+                              {isTr ? 'Doğma' : 'Spawn'}{' '}
+                              {m.spawnRateMult <= 1 ? 'Normal' : `×${m.spawnRateMult.toFixed(2)}`}
+                            </span>
+                            <span aria-hidden="true">·</span>
+                            <span>
+                              {isTr ? 'Zombi' : 'Swarm'} ×{m.zombieCountMult.toFixed(2)}
+                            </span>
+                            <span aria-hidden="true">·</span>
+                            <span>
+                              {isTr ? 'Can' : 'HP'} ×{m.zombieHpMult.toFixed(2)}
+                            </span>
+                            <span aria-hidden="true">·</span>
+                            <span className="text-[#f5c851]">
+                              {isTr ? 'Ödül' : 'Bonus'} +%{m.rewardBonusPct}
+                            </span>
+                          </div>
                         </div>
                       </div>
 
-                      <div className="p-3.5">
-                        <p className="text-xs text-[#c7beae] leading-snug">
-                          {isTr ? m.subtitleTr : m.subtitleEn}
-                        </p>
-                        <div className="mt-2.5 text-[11px] font-mono-num text-[#e6d7bd] flex flex-wrap items-center gap-x-2 gap-y-1">
-                          <span className="text-[#ffae66]">
-                            {isTr ? 'Doğma' : 'Spawn'}{' '}
-                            {m.spawnRateMult <= 1 ? 'Normal' : `×${m.spawnRateMult.toFixed(2)}`}
-                          </span>
-                          <span aria-hidden="true">·</span>
-                          <span>
-                            {isTr ? 'Zombi' : 'Swarm'} ×{m.zombieCountMult.toFixed(2)}
-                          </span>
-                          <span aria-hidden="true">·</span>
-                          <span>
-                            {isTr ? 'Can' : 'HP'} ×{m.zombieHpMult.toFixed(2)}
-                          </span>
-                          <span aria-hidden="true">·</span>
-                          <span className="text-[#f5c851]">
-                            {isTr ? 'Ödül' : 'Bonus'} +%{m.rewardBonusPct}
-                          </span>
-                        </div>
+                      <div className="px-3.5 pb-3.5 pt-2 border-t border-[#292620] flex items-center justify-between gap-2">
+                        {unlocked ? (
+                          <button
+                            type="button"
+                            data-testid={`market-select-map-${m.id}`}
+                            onClick={() => onSelectMapAndClose(m.id)}
+                            className="w-full min-h-[40px] px-4 py-1.5 rounded-md bg-[#1f6b51] hover:bg-[#278263] border border-[#62e6b0] text-[#ebfff7] font-display text-base font-bold tracking-wider uppercase inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
+                          >
+                            <Check className="w-4 h-4 shrink-0" />
+                            <span>
+                              {profile.selectedMapId === m.id
+                                ? isTr
+                                  ? 'Seçili Harita'
+                                  : 'Selected Arena'
+                                : isTr
+                                  ? 'Haritayı Seç'
+                                  : 'Select Arena'}
+                            </span>
+                          </button>
+                        ) : (
+                          <HoldRepeatButton
+                            type="button"
+                            data-testid={`buy-map-${m.id}`}
+                            disabled={!canAfford}
+                            onTrigger={() => handleBuyMapClick(m.id, name)}
+                            className={`w-full min-h-[40px] px-4 py-1.5 rounded-md font-display text-base font-bold tracking-wider uppercase border inline-flex items-center justify-center gap-2 whitespace-nowrap transition-all ${
+                              canAfford
+                                ? 'bg-[#c95628] hover:bg-[#db6432] active:scale-[0.98] border-[#f09e54] text-[#fff6ea] cursor-pointer'
+                                : 'bg-[#202428] border-[#36332d] text-[#847c70] cursor-not-allowed'
+                            }`}
+                          >
+                            <Lock className="w-3.5 h-3.5 shrink-0" />
+                            <span>
+                              {isTr
+                                ? `Satın Al · ${formatTl(m.priceTl)}`
+                                : `Unlock · ${formatTl(m.priceTl)}`}
+                            </span>
+                          </HoldRepeatButton>
+                        )}
                       </div>
                     </div>
-
-                    <div className="px-3.5 pb-3.5 pt-2 border-t border-[#292620] flex items-center justify-between gap-2">
-                      {unlocked ? (
-                        <button
-                          type="button"
-                          data-testid={`market-select-map-${m.id}`}
-                          onClick={() => onSelectMapAndClose(m.id)}
-                          className="w-full min-h-[40px] px-4 py-1.5 rounded-md bg-[#1f6b51] hover:bg-[#278263] border border-[#62e6b0] text-[#ebfff7] font-display text-base font-bold tracking-wider uppercase inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
-                        >
-                          <Check className="w-4 h-4 shrink-0" />
-                          <span>
-                            {profile.selectedMapId === m.id
-                              ? isTr
-                                ? 'Seçili Harita'
-                                : 'Selected Arena'
-                              : isTr
-                                ? 'Haritayı Seç'
-                                : 'Select Arena'}
-                          </span>
-                        </button>
-                      ) : (
-                        <HoldRepeatButton
-                          type="button"
-                          data-testid={`buy-map-${m.id}`}
-                          disabled={!canAfford}
-                          onTrigger={() => handleBuyMapClick(m.id, name)}
-                          className={`w-full min-h-[40px] px-4 py-1.5 rounded-md font-display text-base font-bold tracking-wider uppercase border inline-flex items-center justify-center gap-2 whitespace-nowrap transition-all ${
-                            canAfford
-                              ? 'bg-[#c95628] hover:bg-[#db6432] active:scale-[0.98] border-[#f09e54] text-[#fff6ea] cursor-pointer'
-                              : 'bg-[#202428] border-[#36332d] text-[#847c70] cursor-not-allowed'
-                          }`}
-                        >
-                          <Lock className="w-3.5 h-3.5 shrink-0" />
-                          <span>
-                            {isTr
-                              ? `Satın Al · ${formatTl(m.priceTl)}`
-                              : `Unlock · ${formatTl(m.priceTl)}`}
-                          </span>
-                        </HoldRepeatButton>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
+                  );
+                })}
+              </div>
             </div>
           )}
         </div>

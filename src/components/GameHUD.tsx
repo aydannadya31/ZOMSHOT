@@ -377,6 +377,18 @@ export function GameHUD({
                 {t.lifestealWarning}
               </div>
             )}
+            {!hud.isRestingOnRoof && hud.biomeSystemStatus && (
+              <div
+                data-testid="hud-biome-status"
+                data-biome-system={hud.biomeSystemStatus.system}
+                style={{ color: hud.biomeSystemStatus.accentColor }}
+                className="text-[9px] sm:text-[10px] font-bold uppercase tracking-wider mt-0.5 leading-none hud-text-shadow truncate max-w-[230px] sm:max-w-[300px]"
+              >
+                {isTr
+                  ? (hud.biomeSystemStatus.activeBuffTr ?? hud.biomeSystemStatus.labelTr)
+                  : (hud.biomeSystemStatus.activeBuffEn ?? hud.biomeSystemStatus.labelEn)}
+              </div>
+            )}
           </div>
 
           {/* Periodic Zombie Horde Warning / Active Surge Banner (desktop/tablet; compact live counter covers mobile cleanly) */}

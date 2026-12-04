@@ -1,5 +1,12 @@
-import { getGameMapSpec, type GameMapId } from './maps';
-import type { CityChunk, CityProp, ObstacleArchitecture, RectObstacle, UpgradeKey } from './types';
+import { getGameMapSpec, isWildernessMap, type GameMapId } from './maps';
+import type {
+  BiomeInteractiveZone,
+  CityChunk,
+  CityProp,
+  ObstacleArchitecture,
+  RectObstacle,
+  UpgradeKey,
+} from './types';
 
 export const CHUNK_SIZE = 640; // 10 tiles x 64px
 export const TILE_SIZE = 64;
@@ -599,6 +606,444 @@ function populateMapCorner(p: CornerLotParams): void {
 }
 
 /**
+ * Generates a completely NON-URBAN wilderness chunk for the 5 radical new worlds
+ * (ancient_jungle, cursed_swamp, sunken_temple, crystal_cavern, meteor_crater).
+ * Bypasses the city 4-corner grid & roadblocks completely: uses organic radial/curved
+ * clearings, unique natural/exotic structures, and interactive biomeZones while
+ * preserving open border corridors along N/S/E/W so infinite travel is always seamless.
+ */
+function generateWildernessChunk(
+  cx: number,
+  cy: number,
+  worldSeed: number,
+  mapId: GameMapId
+): CityChunk {
+  const key = getChunkKey(cx, cy);
+  const mapSpec = getGameMapSpec(mapId);
+  const rand = seededRandom(hashCoords(cx, cy, worldSeed ^ mapSpec.worldSeedSalt));
+  const ox = cx * CHUNK_SIZE;
+  const oy = cy * CHUNK_SIZE;
+  const midX = ox + CHUNK_SIZE * 0.5;
+  const midY = oy + CHUNK_SIZE * 0.5;
+
+  const obstacles: RectObstacle[] = [];
+  const props: CityProp[] = [];
+  const biomeZones: BiomeInteractiveZone[] = [];
+
+  const isSpawnChunk = cx === 0 && cy === 0;
+  const chunkHasSafeHouse = isSpawnChunk || hashCoords(cx, cy, worldSeed + 4123) % 3 === 0;
+
+  // Keep center clearing and N/S/E/W border crossing lanes unobstructed so movement never snags
+  const overlapsCorridorOrObstacle = (x: number, y: number, w: number, h: number, pad = 26): boolean => {
+    const cx0 = x + w * 0.5;
+    const cy0 = y + h * 0.5;
+    // Center clearing around (320, 320)
+    if (Math.hypot(cx0 - midX, cy0 - midY) < (isSpawnChunk ? 148 : 112) + Math.max(w, h) * 0.35) {
+      return true;
+    }
+    // Keep all 4 cardinal border gateways clear (+/- 78px around center axis near edges)
+    const lx0 = x - ox;
+    const ly0 = y - oy;
+    const lx1 = lx0 + w;
+    const ly1 = ly0 + h;
+    const inHCorridor = ly1 > 246 && ly0 < 394;
+    const inVCorridor = lx1 > 246 && lx0 < 394;
+    if (inHCorridor && (lx0 < 120 || lx1 > CHUNK_SIZE - 120)) return true;
+    if (inVCorridor && (ly0 < 120 || ly1 > CHUNK_SIZE - 120)) return true;
+    // Stay neatly inside chunk bounds
+    if (lx0 < 24 || ly0 < 24 || lx1 > CHUNK_SIZE - 24 || ly1 > CHUNK_SIZE - 24) return true;
+    for (let i = 0; i < obstacles.length; i++) {
+      const o = obstacles[i];
+      if (x < o.x + o.w + pad && x + w + pad > o.x && y < o.y + o.h + pad && y + h + pad > o.y) {
+        return true;
+      }
+    }
+    return false;
+  };
+
+  // Organic quadrant anchors (shifted non-grid positions so it NEVER looks like city blocks!)
+  const organicSlots = [
+    { x: ox + 52, y: oy + 46, q: 0 },
+    { x: ox + 422, y: oy + 52, q: 1 },
+    { x: ox + 58, y: oy + 422, q: 2 },
+    { x: ox + 428, y: oy + 426, q: 3 },
+  ];
+  const safeSlotIdx = isSpawnChunk ? 0 : hashCoords(cx, cy, worldSeed + 7121) % 4;
+
+  const tryPlaceStructure = (
+    baseX: number,
+    baseY: number,
+    w: number,
+    h: number,
+    arch: ObstacleArchitecture,
+    accentColor: string,
+    floors: number,
+    isSafeHouse = false
+  ): boolean => {
+    const jitterX = isSafeHouse ? 0 : Math.round((rand() - 0.5) * 44);
+    const jitterY = isSafeHouse ? 0 : Math.round((rand() - 0.5) * 44);
+    const x = Math.round(baseX + jitterX);
+    const y = Math.round(baseY + jitterY);
+    if (!isSafeHouse && overlapsCorridorOrObstacle(x, y, w, h, 24)) {
+      return false;
+    }
+    obstacles.push({
+      x,
+      y,
+      w,
+      h,
+      kind: 'building',
+      architecture: arch,
+      accentColor,
+      variant: Math.floor(rand() * 4),
+      roofTone: Math.floor(rand() * 4),
+      floors,
+      isSafeHouse,
+    });
+    return true;
+  };
+
+  const makeZoneId = (idx: number) => `${mapId}:${cx}:${cy}:${idx}`;
+
+  if (mapId === 'ancient_jungle') {
+    // 1. ANCIENT JUNGLE: Giant Banyan root monoliths, mossy stepped Mayan temples, & turquoise Healing Springs
+    for (let i = 0; i < organicSlots.length; i++) {
+      const slot = organicSlots[i];
+      if (chunkHasSafeHouse && i === safeSlotIdx) {
+        tryPlaceStructure(slot.x + 8, slot.y + 8, 128, 114, 'jungle_temple', '#43d69b', 2, true);
+        continue;
+      }
+      const roll = rand();
+      if (roll < 0.48) {
+        // Giant sprawling banyan trunk + root cluster
+        const w = 96 + Math.round(rand() * 34);
+        const h = 84 + Math.round(rand() * 30);
+        tryPlaceStructure(slot.x + 12, slot.y + 14, w, h, 'jungle_banyan', '#4ba856', 2);
+      } else if (roll < 0.84) {
+        // Stepped mossy Mayan temple ruin
+        const w = 104 + Math.round(rand() * 30);
+        const h = 92 + Math.round(rand() * 26);
+        tryPlaceStructure(slot.x + 8, slot.y + 12, w, h, 'jungle_temple', '#7ec46b', 1 + (rand() < 0.5 ? 1 : 0));
+      } else {
+        // Lush palm grove clearing
+        props.push({ x: slot.x + 64, y: slot.y + 62, kind: 'tree', seed: hashCoords(cx, cy, i * 19 + 31) });
+        props.push({ x: slot.x + 112, y: slot.y + 94, kind: 'tree', seed: hashCoords(cx, cy, i * 29 + 53) });
+      }
+    }
+    // Scatter tropical palm trees & jungle torches organically along clearing edges
+    for (let t = 0; t < 6; t++) {
+      const ang = (t / 6) * Math.PI * 2 + rand() * 0.5;
+      const dist = 148 + rand() * 115;
+      const px = midX + Math.cos(ang) * dist;
+      const py = midY + Math.sin(ang) * dist;
+      if (!pointCollidesWithObstacles(px, py, 24, obstacles)) {
+        props.push({
+          x: px,
+          y: py,
+          kind: t % 3 === 0 ? 'barrel_fire' : 'tree',
+          seed: hashCoords(cx + t, cy - t, 701),
+        });
+      }
+    }
+    // Interactive Turquoise Healing Springs (guaranteed near spawn + 1-2 per chunk)
+    const springCandidates = isSpawnChunk
+      ? [
+          { x: ox + 320 + 118, y: oy + 320 - 82 },
+          { x: ox + 320 - 110, y: oy + 320 + 104 },
+        ]
+      : [
+          { x: ox + 320 + (rand() - 0.5) * 140, y: oy + 320 + (rand() - 0.5) * 140 },
+          { x: ox + 175 + rand() * 290, y: oy + 175 + rand() * 290 },
+        ];
+    const targetSprings = isSpawnChunk ? 2 : 1 + (rand() < 0.45 ? 1 : 0);
+    for (let s = 0; s < springCandidates.length && biomeZones.length < targetSprings; s++) {
+      const c = springCandidates[s];
+      if (!pointCollidesWithObstacles(c.x, c.y, 44, obstacles)) {
+        biomeZones.push({
+          id: makeZoneId(biomeZones.length),
+          kind: 'healing_spring',
+          x: Math.round(c.x),
+          y: Math.round(c.y),
+          radius: 78,
+          cooldown: 0,
+          maxCooldown: 0,
+          pulsePhase: rand() * Math.PI * 2,
+        });
+      }
+    }
+  } else if (mapId === 'cursed_swamp') {
+    // 2. CURSED SWAMP: Raised bayou stilt shacks, gnarled cypress root islets, & explosive Spirit Wisps
+    for (let i = 0; i < organicSlots.length; i++) {
+      const slot = organicSlots[i];
+      if (chunkHasSafeHouse && i === safeSlotIdx) {
+        tryPlaceStructure(slot.x + 6, slot.y + 8, 126, 108, 'swamp_shack', '#52f0df', 2, true);
+        continue;
+      }
+      const roll = rand();
+      if (roll < 0.48) {
+        const w = 96 + Math.round(rand() * 28);
+        const h = 84 + Math.round(rand() * 24);
+        tryPlaceStructure(slot.x + 12, slot.y + 14, w, h, 'swamp_shack', '#6ee3d2', 1);
+      } else if (roll < 0.86) {
+        const w = 88 + Math.round(rand() * 32);
+        const h = 80 + Math.round(rand() * 28);
+        tryPlaceStructure(slot.x + 14, slot.y + 14, w, h, 'cypress_mound', '#3e997f', 2);
+      } else {
+        props.push({ x: slot.x + 70, y: slot.y + 70, kind: 'tree', seed: hashCoords(cx, cy, i * 23 + 17) });
+      }
+    }
+    // Weeping cypress trees & flickering swamp lanterns along the boardwalk banks
+    for (let t = 0; t < 6; t++) {
+      const ang = (t / 6) * Math.PI * 2 + 0.35;
+      const dist = 135 + rand() * 125;
+      const px = midX + Math.cos(ang) * dist;
+      const py = midY + Math.sin(ang) * dist;
+      if (!pointCollidesWithObstacles(px, py, 24, obstacles)) {
+        props.push({
+          x: px,
+          y: py,
+          kind: t % 2 === 0 ? 'lamp' : 'tree',
+          seed: hashCoords(cx + t, cy + t, 811),
+        });
+      }
+    }
+    // Interactive Cyan Spirit Wisps (shoot or touch for AoE Spirit Nova!)
+    const wispSpots = isSpawnChunk
+      ? [
+          { x: ox + 320 + 130, y: oy + 320 - 14 },
+          { x: ox + 320 - 18, y: oy + 320 + 132 },
+        ]
+      : [
+          { x: ox + 320 + (rand() - 0.5) * 180, y: oy + 320 + (rand() - 0.5) * 180 },
+          { x: ox + 165 + rand() * 310, y: oy + 165 + rand() * 310 },
+        ];
+    for (let w = 0; w < wispSpots.length; w++) {
+      const sp = wispSpots[w];
+      if (!pointCollidesWithObstacles(sp.x, sp.y, 28, obstacles)) {
+        biomeZones.push({
+          id: makeZoneId(biomeZones.length),
+          kind: 'spirit_wisp',
+          x: Math.round(sp.x),
+          y: Math.round(sp.y),
+          radius: 42,
+          cooldown: 0,
+          maxCooldown: 16,
+          pulsePhase: rand() * Math.PI * 2,
+        });
+      }
+    }
+  } else if (mapId === 'sunken_temple') {
+    // 3. SUNKEN TEMPLE: Monumental Pharaoh sanctuaries, tapering golden obelisks, & Solar Altars
+    for (let i = 0; i < organicSlots.length; i++) {
+      const slot = organicSlots[i];
+      if (chunkHasSafeHouse && i === safeSlotIdx) {
+        tryPlaceStructure(slot.x + 8, slot.y + 8, 132, 114, 'pharaoh_sanctum', '#ffd266', 2, true);
+        continue;
+      }
+      const roll = rand();
+      if (roll < 0.5) {
+        // Pair of slender gilded sandstone obelisks flanking the oasis approach
+        tryPlaceStructure(slot.x + 18, slot.y + 22, 56, 56, 'temple_obelisk', '#f2bd49', 3);
+        tryPlaceStructure(slot.x + 92, slot.y + 84, 54, 54, 'temple_obelisk', '#e5a835', 3);
+      } else if (roll < 0.88) {
+        const w = 114 + Math.round(rand() * 24);
+        const h = 92 + Math.round(rand() * 26);
+        tryPlaceStructure(slot.x + 8, slot.y + 12, w, h, 'pharaoh_sanctum', '#e8b954', 2);
+      } else {
+        props.push({ x: slot.x + 68, y: slot.y + 68, kind: 'tree', seed: hashCoords(cx, cy, i * 17 + 7) });
+      }
+    }
+    // Oasis date palms & glowing golden temple fire braziers
+    for (let t = 0; t < 6; t++) {
+      const ang = (t / 6) * Math.PI * 2 + 0.25;
+      const dist = 145 + rand() * 105;
+      const px = midX + Math.cos(ang) * dist;
+      const py = midY + Math.sin(ang) * dist;
+      if (!pointCollidesWithObstacles(px, py, 24, obstacles)) {
+        props.push({
+          x: px,
+          y: py,
+          kind: t % 2 === 0 ? 'barrel_fire' : 'tree',
+          seed: hashCoords(cx - t, cy + t, 919),
+        });
+      }
+    }
+    // Solar Altar focal point (blazes with lethal solar beams during Solar Flare cycles!)
+    const altarPos = isSpawnChunk
+      ? { x: ox + 320 + 124, y: oy + 320 + 4 }
+      : { x: ox + 320 + (rand() - 0.5) * 90, y: oy + 320 + (rand() - 0.5) * 90 };
+    if (!pointCollidesWithObstacles(altarPos.x, altarPos.y, 44, obstacles)) {
+      biomeZones.push({
+        id: makeZoneId(0),
+        kind: 'solar_altar',
+        x: Math.round(altarPos.x),
+        y: Math.round(altarPos.y),
+        radius: 130,
+        cooldown: 0,
+        maxCooldown: 16,
+        pulsePhase: rand() * Math.PI * 2,
+      });
+    }
+  } else if (mapId === 'crystal_cavern') {
+    // 4. CRYSTAL CAVERN: Jagged cave stalagmite chambers, luminous crystal spires, & Resonance Crystals
+    for (let i = 0; i < organicSlots.length; i++) {
+      const slot = organicSlots[i];
+      if (chunkHasSafeHouse && i === safeSlotIdx) {
+        tryPlaceStructure(slot.x + 8, slot.y + 10, 126, 110, 'crystal_spire', '#72f2ff', 2, true);
+        continue;
+      }
+      const roll = rand();
+      if (roll < 0.52) {
+        const w = 92 + Math.round(rand() * 34);
+        const h = 84 + Math.round(rand() * 28);
+        tryPlaceStructure(slot.x + 12, slot.y + 12, w, h, 'cavern_stalagmite', '#59618a', 2 + (rand() < 0.45 ? 1 : 0));
+      } else if (roll < 0.9) {
+        const w = 78 + Math.round(rand() * 28);
+        const h = 76 + Math.round(rand() * 26);
+        tryPlaceStructure(
+          slot.x + 18,
+          slot.y + 18,
+          w,
+          h,
+          'crystal_spire',
+          rand() < 0.5 ? '#b366ff' : '#52ebff',
+          3
+        );
+      } else {
+        props.push({ x: slot.x + 74, y: slot.y + 72, kind: 'tree', seed: hashCoords(cx, cy, i * 31 + 11) });
+      }
+    }
+    // Giant glowing cavern mushrooms & crystal sconces
+    for (let t = 0; t < 6; t++) {
+      const ang = (t / 6) * Math.PI * 2 + 0.45;
+      const dist = 140 + rand() * 110;
+      const px = midX + Math.cos(ang) * dist;
+      const py = midY + Math.sin(ang) * dist;
+      if (!pointCollidesWithObstacles(px, py, 24, obstacles)) {
+        props.push({
+          x: px,
+          y: py,
+          kind: t % 3 === 0 ? 'lamp' : 'tree',
+          seed: hashCoords(cx + t * 3, cy - t, 1021),
+        });
+      }
+    }
+    // Interactive Resonance Crystals (fighting within 165px grants +1 Pierce, Chain Lightning & 2x Shield Regen!)
+    const resSpots = isSpawnChunk
+      ? [{ x: ox + 320 + 96, y: oy + 320 - 84 }]
+      : [
+          { x: ox + 320 + (rand() - 0.5) * 140, y: oy + 320 + (rand() - 0.5) * 140 },
+          { x: ox + 175 + rand() * 290, y: oy + 175 + rand() * 290 },
+        ];
+    const targetCrystals = isSpawnChunk ? 1 : 1 + (rand() < 0.5 ? 1 : 0);
+    for (let r = 0; r < resSpots.length && biomeZones.length < targetCrystals; r++) {
+      const sp = resSpots[r];
+      if (!pointCollidesWithObstacles(sp.x, sp.y, 38, obstacles)) {
+        biomeZones.push({
+          id: makeZoneId(biomeZones.length),
+          kind: 'resonance_crystal',
+          x: Math.round(sp.x),
+          y: Math.round(sp.y),
+          radius: 165,
+          cooldown: 0,
+          maxCooldown: 0,
+          pulsePhase: rand() * Math.PI * 2,
+        });
+      }
+    }
+  } else {
+    // 5. METEOR CRATER: Levitating cosmic monoliths, pulsing alien bio-hives, & Plasma EMP Rifts
+    for (let i = 0; i < organicSlots.length; i++) {
+      const slot = organicSlots[i];
+      if (chunkHasSafeHouse && i === safeSlotIdx) {
+        tryPlaceStructure(slot.x + 8, slot.y + 8, 126, 110, 'meteor_monolith', '#58f2ff', 2, true);
+        continue;
+      }
+      const roll = rand();
+      if (roll < 0.52) {
+        const w = 86 + Math.round(rand() * 32);
+        const h = 80 + Math.round(rand() * 28);
+        tryPlaceStructure(slot.x + 14, slot.y + 14, w, h, 'meteor_monolith', '#e55cff', 3);
+      } else if (roll < 0.88) {
+        const w = 96 + Math.round(rand() * 28);
+        const h = 88 + Math.round(rand() * 24);
+        tryPlaceStructure(slot.x + 12, slot.y + 14, w, h, 'alien_hive', '#54f0ff', 2);
+      } else {
+        props.push({ x: slot.x + 70, y: slot.y + 72, kind: 'tree', seed: hashCoords(cx, cy, i * 37 + 13) });
+      }
+    }
+    // Floating alien crystals & plasma pylons
+    for (let t = 0; t < 6; t++) {
+      const ang = (t / 6) * Math.PI * 2 + 0.15;
+      const dist = 145 + rand() * 112;
+      const px = midX + Math.cos(ang) * dist;
+      const py = midY + Math.sin(ang) * dist;
+      if (!pointCollidesWithObstacles(px, py, 24, obstacles)) {
+        props.push({
+          x: px,
+          y: py,
+          kind: t % 2 === 0 ? 'lamp' : 'tree',
+          seed: hashCoords(cx - t * 2, cy + t * 3, 1187),
+        });
+      }
+    }
+    // Interactive Plasma EMP Rifts (shoot or touch to unleash a massive EMP shockwave!)
+    const riftSpots = isSpawnChunk
+      ? [
+          { x: ox + 320 + 136, y: oy + 320 + 10 },
+          { x: ox + 320 - 128, y: oy + 320 - 96 },
+        ]
+      : [
+          { x: ox + 320 + (rand() - 0.5) * 180, y: oy + 320 + (rand() - 0.5) * 180 },
+          { x: ox + 170 + rand() * 300, y: oy + 170 + rand() * 300 },
+        ];
+    for (let r = 0; r < riftSpots.length; r++) {
+      const sp = riftSpots[r];
+      if (!pointCollidesWithObstacles(sp.x, sp.y, 32, obstacles)) {
+        biomeZones.push({
+          id: makeZoneId(biomeZones.length),
+          kind: 'plasma_rift',
+          x: Math.round(sp.x),
+          y: Math.round(sp.y),
+          radius: 48,
+          cooldown: 0,
+          maxCooldown: 18,
+          pulsePhase: rand() * Math.PI * 2,
+        });
+      }
+    }
+  }
+
+  // Natural ground puddles / mineral pools / scattered stones (NO urban manholes!)
+  const detailCount = 4 + Math.floor(rand() * 3);
+  for (let d = 0; d < detailCount; d++) {
+    const px = ox + 56 + rand() * (CHUNK_SIZE - 112);
+    const py = oy + 56 + rand() * (CHUNK_SIZE - 112);
+    if (!pointCollidesWithObstacles(px, py, 20, obstacles)) {
+      props.push({
+        x: px,
+        y: py,
+        kind: rand() < 0.55 ? 'puddle' : 'rubble',
+        seed: hashCoords(cx + d, cy - d, 409),
+      });
+    }
+  }
+
+  return {
+    cx,
+    cy,
+    key,
+    mapId,
+    district: 'courtyard',
+    obstacles,
+    props,
+    biomeZones,
+    roadHorizontal: true,
+    roadVertical: true,
+  };
+}
+
+/**
  * Generates a deterministic city/biome chunk at any (cx, cy) coordinate.
  * Every chunk has guaranteed open avenues along its center cross (horizontal + vertical)
  * so the player can seamlessly travel in any direction infinitely without dead ends,
@@ -610,6 +1055,9 @@ export function generateCityChunk(
   worldSeed = 7391,
   mapId: GameMapId = 'standard'
 ): CityChunk {
+  if (isWildernessMap(mapId)) {
+    return generateWildernessChunk(cx, cy, worldSeed, mapId);
+  }
   const key = getChunkKey(cx, cy);
   const mapSpec = getGameMapSpec(mapId);
   const rand = seededRandom(hashCoords(cx, cy, worldSeed ^ mapSpec.worldSeedSalt));
@@ -908,13 +1356,15 @@ export function getChunkVehicleSpecs(
   const ox = chunk.cx * CHUNK_SIZE;
   const oy = chunk.cy * CHUNK_SIZE;
 
+  const wilderness = isWildernessMap(chunk.mapId);
+
   if (cx === 0 && cy === 0) {
-    // Starter chunk features a single Turkish POLIS cruiser on the eastbound avenue
+    // Starter chunk: urban maps get Turkish POLIS cruiser; wilderness maps get armored expedition 4x4 SUV
     const specs: Array<{ x: number; y: number; angle: number; variant: number }> = [];
     const sx = ox + CHUNK_SIZE * 0.5 + 104;
     const sy = oy + CHUNK_SIZE * 0.5 + 8;
     if (!pointCollidesWithObstacles(sx, sy, 44, chunk.obstacles)) {
-      specs.push({ x: sx, y: sy, angle: 0, variant: 7 }); // POLİS Aracı
+      specs.push({ x: sx, y: sy, angle: 0, variant: wilderness ? 11 : 7 });
     }
     return specs;
   }
@@ -922,10 +1372,11 @@ export function getChunkVehicleSpecs(
   // Reduced to 1/4 of original 78% spawn density (~19.5% of chunks) so streets feel less cluttered
   if (rand() > 0.195) return [];
 
-  // Higher chunk distance unlocks more heavy armored war rigs (variants 8..14) alongside street vehicles (0..7)
+  // Wilderness maps exclusively spawn rugged armored/off-road expedition rigs (8..14); city maps spawn full 0..14 fleet
   const distChunks = Math.abs(cx) + Math.abs(cy);
-  const variant =
-    distChunks >= 2 && rand() < 0.55
+  const variant = wilderness
+    ? 8 + Math.floor(rand() * 7)
+    : distChunks >= 2 && rand() < 0.55
       ? 8 + Math.floor(rand() * 7) // Tactical & heavy armored war rigs (8..14)
       : Math.floor(rand() * 15); // Full 15-vehicle fleet (0..14)
 
