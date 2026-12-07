@@ -1,3 +1,5 @@
+import { getScopedStorageItem, setScopedStorageItem } from './accountStorage';
+
 export const MAX_ACCOUNT_LEVEL = Number.POSITIVE_INFINITY;
 export const MAX_ACCOUNT_LEVEL_STORAGE_GUARD = 1_000_000;
 export const MAX_SCORE_POINTS = 1_000_000_000;
@@ -291,12 +293,15 @@ export function formatScorePoints(points: number): string {
   return safe.toLocaleString('tr-TR');
 }
 
-export function loadAccountProgression(fallbackScorePoints = 0): AccountProgressionState {
+export function loadAccountProgression(
+  fallbackScorePoints = 0,
+  scope?: string
+): AccountProgressionState {
   if (typeof window === 'undefined') {
     return createInitialAccountProgression(fallbackScorePoints);
   }
   try {
-    const raw = window.localStorage.getItem(ACCOUNT_PROGRESSION_STORAGE_KEY);
+    const raw = getScopedStorageItem(ACCOUNT_PROGRESSION_STORAGE_KEY, scope);
     if (!raw) return createInitialAccountProgression(fallbackScorePoints);
     return sanitizeAccountProgression(JSON.parse(raw), fallbackScorePoints);
   } catch {
@@ -304,11 +309,7 @@ export function loadAccountProgression(fallbackScorePoints = 0): AccountProgress
   }
 }
 
-export function saveAccountProgression(state: AccountProgressionState): void {
+export function saveAccountProgression(state: AccountProgressionState, scope?: string): void {
   if (typeof window === 'undefined') return;
-  try {
-    window.localStorage.setItem(ACCOUNT_PROGRESSION_STORAGE_KEY, JSON.stringify(state));
-  } catch {
-    // Ignore storage write errors
-  }
+  setScopedStorageItem(ACCOUNT_PROGRESSION_STORAGE_KEY, JSON.stringify(state), scope);
 }

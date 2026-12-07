@@ -23,6 +23,7 @@ import {
 test('Settings sanitization validates booleans, horde frequency, zombie spawn rate, and 5 supported languages', () => {
   assert.deepEqual(sanitizeGameSettings(null), DEFAULT_GAME_SETTINGS);
   assert.equal(DEFAULT_GAME_SETTINGS.bloodFilterEnabled, true);
+  assert.equal(DEFAULT_GAME_SETTINGS.lowEffectsMode, false);
   assert.equal(DEFAULT_GAME_SETTINGS.hordeFrequency, 'medium');
   assert.equal(DEFAULT_GAME_SETTINGS.zombieSpawnRate, 'normal');
   assert.deepEqual(
@@ -31,6 +32,7 @@ test('Settings sanitization validates booleans, horde frequency, zombie spawn ra
       musicEnabled: false,
       sfxEnabled: true,
       bloodFilterEnabled: false,
+      lowEffectsMode: true,
       hordeFrequency: 'high',
       zombieSpawnRate: 'extreme',
       language: 'de',
@@ -40,13 +42,18 @@ test('Settings sanitization validates booleans, horde frequency, zombie spawn ra
       musicEnabled: false,
       sfxEnabled: true,
       bloodFilterEnabled: false,
+      lowEffectsMode: true,
       hordeFrequency: 'high',
       zombieSpawnRate: 'extreme',
       language: 'de',
+      leaderboardOptIn: false,
+      leaderboardNickname: '',
+      leaderboardShowGooglePhoto: false,
     }
   );
-  // Missing bloodFilterEnabled / hordeFrequency / zombieSpawnRate fall back cleanly to defaults
+  // Missing bloodFilterEnabled / lowEffectsMode / hordeFrequency / zombieSpawnRate fall back cleanly to defaults
   assert.equal(sanitizeGameSettings({ language: 'en' }).bloodFilterEnabled, true);
+  assert.equal(sanitizeGameSettings({ language: 'en' }).lowEffectsMode, false);
   assert.equal(sanitizeGameSettings({ language: 'en' }).hordeFrequency, 'medium');
   assert.equal(sanitizeGameSettings({ language: 'en' }).zombieSpawnRate, 'normal');
   // Invalid language, horde frequency, or zombie spawn rate falls back cleanly
@@ -95,6 +102,8 @@ test('All 5 languages (TR, EN, DE, FR, ES) have complete non-empty translations'
     assert.ok(dict.sfxLabel.length > 0, `sfxLabel empty for ${lang}`);
     assert.ok(dict.bloodFilterLabel.length > 0, `bloodFilterLabel empty for ${lang}`);
     assert.ok(dict.bloodFilterDesc.length > 0, `bloodFilterDesc empty for ${lang}`);
+    assert.ok(dict.lowEffectsLabel.length > 0, `lowEffectsLabel empty for ${lang}`);
+    assert.ok(dict.lowEffectsDesc.length > 0, `lowEffectsDesc empty for ${lang}`);
     assert.ok(dict.hordeFrequencyLabel.length > 0, `hordeFrequencyLabel empty for ${lang}`);
     assert.ok(dict.hordeFrequencyDesc.length > 0, `hordeFrequencyDesc empty for ${lang}`);
     for (const freq of HORDE_FREQUENCIES) {

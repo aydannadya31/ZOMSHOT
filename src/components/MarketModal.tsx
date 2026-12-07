@@ -35,7 +35,7 @@ import {
   type WeaponId,
 } from '../game/arsenal';
 import { getPaidGameMaps, isMapUnlocked, type GameMapId, type MapRealm } from '../game/maps';
-import { MAP_PREVIEW_IMAGES } from '../game/mapMedia';
+import { useLazyMapPreviews } from '../game/mapMedia';
 import {
   COIN_TO_TL_BASE_RATE,
   COIN_TO_TL_MIN_CONVERT,
@@ -131,6 +131,9 @@ export function MarketModal({
   const paidMaps = getPaidGameMaps();
   const visiblePaidMaps =
     mapRealmFilter === 'all' ? paidMaps : paidMaps.filter((m) => m.realm === mapRealmFilter);
+  const lazyMapPreviews = useLazyMapPreviews(
+    tab === 'maps' ? visiblePaidMaps.map((m) => m.id) : []
+  );
   const urbanPaidCount = paidMaps.filter((m) => m.realm === 'urban').length;
   const wildernessPaidCount = paidMaps.filter((m) => m.realm === 'wilderness').length;
   const safeRunCoins = Math.max(0, Math.floor(activeRunCoins));
@@ -1247,7 +1250,7 @@ export function MarketModal({
                   const unlocked = isMapUnlocked(m.id, profile.unlockedMapIds);
                   const canAfford = profile.tlBalance >= m.priceTl;
                   const name = isTr ? m.nameTr : m.nameEn;
-                  const previewSrc = MAP_PREVIEW_IMAGES[m.id] ?? m.previewImage;
+                  const previewSrc = lazyMapPreviews[m.id] ?? m.previewImage;
                   const isWilderness = m.realm === 'wilderness';
 
                   return (
@@ -1263,7 +1266,14 @@ export function MarketModal({
                       }`}
                     >
                       <div>
-                        <div className="relative aspect-[4/3] w-full bg-[#101316] overflow-hidden">
+                        <div
+                          className="relative aspect-[4/3] w-full bg-[#15191E] overflow-hidden"
+                          style={{
+                            background: previewSrc
+                              ? undefined
+                              : `radial-gradient(circle at 30% 25%, ${m.palette.asphaltLight} 0%, ${m.palette.asphaltBase} 60%, #15191E 100%)`,
+                          }}
+                        >
                           {previewSrc && (
                             <img
                               src={previewSrc}

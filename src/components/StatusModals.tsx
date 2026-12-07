@@ -1,5 +1,14 @@
-import React from 'react';
-import { ArrowUpCircle, Award, BookmarkCheck, Crown, Save, Settings, ShoppingBag } from 'lucide-react';
+import React, { useRef } from 'react';
+import {
+  AlertTriangle,
+  ArrowUpCircle,
+  Award,
+  BookmarkCheck,
+  Crown,
+  Save,
+  Settings,
+  ShoppingBag,
+} from 'lucide-react';
 import {
   formatScorePoints,
   getNextAccountLevelCost,
@@ -9,12 +18,15 @@ import { ACHIEVEMENTS_CATALOG, getEquippedTitleLabel } from '../game/achievement
 import type { Translations } from '../game/i18n';
 import type { GameLanguage } from '../game/settings';
 import type { HudSnapshot, RunSummary } from '../game/types';
+import { useModalFocusTrap } from './useModalFocusTrap';
+
+export type SaveRunStatus = 'idle' | 'saved' | 'error';
 
 interface PauseModalProps {
   hud: HudSnapshot;
   t: Translations;
   language: GameLanguage;
-  savedFeedback: boolean;
+  saveStatus: SaveRunStatus;
   unlockedAchievementsCount: number;
   onResume: () => void;
   onSaveRun: () => void;
@@ -29,7 +41,7 @@ export function PauseModal({
   hud,
   t,
   language,
-  savedFeedback,
+  saveStatus,
   unlockedAchievementsCount,
   onResume,
   onSaveRun,
@@ -42,6 +54,8 @@ export function PauseModal({
   const isTr = language === 'tr';
   const arenaName = isTr ? hud.mapName : hud.mapNameEn;
   const equippedTitle = getEquippedTitleLabel(hud.equippedTitleId, language);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  useModalFocusTrap(dialogRef, true, onResume);
 
   return (
     <div
@@ -51,7 +65,11 @@ export function PauseModal({
       aria-labelledby="pause-heading"
       data-testid="pause-modal"
     >
-      <div className="w-full max-w-sm bg-[#171a1c] border-2 border-[#4d4437] rounded-lg p-6 shadow-[0_18px_42px_rgba(0,0,0,0.85)]">
+      <div
+        ref={dialogRef}
+        tabIndex={-1}
+        className="w-full max-w-sm bg-[#171a1c] border-2 border-[#4d4437] rounded-lg p-6 shadow-[0_18px_42px_rgba(0,0,0,0.85)] outline-none"
+      >
         <div className="text-xs font-semibold uppercase tracking-widest text-[#b5aa98] truncate">
           {t.roundLabel} {hud.round} · {arenaName}
         </div>
@@ -108,25 +126,33 @@ export function PauseModal({
             }}
             className="min-h-[44px] w-full px-4 py-2 rounded-md bg-[#162d26] hover:bg-[#1e3d33] text-[#d5ffef] font-semibold text-sm border border-[#45b88f] inline-flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap transition-colors"
           >
-            {savedFeedback ? (
+            {saveStatus === 'saved' ? (
               <BookmarkCheck className="w-4 h-4 text-[#62f0b8] shrink-0" />
+            ) : saveStatus === 'error' ? (
+              <AlertTriangle className="w-4 h-4 text-[#ff8585] shrink-0" />
             ) : (
               <Save className="w-4 h-4 text-[#62f0b8] shrink-0" />
             )}
-            <span>
-              {isTr ? 'Oyunumu Kaydet (Sonra Devam Et)' : 'Save Game (Continue Later)'}
-            </span>
+            <span>{t.saveRunBtn}</span>
           </button>
 
-          {savedFeedback && (
+          {saveStatus === 'saved' && (
             <div
               role="status"
               data-testid="pause-save-feedback"
               className="text-xs font-medium text-[#70f2bc] bg-[#10241d] border border-[#328564] rounded px-3 py-1.5 text-center"
             >
-              {isTr
-                ? 'Oyun kaydedildi! Çıksan bile ana menüden devam edebilirsin.'
-                : 'Game saved! You can resume anytime from the main menu.'}
+              {t.saveRunSuccess}
+            </div>
+          )}
+
+          {saveStatus === 'error' && (
+            <div
+              role="alert"
+              data-testid="pause-save-error"
+              className="text-xs font-medium text-[#ffd0d0] bg-[#2a1214] border border-[#a83e46] rounded px-3 py-1.5 text-center"
+            >
+              {t.saveRunError}
             </div>
           )}
 
@@ -223,6 +249,8 @@ export function GameOverModal({
   const isTr = language === 'tr';
   const nextCost = getNextAccountLevelCost(accountProgression.accountLevel);
   const canBuyLevel = nextCost > 0 && accountProgression.scorePoints >= nextCost;
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  useModalFocusTrap(dialogRef, true);
 
   return (
     <div
@@ -232,7 +260,11 @@ export function GameOverModal({
       aria-labelledby="gameover-heading"
       data-testid="gameover-modal"
     >
-      <div className="w-full max-w-md bg-[#171a1c] border-2 border-[#6e3229] rounded-lg p-6 shadow-[0_18px_48px_rgba(0,0,0,0.88)]">
+      <div
+        ref={dialogRef}
+        tabIndex={-1}
+        className="w-full max-w-md bg-[#171a1c] border-2 border-[#6e3229] rounded-lg p-6 shadow-[0_18px_48px_rgba(0,0,0,0.88)] outline-none"
+      >
         <div className="text-xs font-semibold uppercase tracking-widest text-[#e06353]">
           {t.allLivesLost} · {t.roundLabel} {summary.round}
         </div>

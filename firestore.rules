@@ -221,6 +221,17 @@ service cloud.firestore {
         v.turret is number && v.turret >= 0 && v.turret <= 10;
     }
 
+    function isValidSavedBossState(b) {
+      return b is map &&
+        b.keys().hasOnly(['defeated', 'hp', 'maxHp', 'x', 'y']) &&
+        b.keys().hasAll(['defeated', 'hp', 'maxHp', 'x', 'y']) &&
+        b.defeated is bool &&
+        b.hp is number && b.hp >= 0 && b.hp <= 10000000 &&
+        b.maxHp is number && b.maxHp >= 0 && b.maxHp <= 10000000 &&
+        b.x is number && b.x >= -500000 && b.x <= 500000 &&
+        b.y is number && b.y >= -500000 && b.y <= 500000;
+    }
+
     function isValidSavedRun(run) {
       return run is map &&
         run.keys().hasOnly([
@@ -250,7 +261,12 @@ service cloud.firestore {
           'outfitLevels',
           'highestLevelReached',
           'upgrades',
-          'chunksDiscovered'
+          'chunksDiscovered',
+          'bossState',
+          'barricades',
+          'vehicles',
+          'zombies',
+          'coinPickups'
         ]) &&
         run.keys().hasAll([
           'version',
@@ -280,7 +296,7 @@ service cloud.firestore {
           'upgrades',
           'chunksDiscovered'
         ]) &&
-        run.version is number && run.version == 1 &&
+        run.version is number && run.version in [1, 2] &&
         run.savedAtMs is number && run.savedAtMs >= 0 && run.savedAtMs <= 9999999999999 &&
         isValidMapId(run.mapId) &&
         run.worldSeed is number && run.worldSeed >= 1 && run.worldSeed <= 999999999 &&
@@ -306,7 +322,12 @@ service cloud.firestore {
         (!('outfitLevels' in run) || (run.outfitLevels is map && run.outfitLevels.size() <= 12)) &&
         run.highestLevelReached is number && run.highestLevelReached >= 1 && run.highestLevelReached <= 1000 &&
         isValidUpgradesMap(run.upgrades) &&
-        run.chunksDiscovered is number && run.chunksDiscovered >= 1 && run.chunksDiscovered <= 100000;
+        run.chunksDiscovered is number && run.chunksDiscovered >= 1 && run.chunksDiscovered <= 100000 &&
+        (!('bossState' in run) || run.bossState == null || isValidSavedBossState(run.bossState)) &&
+        (!('barricades' in run) || (run.barricades is list && run.barricades.size() <= 24)) &&
+        (!('vehicles' in run) || (run.vehicles is list && run.vehicles.size() <= 12)) &&
+        (!('zombies' in run) || (run.zombies is list && run.zombies.size() <= 40)) &&
+        (!('coinPickups' in run) || (run.coinPickups is list && run.coinPickups.size() <= 40));
     }
 
     function isValidUserProfile(data, userId) {
@@ -326,8 +347,12 @@ service cloud.firestore {
           'musicEnabled',
           'sfxEnabled',
           'bloodFilterEnabled',
+          'lowEffectsMode',
           'hordeFrequency',
           'tlBalance',
+          'walletRevision',
+          'totalTlSpent',
+          'totalCoinsSpent',
           'ownedExtraLives',
           'unlockedMapIds',
           'selectedMapId',
@@ -344,6 +369,9 @@ service cloud.firestore {
           'totalScoreSpent',
           'hunterUpgrades',
           'vehicleUpgrades',
+          'leaderboardOptIn',
+          'leaderboardNickname',
+          'leaderboardShowGooglePhoto',
           'createdAt',
           'updatedAt'
         ]) &&
@@ -378,8 +406,12 @@ service cloud.firestore {
         data.musicEnabled is bool &&
         data.sfxEnabled is bool &&
         (!('bloodFilterEnabled' in data) || data.bloodFilterEnabled is bool) &&
+        (!('lowEffectsMode' in data) || data.lowEffectsMode is bool) &&
         (!('hordeFrequency' in data) || isValidHordeFrequency(data.hordeFrequency)) &&
         (!('tlBalance' in data) || (data.tlBalance is number && data.tlBalance >= 0 && data.tlBalance <= 10000000)) &&
+        (!('walletRevision' in data) || (data.walletRevision is number && data.walletRevision >= 0 && data.walletRevision <= 1000000000)) &&
+        (!('totalTlSpent' in data) || (data.totalTlSpent is number && data.totalTlSpent >= 0 && data.totalTlSpent <= 1000000000)) &&
+        (!('totalCoinsSpent' in data) || (data.totalCoinsSpent is number && data.totalCoinsSpent >= 0 && data.totalCoinsSpent <= 1000000000)) &&
         (!('ownedExtraLives' in data) || (data.ownedExtraLives is number && data.ownedExtraLives >= 0 && data.ownedExtraLives <= 10)) &&
         (!('unlockedMapIds' in data) || isValidUnlockedMaps(data.unlockedMapIds)) &&
         (!('selectedMapId' in data) || isValidMapId(data.selectedMapId)) &&
@@ -396,6 +428,9 @@ service cloud.firestore {
         (!('totalScoreSpent' in data) || (data.totalScoreSpent is number && data.totalScoreSpent >= 0 && data.totalScoreSpent <= 1000000000)) &&
         (!('hunterUpgrades' in data) || isValidHunterUpgrades(data.hunterUpgrades)) &&
         (!('vehicleUpgrades' in data) || isValidVehicleUpgrades(data.vehicleUpgrades)) &&
+        (!('leaderboardOptIn' in data) || data.leaderboardOptIn is bool) &&
+        (!('leaderboardNickname' in data) || (data.leaderboardNickname is string && data.leaderboardNickname.size() <= 24)) &&
+        (!('leaderboardShowGooglePhoto' in data) || data.leaderboardShowGooglePhoto is bool) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp &&
         data.updatedAt == request.time;
@@ -476,8 +511,12 @@ service cloud.firestore {
           'musicEnabled',
           'sfxEnabled',
           'bloodFilterEnabled',
+          'lowEffectsMode',
           'hordeFrequency',
           'tlBalance',
+          'walletRevision',
+          'totalTlSpent',
+          'totalCoinsSpent',
           'ownedExtraLives',
           'unlockedMapIds',
           'selectedMapId',
@@ -494,6 +533,9 @@ service cloud.firestore {
           'totalScoreSpent',
           'hunterUpgrades',
           'vehicleUpgrades',
+          'leaderboardOptIn',
+          'leaderboardNickname',
+          'leaderboardShowGooglePhoto',
           'createdAt',
           'updatedAt'
         ]) &&
@@ -517,8 +559,12 @@ service cloud.firestore {
               'musicEnabled',
               'sfxEnabled',
               'bloodFilterEnabled',
+              'lowEffectsMode',
               'hordeFrequency',
               'tlBalance',
+              'walletRevision',
+              'totalTlSpent',
+              'totalCoinsSpent',
               'ownedExtraLives',
               'unlockedMapIds',
               'selectedMapId',
@@ -535,6 +581,9 @@ service cloud.firestore {
               'totalScoreSpent',
               'hunterUpgrades',
               'vehicleUpgrades',
+              'leaderboardOptIn',
+              'leaderboardNickname',
+              'leaderboardShowGooglePhoto',
               'updatedAt'
             ])
           ) ||
@@ -556,8 +605,12 @@ service cloud.firestore {
               'musicEnabled',
               'sfxEnabled',
               'bloodFilterEnabled',
+              'lowEffectsMode',
               'hordeFrequency',
               'tlBalance',
+              'walletRevision',
+              'totalTlSpent',
+              'totalCoinsSpent',
               'ownedExtraLives',
               'unlockedMapIds',
               'selectedMapId',
@@ -574,6 +627,9 @@ service cloud.firestore {
               'totalScoreSpent',
               'hunterUpgrades',
               'vehicleUpgrades',
+              'leaderboardOptIn',
+              'leaderboardNickname',
+              'leaderboardShowGooglePhoto',
               'createdAt',
               'updatedAt'
             ])

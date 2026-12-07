@@ -2,6 +2,7 @@ import type { User } from 'firebase/auth';
 import {
   Timestamp,
   collection,
+  deleteDoc,
   doc,
   getDoc,
   getDocs,
@@ -10,12 +11,8 @@ import {
   query,
   serverTimestamp,
   setDoc,
-  startAfter,
   updateDoc,
   type DocumentData,
-  type Query,
-  type QueryDocumentSnapshot,
-  type QuerySnapshot,
 } from 'firebase/firestore/lite';
 import { db, handleFirestoreError, isFirestoreOfflineError, OperationType } from '../firebase';
 import {
@@ -44,7 +41,11 @@ import {
   type MarketProfileState,
 } from './market';
 import { sanitizeSavedRunSnapshot, type SavedRunSnapshot } from './savedRun';
-import { sanitizeGameSettings, type GameSettings } from './settings';
+import {
+  sanitizeGameSettings,
+  sanitizeLeaderboardNickname,
+  type GameSettings,
+} from './settings';
 import { isValidHunterId } from './rules';
 import type { HunterId } from './types';
 
@@ -81,6 +82,14 @@ export function formatLeaderboardCountdown(remainingMs: number): string {
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
 
+export type LeaderboardLoadStatus = 'loading' | 'ready' | 'empty' | 'offline' | 'error';
+
+export interface LeaderboardSnapshotResult {
+  status: Exclude<LeaderboardLoadStatus, 'loading'>;
+  rows: LeaderboardRow[];
+  myRow: LeaderboardRow | null;
+}
+
 export interface LeaderboardRow {
   uid: string;
   displayName: string;
@@ -95,6 +104,35 @@ export interface LeaderboardRow {
   achievementsCount: number;
   developmentScore: number;
   rankingScore: number;
+}
+
+/**
+ * Generates a deterministic, non-PII hunter callsign from UID (e.g. "Avcı #4821")
+ * so the public leaderboard NEVER falls back to Google real name or email prefix.
+ */
+export function buildDefaultLeaderboardNickname(uid: string): string {
+  let hash = 2166136261;
+  for (let i = 0; i < uid.length; i++) {
+    hash ^= uid.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  const code = String((Math.abs(hash) % 9000) + 1000);
+  return `Avcı #${code}`;
+}
+
+/**
+ * Resolves privacy-safe public leaderboard identity:
+ * - Always uses user's chosen game nickname or non-PII UID callsign (never email prefix or real name)
+ * - Only shares Google photoURL when the user explicitly opted into `leaderboardShowGooglePhoto`.
+ */
+export function resolvePublicLeaderboardIdentity(
+  identity: CloudUserIdentity,
+  settings: Pick<GameSettings, 'leaderboardNickname' | 'leaderboardShowGooglePhoto'>
+): { displayName: string; photoURL: string } {
+  const customNick = sanitizeLeaderboardNickname(settings.leaderboardNickname);
+  const displayName = customNick || buildDefaultLeaderboardNickname(identity.uid);
+  const photoURL = settings.leaderboardShowGooglePhoto ? cleanPhotoUrl(identity.photoURL) : '';
+  return { displayName, photoURL };
 }
 
 /**
@@ -196,6 +234,9 @@ export async function loadUserCloudSave(user: User): Promise<CloudUserSave | nul
       selectedMapId: d.selectedMapId,
       hunterUpgrades: d.hunterUpgrades,
       vehicleUpgrades: d.vehicleUpgrades,
+      walletRevision: d.walletRevision,
+      totalTlSpent: d.totalTlSpent,
+      totalCoinsSpent: d.totalCoinsSpent,
     });
 
     const continuousMission = buildContinuousMission(
@@ -242,7 +283,11 @@ export async function loadUserCloudSave(user: User): Promise<CloudUserSave | nul
         musicEnabled: d.musicEnabled,
         sfxEnabled: d.sfxEnabled,
         bloodFilterEnabled: d.bloodFilterEnabled,
+        lowEffectsMode: d.lowEffectsMode,
         hordeFrequency: d.hordeFrequency,
+        leaderboardOptIn: d.leaderboardOptIn,
+        leaderboardNickname: d.leaderboardNickname,
+        leaderboardShowGooglePhoto: d.leaderboardShowGooglePhoto,
       }),
       marketProfile,
       continuousMission,
@@ -284,6 +329,7 @@ export interface CloudUserIdentity {
 }
 
 export interface CloudPayloadCompatOptions {
+  omitAuditV2Fields?: boolean;
   omitEntityUpgrades?: boolean;
   omitHordeFrequency?: boolean;
   omitBloodFilter?: boolean;
@@ -293,10 +339,18 @@ export interface CloudPayloadCompatOptions {
 
 const USER_COMPAT_TIERS: readonly CloudPayloadCompatOptions[] = [
   {},
-  { omitEntityUpgrades: true },
-  { omitEntityUpgrades: true, omitHordeFrequency: true },
-  { omitEntityUpgrades: true, omitHordeFrequency: true, omitBloodFilter: true, omitOutfitLevels: true },
+  { omitAuditV2Fields: true },
+  { omitAuditV2Fields: true, omitEntityUpgrades: true },
+  { omitAuditV2Fields: true, omitEntityUpgrades: true, omitHordeFrequency: true },
   {
+    omitAuditV2Fields: true,
+    omitEntityUpgrades: true,
+    omitHordeFrequency: true,
+    omitBloodFilter: true,
+    omitOutfitLevels: true,
+  },
+  {
+    omitAuditV2Fields: true,
     omitEntityUpgrades: true,
     omitHordeFrequency: true,
     omitBloodFilter: true,
@@ -337,7 +391,7 @@ export function buildUserCloudSavePayload(
 ): Record<string, unknown> {
   const safeSettings = sanitizeGameSettings(input.settings);
   const displayName = cleanStr(
-    identity.displayName || identity.email?.split('@')[0],
+    identity.displayName || buildDefaultLeaderboardNickname(identity.uid),
     100,
     'Avcı'
   );
@@ -353,6 +407,14 @@ export function buildUserCloudSavePayload(
   const safeMission = input.continuousMission;
   const rawSavedRun = input.savedRun ? sanitizeSavedRunSnapshot(input.savedRun) : null;
   let safeSavedRun: Record<string, unknown> | null = rawSavedRun ? { ...rawSavedRun } : null;
+  if (safeSavedRun && compat.omitAuditV2Fields) {
+    safeSavedRun.version = 1;
+    delete safeSavedRun.bossState;
+    delete safeSavedRun.barricades;
+    delete safeSavedRun.vehicles;
+    delete safeSavedRun.zombies;
+    delete safeSavedRun.coinPickups;
+  }
   if (safeSavedRun && compat.omitOutfitLevels) {
     delete safeSavedRun.outfitLevels;
   }
@@ -393,6 +455,15 @@ export function buildUserCloudSavePayload(
     createdAt: timestamps.createdAt,
     updatedAt: timestamps.updatedAt,
   };
+  if (!compat.omitAuditV2Fields) {
+    userPayload.walletRevision = safeMarket.walletRevision;
+    userPayload.totalTlSpent = safeMarket.totalTlSpent;
+    userPayload.totalCoinsSpent = safeMarket.totalCoinsSpent;
+    userPayload.lowEffectsMode = safeSettings.lowEffectsMode;
+    userPayload.leaderboardOptIn = safeSettings.leaderboardOptIn;
+    userPayload.leaderboardNickname = safeSettings.leaderboardNickname;
+    userPayload.leaderboardShowGooglePhoto = safeSettings.leaderboardShowGooglePhoto;
+  }
   if (!compat.omitBloodFilter) {
     userPayload.bloodFilterEnabled = safeSettings.bloodFilterEnabled;
   }
@@ -455,8 +526,8 @@ export async function syncUserCloudSave(
   const boardPath = `leaderboard/${user.uid}`;
 
   return enqueueUserWrite(user.uid, async () => {
-    const displayName = cleanStr(user.displayName || user.email?.split('@')[0], 100, 'Avcı');
-    const photoURL = cleanPhotoUrl(user.photoURL);
+    const safeSettings = sanitizeGameSettings(input.settings);
+    const publicIdentity = resolvePublicLeaderboardIdentity(user, safeSettings);
     const skinId = cleanSkinId(input.characterSkinId);
     const bestScore = clampNum(input.bestScore, 0, 100_000_000);
     const highestRound = clampNum(input.highestRound, 1, 1000);
@@ -600,8 +671,8 @@ export async function syncUserCloudSave(
       }
     }
 
-    // Strictly only Google-signed-in verified accounts can appear in the leaderboard
-    if (!isGoogleAuthUser(user)) {
+    // Strictly only Google-signed-in verified accounts who explicitly opted in appear in the public leaderboard
+    if (!isGoogleAuthUser(user) || !safeSettings.leaderboardOptIn) {
       return;
     }
 
@@ -626,8 +697,8 @@ export async function syncUserCloudSave(
       const boardRef = doc(firestore, 'leaderboard', user.uid);
       const baseBoardPayload: Record<string, unknown> = {
         uid: user.uid,
-        displayName: displayName || 'Avcı',
-        photoURL,
+        displayName: publicIdentity.displayName,
+        photoURL: publicIdentity.photoURL,
         bestScore,
         highestRound: effectiveHighestRound,
         totalKills,
@@ -669,6 +740,28 @@ export async function syncUserCloudSave(
       handleFirestoreError(err, OperationType.WRITE, boardPath);
     }
   });
+}
+
+/**
+ * Deletes the signed-in Google user's public leaderboard entry immediately.
+ */
+export async function removeUserFromLeaderboard(user: User): Promise<boolean> {
+  if (!db || !isGoogleAuthUser(user)) return false;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return false;
+  const firestore = db;
+  try {
+    await enqueueUserWrite(user.uid, async () => {
+      const boardRef = doc(firestore, 'leaderboard', user.uid);
+      await deleteDoc(boardRef);
+    });
+    return true;
+  } catch (err) {
+    if (isFirestoreOfflineError(err) || isNotFoundError(err)) {
+      return false;
+    }
+    console.warn('Leaderboard entry deletion failed:', err);
+    return false;
+  }
 }
 
 export function mapDocToLeaderboardRow(id: string, data: Record<string, unknown>): LeaderboardRow {
@@ -723,64 +816,108 @@ export function mapDocToLeaderboardRow(id: string, data: Record<string, unknown>
 }
 
 /**
- * Fetches ALL Google-signed-in players from the public non-PII `leaderboard` collection using
- * bounded pages of 50 (`firestore.rules` compliant), computes every player's composite rankingScore
- * (even legacy docs lacking `rankingScore`), deduplicates by uid, and returns the full ranked list.
+ * Fetches the signed-in user's own leaderboard entry directly (1 read) so players outside
+ * the Top 50 can still see their published score.
  */
-export async function fetchAllLeaderboardEntries(
-  maxPages = 10
-): Promise<LeaderboardRow[]> {
-  if (!db) return [];
-  if (typeof navigator !== 'undefined' && navigator.onLine === false) return [];
-  const boardPath = 'leaderboard';
-  const collected: LeaderboardRow[] = [];
-  const safePages = Math.max(1, Math.min(20, Math.floor(maxPages)));
-
+export async function fetchUserLeaderboardEntry(uid: string): Promise<LeaderboardRow | null> {
+  if (!db || !uid) return null;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return null;
   try {
-    let lastDoc: QueryDocumentSnapshot<DocumentData> | null = null;
-    for (let page = 0; page < safePages; page++) {
-      const pageQuery: Query<DocumentData> = lastDoc
-        ? query(
-            collection(db, 'leaderboard'),
-            orderBy('updatedAt', 'desc'),
-            startAfter(lastDoc),
-            limit(LEADERBOARD_PAGE_SIZE)
-          )
-        : query(
-            collection(db, 'leaderboard'),
-            orderBy('updatedAt', 'desc'),
-            limit(LEADERBOARD_PAGE_SIZE)
-          );
-      const snap: QuerySnapshot<DocumentData> = await getDocs(pageQuery);
-      for (const d of snap.docs) {
-        collected.push(mapDocToLeaderboardRow(d.id, d.data() as Record<string, unknown>));
-      }
-      if (snap.docs.length < LEADERBOARD_PAGE_SIZE) {
-        break;
-      }
-      lastDoc = snap.docs[snap.docs.length - 1];
-    }
-
-    return sortAllLeaderboardRows(collected);
-  } catch (err) {
-    if (isFirestoreOfflineError(err)) {
-      console.warn('Leaderboard fetch deferred while offline.');
-      return [];
-    }
-    handleFirestoreError(err, OperationType.LIST, boardPath);
+    const snap = await getDoc(doc(db, 'leaderboard', uid));
+    if (!snap.exists()) return null;
+    return mapDocToLeaderboardRow(snap.id, snap.data() as Record<string, unknown>);
+  } catch {
+    return null;
   }
 }
 
 /**
- * Fetches Google-signed-in players from the non-PII leaderboard collection and ranks them
- * strictly by composite rankingScore (Achievements + Development + Live Score Points),
- * returning up to `maxRows` players (defaults to LEADERBOARD_TOP_LIMIT).
+ * Fetches the Top N (up to 50) leaderboard players using a single indexed server-side query
+ * ordered by `rankingScore DESC` (with graceful fallback to `bestScore DESC` / `updatedAt DESC`
+ * for legacy collections), plus the signed-in user's own row when outside the Top N.
+ * Returns an explicit status so the UI never displays a false empty state while loading/offline/error.
  */
+export async function fetchLeaderboardSnapshot(
+  userUid?: string | null,
+  maxRows = LEADERBOARD_PAGE_SIZE
+): Promise<LeaderboardSnapshotResult> {
+  if (!db) {
+    return { status: 'error', rows: [], myRow: null };
+  }
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return { status: 'offline', rows: [], myRow: null };
+  }
+
+  const safeLimit = Math.max(1, Math.min(LEADERBOARD_PAGE_SIZE, Math.floor(maxRows)));
+  const sortFields: Array<'rankingScore' | 'bestScore' | 'updatedAt'> = [
+    'rankingScore',
+    'bestScore',
+    'updatedAt',
+  ];
+
+  let collected: LeaderboardRow[] = [];
+  let fetched = false;
+
+  for (const field of sortFields) {
+    try {
+      const q = query(collection(db, 'leaderboard'), orderBy(field, 'desc'), limit(safeLimit));
+      const snap = await getDocs(q);
+      collected = snap.docs.map((d) =>
+        mapDocToLeaderboardRow(d.id, d.data() as Record<string, unknown>)
+      );
+      fetched = true;
+      // If `rankingScore` returned 0 docs, check `bestScore` once in case legacy docs lack rankingScore
+      if (collected.length > 0 || field === 'updatedAt') {
+        break;
+      }
+    } catch (err) {
+      if (isFirestoreOfflineError(err)) {
+        return { status: 'offline', rows: [], myRow: null };
+      }
+      if (field === 'updatedAt') {
+        console.warn('Leaderboard query failed:', err);
+        return { status: 'error', rows: [], myRow: null };
+      }
+    }
+  }
+
+  if (!fetched) {
+    return { status: 'error', rows: [], myRow: null };
+  }
+
+  const rows = selectTopLeaderboardRows(collected, safeLimit);
+  let myRow: LeaderboardRow | null = null;
+  if (userUid) {
+    myRow = rows.find((r) => r.uid === userUid) ?? (await fetchUserLeaderboardEntry(userUid));
+  }
+
+  return {
+    status: rows.length > 0 ? 'ready' : 'empty',
+    rows,
+    myRow,
+  };
+}
+
+/**
+ * Legacy helper retained for callers/tests expecting `LeaderboardRow[]` directly.
+ * Uses the indexed top-50 query instead of scanning 500 recent updates.
+ */
+export async function fetchAllLeaderboardEntries(
+  maxPages = 1
+): Promise<LeaderboardRow[]> {
+  if (!db) return [];
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return [];
+  const safeLimit = Math.max(
+    1,
+    Math.min(LEADERBOARD_PAGE_SIZE, Math.floor(maxPages) * LEADERBOARD_PAGE_SIZE)
+  );
+  const snap = await fetchLeaderboardSnapshot(null, safeLimit);
+  return snap.rows;
+}
+
 export async function fetchTopLeaderboard(
   maxRows = LEADERBOARD_TOP_LIMIT
 ): Promise<LeaderboardRow[]> {
-  const all = await fetchAllLeaderboardEntries(
-    Math.max(1, Math.ceil(Math.min(LEADERBOARD_ALL_LIMIT, maxRows) / LEADERBOARD_PAGE_SIZE))
-  );
-  return selectTopLeaderboardRows(all, maxRows);
+  const snap = await fetchLeaderboardSnapshot(null, Math.min(LEADERBOARD_PAGE_SIZE, maxRows));
+  return selectTopLeaderboardRows(snap.rows, maxRows);
 }

@@ -74,6 +74,10 @@
           "type": "boolean",
           "description": "Whether the Zombie Horde blood-splatter danger filter, crimson mist, and heartbeat vignette are enabled."
         },
+        "lowEffectsMode": {
+          "type": "boolean",
+          "description": "Whether low-effects performance mode is enabled (disables camera shake, heavy fog, and extra decorative particles while keeping core combat signals)."
+        },
         "hordeFrequency": {
           "type": "string",
           "enum": ["low", "medium", "high"],
@@ -82,6 +86,18 @@
         "tlBalance": {
           "type": "number",
           "description": "Turkish Lira (TL) balance earned from continuous in-game missions for the Game Market."
+        },
+        "walletRevision": {
+          "type": "number",
+          "description": "Monotonic wallet mutation counter used to resolve spendable currency conflicts without resurrecting spent balances."
+        },
+        "totalTlSpent": {
+          "type": "number",
+          "description": "Cumulative TL spent in Market, Character Upgrades, and Vehicle Upgrades."
+        },
+        "totalCoinsSpent": {
+          "type": "number",
+          "description": "Cumulative coins converted or spent in Market."
         },
         "ownedExtraLives": {
           "type": "number",
@@ -126,7 +142,7 @@
         },
         "savedRun": {
           "type": "object",
-          "description": "Optional native Firestore Map containing the player's manually saved live run snapshot (including weaponLevels and optional outfitLevels) for resuming later."
+          "description": "Optional native Firestore Map containing the player's manually saved live run snapshot (v1/v2 including bossState, barricades, vehicles, zombies, coinPickups, weaponLevels, and outfitLevels) for resuming later."
         },
         "achievementStats": {
           "type": "object",
@@ -159,6 +175,19 @@
         "vehicleUpgrades": {
           "type": "object",
           "description": "Fleet-wide permanent TL vehicle upgrade levels (engine, fuel, ram, armor, turret each 0..10)."
+        },
+        "leaderboardOptIn": {
+          "type": "boolean",
+          "description": "Explicit user opt-in controlling whether scores are published to the public leaderboard (default false)."
+        },
+        "leaderboardNickname": {
+          "type": "string",
+          "maxLength": 24,
+          "description": "Optional player-chosen public nickname shown on the leaderboard."
+        },
+        "leaderboardShowGooglePhoto": {
+          "type": "boolean",
+          "description": "Explicit opt-in controlling whether the player's Google avatar photo is shown on the public leaderboard (default false)."
         },
         "createdAt": {
           "type": "string",

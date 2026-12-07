@@ -1,3 +1,8 @@
+import {
+  getScopedStorageItem,
+  removeScopedStorageItem,
+  setScopedStorageItem,
+} from './accountStorage';
 import type {
   BossProfile,
   CityChunk,
@@ -1058,9 +1063,9 @@ export function formatUpgradeStatPreview(
 
 const BEST_SCORE_STORAGE_KEY = 'zomshot_best_score_v1';
 
-export function loadBestScore(): number {
+export function loadBestScore(scope?: string): number {
   try {
-    const raw = window.localStorage.getItem(BEST_SCORE_STORAGE_KEY);
+    const raw = getScopedStorageItem(BEST_SCORE_STORAGE_KEY, scope);
     if (!raw) return 0;
     const n = Number.parseInt(raw, 10);
     return Number.isFinite(n) && n > 0 ? n : 0;
@@ -1069,23 +1074,19 @@ export function loadBestScore(): number {
   }
 }
 
-export function saveBestScore(score: number): number {
+export function saveBestScore(score: number, scope?: string): number {
   const rounded = Math.max(0, Math.round(score));
   try {
-    const prev = loadBestScore();
+    const prev = loadBestScore(scope);
     const best = Math.max(prev, rounded);
-    window.localStorage.setItem(BEST_SCORE_STORAGE_KEY, String(best));
+    setScopedStorageItem(BEST_SCORE_STORAGE_KEY, String(best), scope);
     return best;
   } catch {
     return rounded;
   }
 }
 
-export function clearBestScore(): void {
-  try {
-    window.localStorage.removeItem(BEST_SCORE_STORAGE_KEY);
-  } catch {
-    // ignore storage errors
-  }
+export function clearBestScore(scope?: string): void {
+  removeScopedStorageItem(BEST_SCORE_STORAGE_KEY, scope);
 }
 

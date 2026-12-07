@@ -26,7 +26,7 @@
         border: 1px solid #2d3239;
         border-radius: 16px;
         padding: 28px;
-        max-width: 420px;
+        max-width: 440px;
         width: 100%;
         text-align: center;
       }
@@ -41,8 +41,38 @@
       }
       h1 { margin: 0 0 8px; font-size: 24px; letter-spacing: -0.5px; }
       p { margin: 0 0 18px; font-size: 14px; color: #b9b2a6; line-height: 1.5; }
-      .version { font-size: 12px; color: #8a8478; margin-bottom: 14px; }
-      .version b { color: #f2c864; }
+      .meta-grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 8px;
+        margin-bottom: 14px;
+        text-align: left;
+      }
+      .meta-box {
+        background: #121518;
+        border: 1px solid #2a2f36;
+        border-radius: 8px;
+        padding: 8px 10px;
+        font-size: 12px;
+        color: #9e9689;
+      }
+      .meta-box b {
+        display: block;
+        margin-top: 2px;
+        font-size: 13px;
+        color: #f2c864;
+        word-break: break-word;
+      }
+      .apk-details {
+        font-size: 11px;
+        color: #9e9689;
+        margin-bottom: 12px;
+        line-height: 1.5;
+      }
+      .apk-details a {
+        color: #7cc4f5;
+        text-decoration: underline;
+      }
       .btn {
         display: block;
         width: 100%;
@@ -68,29 +98,117 @@
       <img class="app-icon" src="./pwa-192x192.png" alt="Zomshot İkon" />
       <h1>Zomshot</h1>
       <p>Sonsuz şehir zombi hayatta kalma oyunu. Web'de oynayın veya Android APK'yı indirin.</p>
-      <div class="version">APK Versiyonu: <b id="version">-</b></div>
-      <a class="btn btn-apk" href="https://github.com/aydannadya31/ZOMSHOT/releases/latest/download/Zomshot-android.apk" target="_blank" rel="noopener noreferrer" id="dl-apk">APK İndir (Android)</a>
+
+      <div class="meta-grid">
+        <div class="meta-box">
+          APK Sürümü
+          <b id="apk-version">Kontrol ediliyor…</b>
+        </div>
+        <div class="meta-box">
+          Web Sürümü
+          <b id="web-version">-</b>
+        </div>
+      </div>
+
+      <div class="apk-details" id="apk-details">
+        GitHub Releases en son yayın bilgisi yükleniyor…
+      </div>
+
+      <a
+        class="btn btn-apk"
+        href="https://github.com/aydannadya31/ZOMSHOT/releases/latest/download/Zomshot-android.apk"
+        target="_blank"
+        rel="noopener noreferrer"
+        id="dl-apk"
+      >APK İndir (Android)</a>
+
       <div class="qr">
         <p style="margin:0 0 8px; font-size:12px; color:#b9b2a6;">Telefonla okutun, doğrudan indirin</p>
         <img id="qr" src="" alt="APK indirme QR kodu" />
       </div>
+
       <a class="btn btn-web" href="./index.html" target="_blank" rel="noopener noreferrer">Web'de Oyna (PWA)</a>
-      <p class="hint">APK linki her yeni yayınla güncellenir. QR kod her zaman en son sürüme yönlendirir.</p>
+      <p class="hint">APK sürümü ve SHA-256 doğrulama dosyası doğrudan GitHub Releases yayınından okunur.</p>
     </div>
+
     <script>
       (function () {
-        var verEl = document.getElementById('version');
+        var apkVerEl = document.getElementById('apk-version');
+        var webVerEl = document.getElementById('web-version');
+        var detailsEl = document.getElementById('apk-details');
+        var dlEl = document.getElementById('dl-apk');
         var qrEl = document.getElementById('qr');
-        var apkUrl = 'https://github.com/aydannadya31/ZOMSHOT/releases/latest/download/Zomshot-android.apk';
-        if (qrEl) {
-          qrEl.src = 'https://api.qrserver.com/v1/create-qr-code/?size=300x300&data=' + encodeURIComponent(apkUrl);
+        var latestApkUrl = 'https://github.com/aydannadya31/ZOMSHOT/releases/latest/download/Zomshot-android.apk';
+
+        function setQr(url) {
+          if (qrEl) {
+            qrEl.src = 'https://api.qrserver.com/v1/create-qr-code/?size=300x300&data=' + encodeURIComponent(url);
+          }
         }
-        fetch('./version.json')
-          .then(function (r) { return r.json(); })
+        setQr(latestApkUrl);
+
+        // 1) Web build metadata (never mislabeled as APK version)
+        fetch('./version.json', { cache: 'no-store' })
+          .then(function (r) { return r.ok ? r.json() : null; })
           .then(function (d) {
-            if (verEl && d.version) verEl.textContent = d.version;
+            if (webVerEl && d && (d.webVersion || d.version)) {
+              webVerEl.textContent = 'v' + (d.webVersion || d.version);
+            }
           })
           .catch(function () {});
+
+        // 2) Real Android APK release metadata from GitHub Releases API
+        fetch('https://api.github.com/repos/aydannadya31/ZOMSHOT/releases/latest', {
+          headers: { Accept: 'application/vnd.github+json' },
+        })
+          .then(function (r) { return r.ok ? r.json() : null; })
+          .then(function (release) {
+            if (!release || !release.assets) {
+              if (apkVerEl) apkVerEl.textContent = 'Yayın bilgisi alınamadı';
+              if (detailsEl) detailsEl.textContent = 'En son sürümü indirmek için aşağıdaki APK bağlantısını kullanın.';
+              return;
+            }
+            var apkAsset = release.assets.find(function (a) {
+              return a && typeof a.name === 'string' && a.name.endsWith('.apk');
+            });
+            var shaAsset = release.assets.find(function (a) {
+              return a && typeof a.name === 'string' && a.name.endsWith('.sha256');
+            });
+
+            var tag = release.tag_name || release.name || 'latest';
+            if (apkVerEl) apkVerEl.textContent = tag;
+
+            if (apkAsset && apkAsset.browser_download_url) {
+              if (dlEl) dlEl.href = apkAsset.browser_download_url;
+              setQr(apkAsset.browser_download_url);
+            }
+
+            if (detailsEl) {
+              detailsEl.textContent = '';
+              var parts = [];
+              if (apkAsset && typeof apkAsset.size === 'number') {
+                parts.push('Boyut: ' + (apkAsset.size / (1024 * 1024)).toFixed(1) + ' MB');
+              }
+              var stamp = (apkAsset && apkAsset.updated_at) || release.published_at;
+              if (stamp) {
+                parts.push('Tarih: ' + new Date(stamp).toLocaleDateString('tr-TR'));
+              }
+              detailsEl.appendChild(document.createTextNode(parts.join(' · ') || 'GitHub Releases APK'));
+              if (shaAsset && shaAsset.browser_download_url) {
+                detailsEl.appendChild(document.createTextNode(' · '));
+                var shaLink = document.createElement('a');
+                shaLink.href = shaAsset.browser_download_url;
+                shaLink.target = '_blank';
+                shaLink.rel = 'noopener noreferrer';
+                shaLink.textContent = 'SHA-256';
+                detailsEl.appendChild(shaLink);
+              }
+            }
+          })
+          .catch(function () {
+            if (apkVerEl) apkVerEl.textContent = 'GitHub Latest';
+            if (detailsEl) detailsEl.textContent = 'Yayın detaylarına şu an ulaşılamadı; indirme bağlantısı aktif.';
+          });
       })();
     </script>
   </body>

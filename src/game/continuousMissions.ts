@@ -1,3 +1,4 @@
+import { getScopedStorageItem, setScopedStorageItem } from './accountStorage';
 import { getGameMapSpec, type GameMapId } from './maps';
 import type { HunterId, ZombieArchetype } from './types';
 
@@ -488,12 +489,13 @@ export function applyContinuousMissionEvent(
 
 export function loadContinuousMissionState(
   targetOverride?: number,
-  context?: ContinuousMissionContext
+  context?: ContinuousMissionContext,
+  scope?: string
 ): ContinuousMissionState {
   const fresh = buildContinuousMission(0, 0, 0, 0, targetOverride, context);
   if (typeof window === 'undefined') return fresh;
   try {
-    const raw = window.localStorage.getItem(CONTINUOUS_MISSION_STORAGE_KEY);
+    const raw = getScopedStorageItem(CONTINUOUS_MISSION_STORAGE_KEY, scope);
     if (!raw) return fresh;
     const parsed = JSON.parse(raw) as Partial<ContinuousMissionState>;
     if (
@@ -516,11 +518,10 @@ export function loadContinuousMissionState(
   return fresh;
 }
 
-export function saveContinuousMissionState(state: ContinuousMissionState): void {
+export function saveContinuousMissionState(
+  state: ContinuousMissionState,
+  scope?: string
+): void {
   if (typeof window === 'undefined') return;
-  try {
-    window.localStorage.setItem(CONTINUOUS_MISSION_STORAGE_KEY, JSON.stringify(state));
-  } catch {
-    // Ignore storage write errors
-  }
+  setScopedStorageItem(CONTINUOUS_MISSION_STORAGE_KEY, JSON.stringify(state), scope);
 }

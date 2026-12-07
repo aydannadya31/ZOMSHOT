@@ -1,10 +1,29 @@
-import React, { useState } from 'react';
-import { AlertTriangle, Download, Droplets, Flame, Globe, Music, RotateCcw, Skull, Smartphone, Volume2, X } from 'lucide-react';
+import React, { useId, useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  Download,
+  Droplets,
+  Flame,
+  Globe,
+  Image as ImageIcon,
+  Music,
+  RotateCcw,
+  ShieldCheck,
+  Skull,
+  Smartphone,
+  Trash2,
+  Trophy,
+  Volume2,
+  X,
+  Zap,
+} from 'lucide-react';
+import { buildDefaultLeaderboardNickname } from '../game/cloudSave';
 import type { Translations } from '../game/i18n';
 import {
   HORDE_FREQUENCIES,
   SUPPORTED_LANGUAGES,
   ZOMBIE_SPAWN_RATES,
+  sanitizeLeaderboardNickname,
   triggerHaptic,
   type GameLanguage,
   type GameSettings,
@@ -12,6 +31,7 @@ import {
   type ZombieSpawnRate,
 } from '../game/settings';
 import { PWAInstallButton } from './PWAInstallButton';
+import { useModalFocusTrap } from './useModalFocusTrap';
 
 export const LATEST_ANDROID_APK_URL =
   'https://github.com/aydannadya31/ZOMSHOT/releases/latest/download/Zomshot-android.apk';
@@ -19,16 +39,41 @@ export const LATEST_ANDROID_APK_URL =
 interface SettingsModalProps {
   settings: GameSettings;
   t: Translations;
+  isGoogleUser?: boolean;
+  userUid?: string | null;
   onUpdate: (next: GameSettings) => void;
+  onRemoveFromLeaderboard?: () => Promise<boolean>;
   onResetGame: () => void;
   onClose: () => void;
 }
 
-export function SettingsModal({ settings, t, onUpdate, onResetGame, onClose }: SettingsModalProps) {
+export function SettingsModal({
+  settings,
+  t,
+  isGoogleUser = false,
+  userUid = null,
+  onUpdate,
+  onRemoveFromLeaderboard,
+  onResetGame,
+  onClose,
+}: SettingsModalProps) {
   const [confirmingReset, setConfirmingReset] = useState(false);
+  const [removingBoard, setRemovingBoard] = useState(false);
+  const [removedBoardFeedback, setRemovedBoardFeedback] = useState(false);
+  const [nicknameDraft, setNicknameDraft] = useState(settings.leaderboardNickname);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const nicknameInputId = useId();
+  useModalFocusTrap(dialogRef, true, onClose);
 
   const toggleField = (
-    field: 'vibrationEnabled' | 'musicEnabled' | 'sfxEnabled' | 'bloodFilterEnabled'
+    field:
+      | 'vibrationEnabled'
+      | 'musicEnabled'
+      | 'sfxEnabled'
+      | 'bloodFilterEnabled'
+      | 'lowEffectsMode'
+      | 'leaderboardOptIn'
+      | 'leaderboardShowGooglePhoto'
   ) => {
     const nextValue = !settings[field];
     const nextSettings: GameSettings = {
@@ -38,7 +83,32 @@ export function SettingsModal({ settings, t, onUpdate, onResetGame, onClose }: S
     if (field === 'vibrationEnabled' && nextValue) {
       triggerHaptic(24, true);
     }
+    if (field === 'leaderboardOptIn' && nextValue) {
+      setRemovedBoardFeedback(false);
+    }
     onUpdate(nextSettings);
+  };
+
+  const commitNickname = () => {
+    const cleaned = sanitizeLeaderboardNickname(nicknameDraft);
+    setNicknameDraft(cleaned);
+    if (cleaned !== settings.leaderboardNickname) {
+      onUpdate({
+        ...settings,
+        leaderboardNickname: cleaned,
+      });
+    }
+  };
+
+  const handleRemoveBoardEntry = async () => {
+    if (!onRemoveFromLeaderboard || removingBoard) return;
+    setRemovingBoard(true);
+    try {
+      await onRemoveFromLeaderboard();
+      setRemovedBoardFeedback(true);
+    } finally {
+      setRemovingBoard(false);
+    }
   };
 
   const selectLanguage = (lang: GameLanguage) => {
@@ -67,6 +137,10 @@ export function SettingsModal({ settings, t, onUpdate, onResetGame, onClose }: S
     onResetGame();
   };
 
+  const defaultNicknameHint = userUid
+    ? buildDefaultLeaderboardNickname(userUid)
+    : t.leaderboardNicknamePlaceholder;
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-[#090b0d]/86 overflow-y-auto pointer-events-auto"
@@ -75,7 +149,11 @@ export function SettingsModal({ settings, t, onUpdate, onResetGame, onClose }: S
       aria-labelledby="settings-heading"
       data-testid="settings-modal"
     >
-      <div className="w-full max-w-lg bg-[#16191c] border-2 border-[#4d4437] rounded-xl shadow-[0_24px_64px_rgba(0,0,0,0.88)] overflow-hidden my-auto">
+      <div
+        ref={dialogRef}
+        tabIndex={-1}
+        className="w-full max-w-lg bg-[#16191c] border-2 border-[#4d4437] rounded-xl shadow-[0_24px_64px_rgba(0,0,0,0.88)] overflow-hidden my-auto outline-none"
+      >
         {/* Header */}
         <div className="px-5 py-3.5 bg-[#1e2226] border-b border-[#34302a] flex items-center justify-between gap-3">
           <div>
@@ -135,7 +213,7 @@ export function SettingsModal({ settings, t, onUpdate, onResetGame, onClose }: S
           />
 
           <ToggleRow
-            icon={<Droplets className="w-4 h-4 text-[#f05252]" />}
+            icon={<Droplets className="w-4 h-4 text-[#FF7465]" />}
             label={t.bloodFilterLabel}
             description={t.bloodFilterDesc}
             enabled={settings.bloodFilterEnabled}
@@ -143,6 +221,17 @@ export function SettingsModal({ settings, t, onUpdate, onResetGame, onClose }: S
             offLabel={t.toggleOff}
             testId="setting-blood-filter-toggle"
             onToggle={() => toggleField('bloodFilterEnabled')}
+          />
+
+          <ToggleRow
+            icon={<Zap className="w-4 h-4 text-[#FFC461]" />}
+            label={t.lowEffectsLabel}
+            description={t.lowEffectsDesc}
+            enabled={settings.lowEffectsMode}
+            onLabel={t.toggleOn}
+            offLabel={t.toggleOff}
+            testId="setting-low-effects-toggle"
+            onToggle={() => toggleField('lowEffectsMode')}
           />
 
           {/* Zombie Horde Frequency Selector (Low / Medium / High) */}
@@ -328,6 +417,90 @@ export function SettingsModal({ settings, t, onUpdate, onResetGame, onClose }: S
             </div>
           </div>
 
+          {/* Leaderboard Privacy & Opt-In Controls (Google Accounts) */}
+          {isGoogleUser && (
+            <div
+              className="mt-1 pt-3.5 border-t border-[#2c2823] flex flex-col gap-2.5"
+              data-testid="setting-leaderboard-privacy-section"
+            >
+              <div className="flex items-center gap-2">
+                <ShieldCheck className="w-4 h-4 text-[#62f0b8]" />
+                <span className="text-sm font-bold text-[#f5edd8]">{t.leaderboardPrivacyTitle}</span>
+              </div>
+
+              <ToggleRow
+                icon={<Trophy className="w-4 h-4 text-[#ffd15c]" />}
+                label={t.leaderboardOptInLabel}
+                description={t.leaderboardOptInDesc}
+                enabled={settings.leaderboardOptIn}
+                onLabel={t.toggleOn}
+                offLabel={t.toggleOff}
+                testId="setting-leaderboard-optin-toggle"
+                onToggle={() => toggleField('leaderboardOptIn')}
+              />
+
+              <div className="bg-[#1b1f23] border border-[#312d27] rounded-lg px-3.5 py-2.5 flex flex-col gap-1.5">
+                <label
+                  htmlFor={nicknameInputId}
+                  className="text-xs font-bold text-[#f5edd8]"
+                >
+                  {t.leaderboardNicknameLabel}
+                </label>
+                <input
+                  id={nicknameInputId}
+                  type="text"
+                  maxLength={24}
+                  value={nicknameDraft}
+                  onChange={(e) => setNicknameDraft(e.target.value)}
+                  onBlur={commitNickname}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.currentTarget.blur();
+                    }
+                  }}
+                  placeholder={defaultNicknameHint}
+                  data-testid="setting-leaderboard-nickname-input"
+                  className="w-full min-h-[38px] px-3 py-1.5 rounded-md bg-[#121518] border border-[#3a342c] focus:border-[#62f0b8] focus:outline-none text-sm text-[#f5edd8] placeholder:text-[#7c7468]"
+                />
+              </div>
+
+              <ToggleRow
+                icon={<ImageIcon className="w-4 h-4 text-[#8ec5ff]" />}
+                label={t.leaderboardPhotoLabel}
+                description={t.leaderboardPhotoDesc}
+                enabled={settings.leaderboardShowGooglePhoto}
+                onLabel={t.toggleOn}
+                offLabel={t.toggleOff}
+                testId="setting-leaderboard-photo-toggle"
+                onToggle={() => toggleField('leaderboardShowGooglePhoto')}
+              />
+
+              {onRemoveFromLeaderboard && (
+                <div className="flex flex-col gap-1.5">
+                  <button
+                    type="button"
+                    disabled={removingBoard}
+                    data-testid="setting-leaderboard-remove-btn"
+                    onClick={() => void handleRemoveBoardEntry()}
+                    className="min-h-[38px] px-3.5 py-2 rounded-md border border-[#6e3838] bg-[#241618] hover:bg-[#331c1f] text-[#ffd4d4] text-xs font-bold uppercase tracking-wider inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60 transition-colors"
+                  >
+                    <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                    <span>{t.leaderboardRemoveBtn}</span>
+                  </button>
+                  {removedBoardFeedback && (
+                    <div
+                      role="status"
+                      data-testid="setting-leaderboard-removed-msg"
+                      className="text-xs text-[#70f2bc] bg-[#10241d] border border-[#328564] rounded px-3 py-1.5 text-center"
+                    >
+                      {t.leaderboardRemovedMsg}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
           {/* Reset Game Section */}
           <div className="mt-1 pt-3.5 border-t border-[#2c2823]">
             <div className="bg-[#211517] border border-[#5c2b30] rounded-lg px-3.5 py-3">
@@ -435,7 +608,7 @@ export function SettingsModal({ settings, t, onUpdate, onResetGame, onClose }: S
             type="button"
             data-testid="settings-save-close"
             onClick={onClose}
-            className="min-h-[44px] px-6 py-2 rounded-md bg-[#c95628] hover:bg-[#db6432] active:scale-[0.98] text-[#fff6ea] font-display text-lg font-bold tracking-wider uppercase border border-[#f09e54] cursor-pointer"
+            className="min-h-[44px] px-6 py-2 rounded-md bg-[#FFC461] hover:bg-[#ffd080] active:scale-[0.98] text-[#15191E] font-display text-lg font-bold tracking-wider uppercase border border-[#ffe1a6] cursor-pointer"
           >
             {t.closeSettings}
           </button>
@@ -466,6 +639,9 @@ function ToggleRow({
   testId,
   onToggle,
 }: ToggleRowProps) {
+  const labelId = useId();
+  const descId = useId();
+
   return (
     <div className="flex items-center justify-between gap-3 bg-[#1b1f23] border border-[#312d27] rounded-lg px-3.5 py-2.5">
       <div className="flex items-start gap-2.5 min-w-0">
@@ -473,8 +649,12 @@ function ToggleRow({
           {icon}
         </div>
         <div className="min-w-0">
-          <div className="text-sm font-bold text-[#f5edd8] leading-tight">{label}</div>
-          <div className="text-xs text-[#9c9282] leading-snug mt-0.5">{description}</div>
+          <div id={labelId} className="text-sm font-bold text-[#f5edd8] leading-tight">
+            {label}
+          </div>
+          <div id={descId} className="text-xs text-[#9c9282] leading-snug mt-0.5">
+            {description}
+          </div>
         </div>
       </div>
 
@@ -482,6 +662,8 @@ function ToggleRow({
         type="button"
         role="switch"
         aria-checked={enabled}
+        aria-labelledby={labelId}
+        aria-describedby={descId}
         data-testid={testId}
         onClick={onToggle}
         className={`min-h-[38px] min-w-[82px] px-3 rounded-md border text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer shrink-0 ${

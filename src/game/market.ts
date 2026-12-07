@@ -41,6 +41,10 @@ import {
   type VehicleUpgradeKey,
   type VehicleUpgradeLevels,
 } from './vehiclesAndCorpses';
+import {
+  getScopedStorageItem,
+  setScopedStorageItem,
+} from './accountStorage';
 import type { HunterId } from './types';
 
 export type MarketProductId = 'extra_life' | 'lv_crystal';
@@ -109,6 +113,9 @@ export interface MarketProfileState {
   outfitLevels: OutfitLevelsMap; // Permanent outfit levels purchased in Market
   hunterUpgrades: HunterUpgradesMap; // Per-character permanent TL stat upgrades (0..10)
   vehicleUpgrades: VehicleUpgradeLevels; // Fleet-wide in-game vehicle TL upgrades (0..10)
+  walletRevision: number; // Monotonic mutation counter preventing spent currency resurrection
+  totalTlSpent: number; // Cumulative TL spent across purchases
+  totalCoinsSpent: number; // Cumulative coins spent on Coin -> TL conversions
 }
 
 export type CoinToTlPackageId = 'tl_pack_small' | 'tl_pack_medium' | 'tl_pack_large' | 'tl_pack_mega';
@@ -182,6 +189,9 @@ export function createInitialMarketProfile(): MarketProfileState {
     outfitLevels: createInitialOutfitLevels(),
     hunterUpgrades: createInitialHunterUpgrades(),
     vehicleUpgrades: createInitialVehicleUpgrades(),
+    walletRevision: 0,
+    totalTlSpent: 0,
+    totalCoinsSpent: 0,
   };
 }
 
@@ -274,6 +284,19 @@ export function sanitizeMarketProfile(raw: unknown): MarketProfileState {
   const candidateSelected = isValidGameMapId(r.selectedMapId) ? r.selectedMapId : 'standard';
   const selectedMapId: GameMapId = unlockedSet.has(candidateSelected) ? candidateSelected : 'standard';
 
+  const walletRevRaw = Number(r.walletRevision);
+  const walletRevision = Number.isFinite(walletRevRaw)
+    ? Math.max(0, Math.min(1_000_000_000, Math.floor(walletRevRaw)))
+    : 0;
+  const tlSpentRaw = Number(r.totalTlSpent);
+  const totalTlSpent = Number.isFinite(tlSpentRaw)
+    ? Math.max(0, Math.min(1_000_000_000, Math.floor(tlSpentRaw)))
+    : 0;
+  const coinsSpentRaw = Number(r.totalCoinsSpent);
+  const totalCoinsSpent = Number.isFinite(coinsSpentRaw)
+    ? Math.max(0, Math.min(1_000_000_000, Math.floor(coinsSpentRaw)))
+    : 0;
+
   return {
     tlBalance,
     coinVault,
@@ -284,13 +307,16 @@ export function sanitizeMarketProfile(raw: unknown): MarketProfileState {
     outfitLevels: sanitizeOutfitLevelsMap(r.outfitLevels),
     hunterUpgrades: sanitizeHunterUpgradesMap(r.hunterUpgrades),
     vehicleUpgrades: sanitizeVehicleUpgradesMap(r.vehicleUpgrades),
+    walletRevision,
+    totalTlSpent,
+    totalCoinsSpent,
   };
 }
 
-export function loadMarketProfile(): MarketProfileState {
+export function loadMarketProfile(scope?: string): MarketProfileState {
   if (typeof window === 'undefined') return createInitialMarketProfile();
   try {
-    const raw = window.localStorage.getItem(MARKET_PROFILE_STORAGE_KEY);
+    const raw = getScopedStorageItem(MARKET_PROFILE_STORAGE_KEY, scope);
     if (!raw) return createInitialMarketProfile();
     return sanitizeMarketProfile(JSON.parse(raw));
   } catch {
@@ -298,13 +324,9 @@ export function loadMarketProfile(): MarketProfileState {
   }
 }
 
-export function saveMarketProfile(profile: MarketProfileState): void {
+export function saveMarketProfile(profile: MarketProfileState, scope?: string): void {
   if (typeof window === 'undefined') return;
-  try {
-    window.localStorage.setItem(MARKET_PROFILE_STORAGE_KEY, JSON.stringify(profile));
-  } catch {
-    // Ignore storage write errors in restricted environments
-  }
+  setScopedStorageItem(MARKET_PROFILE_STORAGE_KEY, JSON.stringify(profile), scope);
 }
 
 export function formatTl(amount: number): string {
@@ -321,6 +343,7 @@ export function creditTurkishLira(
   return {
     ...profile,
     tlBalance: Math.min(10_000_000, profile.tlBalance + add),
+    walletRevision: profile.walletRevision + 1,
   };
 }
 
@@ -333,6 +356,7 @@ export function creditCoinVault(
   return {
     ...profile,
     coinVault: Math.min(10_000_000, profile.coinVault + add),
+    walletRevision: profile.walletRevision + 1,
   };
 }
 
@@ -405,6 +429,8 @@ export function purchaseTlWithCoins(
       ...profile,
       coinVault: split.nextCoinVault,
       tlBalance: Math.min(10_000_000, profile.tlBalance + pack.tlAmount),
+      walletRevision: profile.walletRevision + 1,
+      totalCoinsSpent: Math.min(1_000_000_000, profile.totalCoinsSpent + pack.coinCost),
     },
   };
 }
@@ -445,6 +471,8 @@ export function convertAllCoinsToTl(
       ...profile,
       coinVault: split.nextCoinVault,
       tlBalance: Math.min(10_000_000, profile.tlBalance + tlGained),
+      walletRevision: profile.walletRevision + 1,
+      totalCoinsSpent: Math.min(1_000_000_000, profile.totalCoinsSpent + coinsSpent),
     },
   };
 }
@@ -521,6 +549,8 @@ export function purchaseMarketWeaponUpgrade(
     profile: {
       ...profile,
       tlBalance: profile.tlBalance - priceTl,
+      walletRevision: profile.walletRevision + 1,
+      totalTlSpent: Math.min(1_000_000_000, profile.totalTlSpent + priceTl),
       weaponLevels: {
         ...profile.weaponLevels,
         [weaponId]: nextLv,
@@ -567,6 +597,8 @@ export function purchaseMarketOutfitUpgrade(
     profile: {
       ...profile,
       tlBalance: profile.tlBalance - priceTl,
+      walletRevision: profile.walletRevision + 1,
+      totalTlSpent: Math.min(1_000_000_000, profile.totalTlSpent + priceTl),
       outfitLevels: {
         ...profile.outfitLevels,
         [outfitId]: nextLv,
@@ -602,6 +634,8 @@ export function purchaseLevelCrystal(
     profile: {
       ...profile,
       tlBalance: profile.tlBalance - priceTl,
+      walletRevision: profile.walletRevision + 1,
+      totalTlSpent: Math.min(1_000_000_000, profile.totalTlSpent + priceTl),
     },
     progression: boosted.state,
   };
@@ -627,6 +661,8 @@ export function purchaseMarketProduct(
         ...profile,
         tlBalance: profile.tlBalance - spec.priceTl,
         ownedExtraLives: profile.ownedExtraLives + 1,
+        walletRevision: profile.walletRevision + 1,
+        totalTlSpent: Math.min(1_000_000_000, profile.totalTlSpent + spec.priceTl),
       },
     };
   }
@@ -639,6 +675,7 @@ export function consumeOwnedExtraLife(profile: MarketProfileState): MarketProfil
   return {
     ...profile,
     ownedExtraLives: profile.ownedExtraLives - 1,
+    walletRevision: profile.walletRevision + 1,
   };
 }
 
@@ -668,6 +705,8 @@ export function purchaseMapLicense(
       ...profile,
       tlBalance: profile.tlBalance - mapSpec.priceTl,
       unlockedMapIds: nextUnlocked,
+      walletRevision: profile.walletRevision + 1,
+      totalTlSpent: Math.min(1_000_000_000, profile.totalTlSpent + mapSpec.priceTl),
     },
   };
 }
@@ -742,6 +781,8 @@ export function purchaseHunterStatUpgrade(
     profile: {
       ...profile,
       tlBalance: profile.tlBalance - priceTl,
+      walletRevision: profile.walletRevision + 1,
+      totalTlSpent: Math.min(1_000_000_000, profile.totalTlSpent + priceTl),
       hunterUpgrades: {
         ...profile.hunterUpgrades,
         [hunterId]: {
@@ -802,6 +843,8 @@ export function purchaseVehicleUpgrade(
     profile: {
       ...profile,
       tlBalance: profile.tlBalance - priceTl,
+      walletRevision: profile.walletRevision + 1,
+      totalTlSpent: Math.min(1_000_000_000, profile.totalTlSpent + priceTl),
       vehicleUpgrades: {
         ...profile.vehicleUpgrades,
         [upgradeKey]: nextLv,
@@ -810,6 +853,13 @@ export function purchaseVehicleUpgrade(
   };
 }
 
+/**
+ * Merges local and cloud market profiles for the SAME user scope:
+ * - Monotonic unlocks & permanent upgrades use Math.max / union.
+ * - Spendable balances (tlBalance, coinVault, ownedExtraLives) follow the higher
+ *   `walletRevision` (or higher cumulative spend when revisions tie) so spent currency
+ *   or consumed extra lives are never resurrected by stale cloud/local snapshots.
+ */
 export function mergeMarketProfiles(
   localProfile: MarketProfileState,
   cloudProfile: MarketProfileState
@@ -857,15 +907,36 @@ export function mergeMarketProfiles(
     );
   }
 
+  const localRev = localProfile.walletRevision ?? 0;
+  const cloudRev = cloudProfile.walletRevision ?? 0;
+  const localSpent = (localProfile.totalTlSpent ?? 0) + (localProfile.totalCoinsSpent ?? 0);
+  const cloudSpent = (cloudProfile.totalTlSpent ?? 0) + (cloudProfile.totalCoinsSpent ?? 0);
+
+  let authoritativeWallet: MarketProfileState | null = null;
+  if (localRev !== cloudRev) {
+    authoritativeWallet = localRev > cloudRev ? localProfile : cloudProfile;
+  } else if (localSpent !== cloudSpent) {
+    authoritativeWallet = localSpent > cloudSpent ? localProfile : cloudProfile;
+  }
+
   return {
-    tlBalance: Math.max(localProfile.tlBalance, cloudProfile.tlBalance),
-    coinVault: Math.max(localProfile.coinVault, cloudProfile.coinVault),
-    ownedExtraLives: Math.max(localProfile.ownedExtraLives, cloudProfile.ownedExtraLives),
+    tlBalance: authoritativeWallet
+      ? authoritativeWallet.tlBalance
+      : Math.max(localProfile.tlBalance, cloudProfile.tlBalance),
+    coinVault: authoritativeWallet
+      ? authoritativeWallet.coinVault
+      : Math.max(localProfile.coinVault, cloudProfile.coinVault),
+    ownedExtraLives: authoritativeWallet
+      ? authoritativeWallet.ownedExtraLives
+      : Math.max(localProfile.ownedExtraLives, cloudProfile.ownedExtraLives),
     unlockedMapIds,
     selectedMapId,
     weaponLevels,
     outfitLevels,
     hunterUpgrades,
     vehicleUpgrades,
+    walletRevision: Math.max(localRev, cloudRev),
+    totalTlSpent: Math.max(localProfile.totalTlSpent ?? 0, cloudProfile.totalTlSpent ?? 0),
+    totalCoinsSpent: Math.max(localProfile.totalCoinsSpent ?? 0, cloudProfile.totalCoinsSpent ?? 0),
   };
 }

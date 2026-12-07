@@ -59,9 +59,13 @@ export interface GameSettings {
   musicEnabled: boolean;
   sfxEnabled: boolean;
   bloodFilterEnabled: boolean;
+  lowEffectsMode: boolean;
   hordeFrequency: HordeFrequency;
   zombieSpawnRate: ZombieSpawnRate;
   language: GameLanguage;
+  leaderboardOptIn: boolean;
+  leaderboardNickname: string;
+  leaderboardShowGooglePhoto: boolean;
 }
 
 export const DEFAULT_GAME_SETTINGS: GameSettings = {
@@ -69,12 +73,25 @@ export const DEFAULT_GAME_SETTINGS: GameSettings = {
   musicEnabled: true,
   sfxEnabled: true,
   bloodFilterEnabled: true,
+  lowEffectsMode: false,
   hordeFrequency: 'medium',
   zombieSpawnRate: 'normal',
   language: 'tr',
+  leaderboardOptIn: false,
+  leaderboardNickname: '',
+  leaderboardShowGooglePhoto: false,
 };
 
 const SETTINGS_STORAGE_KEY = 'zomshot_settings_v1';
+
+export function sanitizeLeaderboardNickname(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  const cleaned = raw
+    .replace(/[\u0000-\u001F\u007F]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return cleaned.length > 24 ? cleaned.slice(0, 24).trim() : cleaned;
+}
 
 export function isValidGameLanguage(value: unknown): value is GameLanguage {
   return value === 'tr' || value === 'en' || value === 'de' || value === 'fr' || value === 'es';
@@ -109,6 +126,10 @@ export function sanitizeGameSettings(raw: Partial<GameSettings> | null | undefin
       typeof raw.bloodFilterEnabled === 'boolean'
         ? raw.bloodFilterEnabled
         : DEFAULT_GAME_SETTINGS.bloodFilterEnabled,
+    lowEffectsMode:
+      typeof raw.lowEffectsMode === 'boolean'
+        ? raw.lowEffectsMode
+        : DEFAULT_GAME_SETTINGS.lowEffectsMode,
     hordeFrequency: isValidHordeFrequency(raw.hordeFrequency)
       ? raw.hordeFrequency
       : DEFAULT_GAME_SETTINGS.hordeFrequency,
@@ -116,6 +137,15 @@ export function sanitizeGameSettings(raw: Partial<GameSettings> | null | undefin
       ? raw.zombieSpawnRate
       : DEFAULT_GAME_SETTINGS.zombieSpawnRate,
     language: isValidGameLanguage(raw.language) ? raw.language : DEFAULT_GAME_SETTINGS.language,
+    leaderboardOptIn:
+      typeof raw.leaderboardOptIn === 'boolean'
+        ? raw.leaderboardOptIn
+        : DEFAULT_GAME_SETTINGS.leaderboardOptIn,
+    leaderboardNickname: sanitizeLeaderboardNickname(raw.leaderboardNickname),
+    leaderboardShowGooglePhoto:
+      typeof raw.leaderboardShowGooglePhoto === 'boolean'
+        ? raw.leaderboardShowGooglePhoto
+        : DEFAULT_GAME_SETTINGS.leaderboardShowGooglePhoto,
   };
 }
 

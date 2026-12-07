@@ -15,11 +15,13 @@ import {
   LogOut,
   Map,
   Play,
+  RefreshCw,
   Settings,
   Shield,
   ShoppingBag,
   Trophy,
   Users,
+  WifiOff,
 } from 'lucide-react';
 import { HUNTER_SHOWCASE_IMAGES } from '../game/hunterMedia';
 import {
@@ -36,7 +38,6 @@ import {
 import {
   OUTFITS_CATALOG,
   OUTFIT_MAP,
-  VEHICLES_CATALOG,
   WEAPON_MAP,
   isOutfitUnlocked,
   type OutfitId,
@@ -45,6 +46,7 @@ import {
 } from '../game/arsenal';
 import {
   formatLeaderboardCountdown,
+  type LeaderboardLoadStatus,
   type LeaderboardRow,
 } from '../game/cloudSave';
 import type { ContinuousMissionState } from '../game/continuousMissions';
@@ -53,7 +55,7 @@ import type { Translations } from '../game/i18n';
 import { getGameMapSpec, getPaidGameMaps } from '../game/maps';
 import { formatTl, type MarketProfileState } from '../game/market';
 import type { SavedRunSnapshot } from '../game/savedRun';
-import type { GameLanguage } from '../game/settings';
+import type { GameLanguage, GameSettings } from '../game/settings';
 import { getVehicleTotalUpgradeLevel } from '../game/vehiclesAndCorpses';
 import type { HunterId } from '../game/types';
 import { ZomshotEmblem } from './Icons';
@@ -83,13 +85,17 @@ interface TitleScreenProps {
   highestLevelReached: number;
   t: Translations;
   language: GameLanguage;
+  settings: GameSettings;
   user: User | null;
   authLoading: boolean;
   authError: string | null;
   cloudSyncing: boolean;
   leaderboard: LeaderboardRow[];
+  leaderboardStatus: LeaderboardLoadStatus;
+  myLeaderboardRow: LeaderboardRow | null;
   leaderboardNextRefreshAt: number;
   leaderboardRefreshing: boolean;
+  onRetryLeaderboard: () => void;
   onSignInGoogle: () => void;
   onSignOutGoogle: () => void;
   onOpenCharacterSelect: () => void;
@@ -104,7 +110,6 @@ interface TitleScreenProps {
   onLoadSavedRun: () => void;
   onStart: () => void;
 }
-
 
 export function TitleScreen({
   bestScore,
@@ -123,13 +128,17 @@ export function TitleScreen({
   highestLevelReached,
   t,
   language,
+  settings,
   user,
   authLoading,
   authError,
   cloudSyncing,
   leaderboard,
+  leaderboardStatus,
+  myLeaderboardRow,
   leaderboardNextRefreshAt,
   leaderboardRefreshing,
+  onRetryLeaderboard,
   onSignInGoogle,
   onSignOutGoogle,
   onOpenCharacterSelect,
@@ -148,6 +157,7 @@ export function TitleScreen({
   const isGoogleUser = isGoogleAuthUser(user);
   const [countdownNowMs, setCountdownNowMs] = useState<number>(() => Date.now());
   const [showcaseFailed, setShowcaseFailed] = useState<Record<string, boolean>>({});
+  const [drawerTab, setDrawerTab] = useState<'mission' | 'leaderboard'>('mission');
   const activeHunterDossier = HUNTER_DOSSIERS[selectedHunter];
   const activeHunterShowcase = HUNTER_SHOWCASE_IMAGES[selectedHunter];
   const activeHunterSprite = portraits[selectedHunter];
@@ -173,6 +183,7 @@ export function TitleScreen({
   const unlockedPaidMapsCount = Math.max(0, marketProfile.unlockedMapIds.length - 1);
   const unlockedOutfits = OUTFITS_CATALOG.filter((o) => isOutfitUnlocked(o.id, highestLevelReached));
   const unlockedWeaponCount = Object.values(weaponLevels).filter((lv) => lv > 0).length;
+  const vehicleUpgradeTotal = getVehicleTotalUpgradeLevel(marketProfile.vehicleUpgrades);
   const missionPct = Math.max(
     0,
     Math.min(100, (continuousMission.progress / Math.max(1, continuousMission.target)) * 100)
@@ -180,95 +191,97 @@ export function TitleScreen({
   const savedRunMap = savedRun ? getGameMapSpec(savedRun.mapId) : null;
   const savedRunMapName = savedRunMap ? (isTr ? savedRunMap.nameTr : savedRunMap.nameEn) : '';
 
+  // Single Primary CTA rule: if paused or saved run exists, resume is the sole amber primary CTA;
+  // otherwise "Start / New Run" is the sole amber primary CTA.
+  const hasContinuableRun = hasPausedRun || Boolean(savedRun);
+  const primaryIsPaused = hasPausedRun;
+  const primaryIsSaved = !hasPausedRun && Boolean(savedRun);
+
   return (
     <div
-      className="fixed inset-0 z-30 flex flex-col justify-between p-2.5 sm:p-6 lg:p-9 short:p-2.5 pt-[max(0.625rem,env(safe-area-inset-top))] pb-[max(0.625rem,env(safe-area-inset-bottom))] pl-[max(0.625rem,env(safe-area-inset-left))] pr-[max(0.625rem,env(safe-area-inset-right))] pointer-events-auto overflow-y-auto"
+      className="fixed inset-0 z-30 flex flex-col justify-between p-3 sm:p-6 lg:p-8 short:p-2.5 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] pointer-events-auto overflow-y-auto"
       style={{
         background:
-          'linear-gradient(105deg, rgba(11,13,15,0.92) 0%, rgba(13,15,17,0.8) 55%, rgba(11,13,15,0.44) 100%)',
+          'linear-gradient(108deg, rgba(21,25,30,0.92) 0%, rgba(21,25,30,0.74) 48%, rgba(21,25,30,0.34) 100%)',
       }}
       data-testid="title-screen"
     >
-      {/* Top Bar: Best Score + TL Wallet + Google Auth + Settings & PWA Install */}
-      <div className="flex flex-wrap items-center justify-between gap-1.5 sm:gap-2.5 shrink-0">
-        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2.5">
-          {bestScore > 0 && (
-            <div className="text-[11px] sm:text-xs font-medium text-[#b5aa98] bg-[#14171a]/88 border border-[#363129] px-2 sm:px-3 py-1 sm:py-1.5 rounded-md whitespace-nowrap">
-              <span className="hidden sm:inline">{t.bestScore} </span>
-              <span className="sm:hidden">{isTr ? 'En İyi' : 'Best'} </span>
-              <span className="font-mono-num font-bold text-[#f2c864]">{bestScore}</span>
-            </div>
-          )}
-
-          {/* Market TL Wallet Readout */}
+      {/* Compact Top Utility Row: Wallet · Account · Auth · Settings */}
+      <header className="flex flex-wrap items-center justify-between gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-3 text-xs text-[#F4EFE6]">
           <button
             type="button"
             data-testid="title-tl-wallet-btn"
             onClick={() => onOpenMarket('products')}
-            className="min-h-[34px] sm:min-h-[38px] text-[11px] sm:text-xs font-semibold text-[#c9ffea] bg-[#12221c]/92 hover:bg-[#193027] border border-[#3c8f6f] px-2 sm:px-3 py-1 rounded-md inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
+            className="min-h-[38px] px-2.5 py-1.5 rounded-md bg-[#20262D]/90 hover:bg-[#29313A] border border-[#F4EFE6]/15 hover:border-[#66D9C3]/60 inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
           >
-            <ShoppingBag className="w-3.5 h-3.5 text-[#62f0b8] shrink-0" />
-            <span data-testid="title-tl-balance" className="font-mono-num font-bold text-[#62f0b8]">
+            <ShoppingBag className="w-3.5 h-3.5 text-[#66D9C3] shrink-0" />
+            <span data-testid="title-tl-balance" className="font-mono-num font-bold text-[#66D9C3]">
               {formatTl(marketProfile.tlBalance)}
             </span>
             {marketProfile.ownedExtraLives > 0 && (
               <>
-                <span className="text-[#4a6b5d]" aria-hidden="true">
+                <span className="text-[#F4EFE6]/30" aria-hidden="true">
                   ·
                 </span>
-                <span className="inline-flex items-center gap-0.5 font-mono-num text-[11px] text-[#ff8d98]">
+                <span className="inline-flex items-center gap-0.5 font-mono-num text-xs text-[#FF7465]">
                   <Heart className="w-3 h-3 fill-current shrink-0" />+{marketProfile.ownedExtraLives}
                 </span>
               </>
             )}
           </button>
 
-          {/* Permanent Account Level & Spendable Points Readout */}
           <button
             type="button"
             data-testid="title-account-level-btn"
             onClick={onOpenAccountLevel}
-            className={`min-h-[34px] sm:min-h-[38px] text-[11px] sm:text-xs font-semibold px-2 sm:px-3 py-1 rounded-md inline-flex items-center gap-1.5 cursor-pointer transition-colors border whitespace-nowrap ${
+            className={`min-h-[38px] px-2.5 py-1.5 rounded-md inline-flex items-center gap-1.5 cursor-pointer transition-colors border whitespace-nowrap ${
               canBuyAccountLevel
-                ? 'bg-[#2a2112]/94 hover:bg-[#382b16] border-[#e8b048] text-[#fff1cc]'
-                : 'bg-[#1a1813]/92 hover:bg-[#242018] border-[#665434] text-[#efe0be]'
+                ? 'bg-[#2C2518]/92 hover:bg-[#382F1E] border-[#FFC461]/70 text-[#F4EFE6]'
+                : 'bg-[#20262D]/88 hover:bg-[#29313A] border-[#F4EFE6]/15 text-[#F4EFE6]'
             }`}
           >
-            <ArrowUpCircle className="w-3.5 h-3.5 text-[#ffd15c] shrink-0" />
-            <span data-testid="title-account-level" className="font-mono-num font-bold text-[#ffd15c]">
+            <ArrowUpCircle className="w-3.5 h-3.5 text-[#FFC461] shrink-0" />
+            <span data-testid="title-account-level" className="font-mono-num font-bold text-[#FFC461]">
               Lv.{accountProgression.accountLevel}
             </span>
-            <span className="text-[#6e5e40]" aria-hidden="true">
+            <span className="text-[#F4EFE6]/30" aria-hidden="true">
               ·
             </span>
-            <span data-testid="title-score-points" className="font-mono-num font-bold text-[#f7ebd2]">
+            <span data-testid="title-score-points" className="font-mono-num font-semibold text-[#F4EFE6]">
               {formatScorePoints(accountProgression.scorePoints)} P
             </span>
           </button>
 
-          {/* Google Sign-In / Signed-In User Bar */}
+          {bestScore > 0 && (
+            <div className="hidden sm:inline-flex items-center gap-1.5 text-xs text-[#B6B0A4] px-1 whitespace-nowrap">
+              <span>{t.bestScore}</span>
+              <span className="font-mono-num font-bold text-[#FFC461]">{bestScore}</span>
+            </div>
+          )}
+
           {user ? (
             <div
               data-testid="google-user-card"
-              className="flex items-center gap-1.5 sm:gap-2 bg-[#151c19]/92 border border-[#366b56] px-2 sm:px-2.5 py-1 rounded-md shadow-md"
+              className="flex items-center gap-2 bg-[#20262D]/90 border border-[#66D9C3]/35 px-2.5 py-1 rounded-md"
             >
               {user.photoURL ? (
                 <img
                   src={user.photoURL}
                   alt={user.displayName ?? 'Player'}
                   referrerPolicy="no-referrer"
-                  className="w-6 h-6 sm:w-7 sm:h-7 rounded-full border border-[#5ee0b5]/60 object-cover shrink-0"
+                  className="w-6 h-6 rounded-full border border-[#66D9C3]/60 object-cover shrink-0"
                 />
               ) : (
-                <div className="w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-[#244236] border border-[#5ee0b5]/60 flex items-center justify-center text-[11px] font-bold text-[#e5fff5] shrink-0">
+                <div className="w-6 h-6 rounded-full bg-[#1C332E] border border-[#66D9C3]/60 flex items-center justify-center text-xs font-bold text-[#F4EFE6] shrink-0">
                   {(user.displayName ?? 'A')[0].toUpperCase()}
                 </div>
               )}
               <div className="min-w-0 leading-tight">
-                <div className="text-[11px] sm:text-xs font-bold text-[#f5edd8] truncate max-w-[92px] sm:max-w-[170px]">
+                <div className="text-xs font-semibold text-[#F4EFE6] truncate max-w-[110px] sm:max-w-[160px]">
                   {user.displayName || user.email?.split('@')[0] || 'Player'}
                 </div>
-                <div className="hidden sm:flex short:hidden items-center gap-1 text-[10px] text-[#7aeec4]">
+                <div className="hidden sm:flex short:hidden items-center gap-1 text-[11px] text-[#66D9C3]">
                   {cloudSyncing ? (
                     <>
                       <Cloud className="w-3 h-3 shrink-0" />
@@ -288,7 +301,7 @@ export function TitleScreen({
                 onClick={onSignOutGoogle}
                 title={t.signOut}
                 aria-label={t.signOut}
-                className="inline-flex items-center gap-1 px-1.5 sm:px-2 py-1 rounded bg-[#1f2624] hover:bg-[#2c3633] border border-[#3e524a] text-[10px] sm:text-[11px] font-semibold text-[#d3e6de] cursor-pointer"
+                className="min-h-[30px] px-2 py-1 rounded bg-[#15191E] hover:bg-[#2A323B] border border-[#F4EFE6]/15 text-xs font-medium text-[#F4EFE6] cursor-pointer inline-flex items-center gap-1"
               >
                 <LogOut className="w-3 h-3" />
                 <span className="hidden sm:inline">{t.signOut}</span>
@@ -300,7 +313,7 @@ export function TitleScreen({
               disabled={authLoading}
               data-testid="google-signin-btn"
               onClick={onSignInGoogle}
-              className="min-h-[34px] sm:min-h-[38px] px-2.5 sm:px-3.5 py-1 rounded-md bg-[#f8fafc] hover:bg-white active:scale-[0.98] text-[#171a1d] font-semibold text-[11px] sm:text-xs border border-[#cbd5e1] shadow-[0_4px_14px_rgba(0,0,0,0.45)] inline-flex items-center gap-1.5 transition-all cursor-pointer disabled:opacity-60 whitespace-nowrap"
+              className="min-h-[38px] px-3 py-1.5 rounded-md bg-[#F4EFE6] hover:bg-white active:scale-[0.98] text-[#15191E] font-semibold text-xs border border-[#F4EFE6] inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap"
             >
               <GoogleMarkIcon className="w-3.5 h-3.5 shrink-0" />
               <span>{authLoading ? t.googleSigningIn : t.googleSignIn}</span>
@@ -308,91 +321,145 @@ export function TitleScreen({
           )}
         </div>
 
-        <div className="flex items-center gap-1.5 sm:gap-2">
+        <div className="flex items-center gap-2">
           <PWAInstallButton t={t} compact />
-          <button
-            type="button"
-            data-testid="open-achievements-btn"
-            onClick={onOpenAchievements}
-            aria-label={isTr ? 'Başarımlar' : 'Achievements'}
-            className="min-h-[34px] sm:min-h-[38px] px-2 sm:px-3 py-1 rounded-md bg-[#1d1912]/94 hover:bg-[#2a2318] active:scale-[0.98] border border-[#8a6c34] hover:border-[#d6a749] text-[#f7ebd2] font-semibold text-[11px] sm:text-xs inline-flex items-center gap-1.5 shadow-md transition-all cursor-pointer whitespace-nowrap"
-          >
-            <Award className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#ffd15c] shrink-0" />
-            <span className="hidden sm:inline">{isTr ? 'Başarımlar' : 'Achievements'}</span>
-            <span className="font-mono-num text-[11px] text-[#ffd15c]">
-              {achievementsProfile.unlockedIds.length}/{ACHIEVEMENTS_CATALOG.length}
-            </span>
-          </button>
           <button
             type="button"
             data-testid="open-settings-btn"
             onClick={onOpenSettings}
             aria-label={t.settings}
-            className="min-h-[34px] sm:min-h-[38px] px-2 sm:px-3 py-1 rounded-md bg-[#181c20]/92 hover:bg-[#23292f] active:scale-[0.98] border border-[#4a4236] hover:border-[#8a7659] text-[#f2e8d8] font-semibold text-[11px] sm:text-xs inline-flex items-center gap-1.5 shadow-md transition-all cursor-pointer whitespace-nowrap"
+            className="min-h-[38px] min-w-[38px] px-2.5 py-1.5 rounded-md bg-[#20262D]/90 hover:bg-[#2A323B] active:scale-[0.98] border border-[#F4EFE6]/16 hover:border-[#FFC461]/55 text-[#F4EFE6] font-semibold text-xs inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
           >
-            <Settings className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#f2b35e] shrink-0" />
+            <Settings className="w-4 h-4 text-[#FFC461] shrink-0" />
             <span className="hidden sm:inline">{t.settings}</span>
           </button>
         </div>
-      </div>
+      </header>
 
       {authError && (
         <div
           role="alert"
           data-testid="auth-error-banner"
-          className="mt-1.5 max-w-md text-[11px] sm:text-xs text-[#ffd2c7] bg-[#2c1514]/92 border border-[#a84336] px-2.5 py-1 rounded-md"
+          className="mt-2 max-w-md text-xs text-[#F4EFE6] bg-[#361A1A]/94 border border-[#FF7465] px-3 py-1.5 rounded-md"
         >
           {authError}
         </div>
       )}
 
-      {/* Main Content Row */}
-      <div className="my-auto py-2 sm:py-3 short:py-1.5 flex flex-col lg:flex-row lg:items-end lg:justify-between gap-3 sm:gap-5 lg:gap-8">
-        {/* Left Column: Title Lockup + Characters + Loadout + Resume/Start/Market/Maps CTAs */}
-        <div className="max-w-xl w-full">
-          <ZomshotEmblem className="w-[144px] sm:w-[240px] lg:w-[285px] short:w-[138px] h-auto -ml-0.5 drop-shadow-[0_8px_20px_rgba(0,0,0,0.85)]" />
-
-          <p className="mt-1 text-[11px] sm:text-xs lg:text-sm text-[#ded6c6] leading-snug sm:leading-relaxed max-w-lg hud-text-shadow line-clamp-2 sm:line-clamp-none short:hidden">
-            {t.titleSubtitle}
-          </p>
-
-          {/* Character Selection Entry Card (Opens Dedicated CharacterSelectModal) */}
-          <div className="mt-2 sm:mt-3 short:mt-1.5 max-w-xl" role="group" aria-label={t.selectCharacter}>
-            <div className="flex items-center justify-between gap-2 mb-1">
-              <div className="flex items-center gap-2 min-w-0">
-                <span className="text-[10px] sm:text-[11px] font-semibold uppercase tracking-[0.12em] text-[#b5aa98] hud-text-shadow shrink-0">
-                  {t.selectCharacter}
-                </span>
-                <span className="text-[#5e564a] text-[10px]" aria-hidden="true">
-                  ·
-                </span>
-                <span
-                  data-testid="title-upcoming-hunters-note"
-                  className="text-[10px] sm:text-[11px] font-medium text-[#f09e54] truncate"
-                >
-                  {isTr ? 'Yeni karakterler yakında eklenecek' : 'New characters coming soon'}
-                </span>
-              </div>
-              {equippedTitle && (
-                <button
-                  type="button"
-                  data-testid="title-equipped-title"
-                  onClick={onOpenAchievements}
-                  className="inline-flex items-center gap-1 text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-[#ffd966] hover:text-[#ffea9e] cursor-pointer transition-colors shrink-0"
-                >
-                  <Crown className="w-3 h-3 shrink-0" />
-                  <span>{equippedTitle.label}</span>
-                </button>
-              )}
+      {/* Main Layout: Calm Left Focus Stack + Quiet Second-Layer Right Column */}
+      <div className="my-auto py-3 sm:py-4 short:py-1.5 flex flex-col lg:flex-row lg:items-end lg:justify-between gap-4 lg:gap-8">
+        {/* Left Focus Column: Emblem -> Primary CTA -> Single Loadout Strip -> Quiet Secondary Links */}
+        <div className="w-full max-w-[540px] flex flex-col gap-3 sm:gap-3.5">
+          <div>
+            <ZomshotEmblem className="w-[156px] sm:w-[235px] lg:w-[272px] short:w-[140px] h-auto -ml-0.5 drop-shadow-[0_8px_20px_rgba(0,0,0,0.85)]" />
+            <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs sm:text-sm text-[#B6B0A4]">
+              <span className="text-[#FFC461] font-semibold" data-testid="title-active-map-label">
+                {activeMapName}
+              </span>
+              <span className="text-[#F4EFE6]/30" aria-hidden="true">
+                ·
+              </span>
+              <span>{t.featureInfiniteCity}</span>
             </div>
+          </div>
 
+          {/* Primary Action Block: Strictly ONE Kehribar Primary CTA + Calm Secondary Action */}
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+            {hasPausedRun && (
+              <button
+                type="button"
+                data-testid="resume-paused-run-btn"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  onResumePausedRun();
+                }}
+                className="flex-1 min-h-[50px] px-4 py-2 rounded-lg bg-[#FFC461] hover:bg-[#ffd080] active:scale-[0.99] border border-[#ffe4ad] text-[#15191E] text-left shadow-[0_10px_28px_rgba(0,0,0,0.55)] transition-colors cursor-pointer flex items-center justify-between gap-2"
+              >
+                <div className="min-w-0">
+                  <div className="font-display text-lg sm:text-xl font-extrabold tracking-wider uppercase leading-tight flex items-center gap-2">
+                    <Play className="w-4 h-4 fill-current shrink-0" />
+                    <span className="truncate">
+                      {isTr ? 'Kaldığın Yerden Devam Et' : 'Resume Current Run'}
+                    </span>
+                  </div>
+                  {pausedRunSummary && (
+                    <div className="text-xs font-mono-num font-semibold text-[#15191E]/80 truncate">
+                      {t.roundLabel} {pausedRunSummary.round} · {pausedRunSummary.score} ·{' '}
+                      {pausedRunSummary.mapName}
+                    </div>
+                  )}
+                </div>
+              </button>
+            )}
+
+            {savedRun && (
+              <button
+                type="button"
+                data-testid="resume-saved-run-btn"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  onLoadSavedRun();
+                }}
+                className={`flex-1 min-h-[50px] px-4 py-2 rounded-lg active:scale-[0.99] text-left transition-colors cursor-pointer flex items-center justify-between gap-2 ${
+                  primaryIsSaved
+                    ? 'bg-[#FFC461] hover:bg-[#ffd080] border border-[#ffe4ad] text-[#15191E] shadow-[0_10px_28px_rgba(0,0,0,0.55)]'
+                    : 'bg-[#20262D]/94 hover:bg-[#29323B] border border-[#66D9C3]/55 text-[#F4EFE6]'
+                }`}
+              >
+                <div className="min-w-0">
+                  <div className="font-display text-lg sm:text-xl font-extrabold tracking-wider uppercase leading-tight flex items-center gap-2">
+                    <BookmarkCheck
+                      className={`w-4 h-4 shrink-0 ${primaryIsSaved ? 'text-[#15191E]' : 'text-[#66D9C3]'}`}
+                    />
+                    <span className="truncate">
+                      {isTr ? 'Kayıttan Devam Et' : 'Continue Saved Run'}
+                    </span>
+                  </div>
+                  <div
+                    className={`text-xs font-mono-num font-semibold truncate ${
+                      primaryIsSaved ? 'text-[#15191E]/80' : 'text-[#66D9C3]'
+                    }`}
+                  >
+                    {t.roundLabel} {savedRun.round} · {savedRun.score} · {savedRunMapName}
+                  </div>
+                </div>
+              </button>
+            )}
+
+            <button
+              type="button"
+              data-start="true"
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onStart();
+              }}
+              className={`min-h-[50px] px-5 py-2 rounded-lg active:scale-[0.99] font-display text-lg sm:text-xl font-extrabold tracking-wider uppercase transition-colors cursor-pointer whitespace-nowrap inline-flex items-center justify-center gap-2 ${
+                hasContinuableRun
+                  ? primaryIsPaused && savedRun
+                    ? 'bg-[#20262D]/92 hover:bg-[#2A323B] text-[#F4EFE6] border border-[#F4EFE6]/22'
+                    : 'sm:flex-none bg-[#20262D]/92 hover:bg-[#2A323B] text-[#F4EFE6] border border-[#F4EFE6]/25'
+                  : 'w-full sm:w-auto sm:min-w-[210px] bg-[#FFC461] hover:bg-[#ffd080] text-[#15191E] border border-[#ffe4ad] shadow-[0_10px_28px_rgba(0,0,0,0.55)]'
+              }`}
+            >
+              {!hasContinuableRun && <Play className="w-4 h-4 fill-current shrink-0" />}
+              <span>{hasContinuableRun ? (isTr ? 'Yeni Tur' : 'New Run') : t.startGame}</span>
+            </button>
+          </div>
+
+          {/* Single Unified Loadout Card: Hunter + Unclipped Weapon / Outfit / Vehicles */}
+          <div
+            className="rounded-lg bg-[#15191E]/90 border border-[#F4EFE6]/14 overflow-hidden shadow-[0_12px_32px_rgba(0,0,0,0.55)]"
+            role="group"
+            aria-label={t.selectCharacter}
+          >
+            {/* Hunter Row */}
             <button
               type="button"
               data-testid="open-character-select-btn"
               onClick={onOpenCharacterSelect}
-              className="group w-full min-h-[60px] sm:min-h-[72px] short:min-h-[54px] text-left rounded-md p-2 sm:p-2.5 flex items-center gap-2.5 sm:gap-3 bg-[#171b1f]/94 hover:bg-[#1f252a]/96 active:scale-[0.99] border border-[#f09e54]/80 hover:border-[#ffb670] shadow-[0_8px_22px_rgba(0,0,0,0.65)] transition-all cursor-pointer"
+              className="group w-full px-3 py-2.5 flex items-center gap-3 hover:bg-[#20262D]/85 transition-colors text-left cursor-pointer"
             >
-              <div className="w-11 h-14 sm:w-13 sm:h-16 short:w-10 short:h-12 rounded bg-[#0e1114] border border-[#6e4f2f] shrink-0 overflow-hidden flex items-center justify-center">
+              <div className="w-12 h-14 sm:w-13 sm:h-15 rounded bg-[#0E1115] border border-[#FFC461]/45 shrink-0 overflow-hidden flex items-center justify-center">
                 {!showcaseFailed[selectedHunter] ? (
                   <img
                     src={activeHunterShowcase}
@@ -413,94 +480,85 @@ export function TitleScreen({
                     draggable={false}
                   />
                 ) : (
-                  <Users className="w-5 h-5 text-[#9c9282]" />
+                  <Users className="w-5 h-5 text-[#B6B0A4]" />
                 )}
               </div>
 
               <div className="min-w-0 flex-1">
-                <div className="flex items-baseline gap-2 min-w-0">
+                <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
                   <span
                     data-testid="title-active-hunter-name"
-                    className="font-display text-base sm:text-xl font-bold tracking-wide text-[#f6eedb] leading-none truncate"
+                    className="font-display text-xl font-bold tracking-wide text-[#F4EFE6] leading-none"
                   >
                     {activeHunterDossier.name}
                   </span>
-                  <span className="text-[11px] sm:text-xs font-medium text-[#b5aa98] truncate">
+                  <span className="text-xs font-medium text-[#B6B0A4]">
                     {isTr ? activeHunterDossier.roleTr : activeHunterDossier.roleEn}
                   </span>
+                  {equippedTitle && (
+                    <span
+                      data-testid="title-equipped-title"
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-[#FFC461]"
+                    >
+                      <Crown className="w-3 h-3 shrink-0" />
+                      <span>{equippedTitle.label}</span>
+                    </span>
+                  )}
                 </div>
-                <div className="mt-1 text-[10px] sm:text-xs font-medium text-[#e8b454] truncate">
+                <div className="mt-1 text-xs text-[#FFC461] truncate">
                   {t.hunterWeapon[selectedHunter]} · {t.hunterPerk[selectedHunter]}
                 </div>
-                <div className="hidden sm:block short:hidden mt-0.5 text-[11px] text-[#9e9585] truncate">
+                <div
+                  data-testid="title-upcoming-hunters-note"
+                  className="mt-0.5 text-xs text-[#B6B0A4] truncate"
+                >
                   {isTr
-                    ? `${PLAYABLE_HUNTER_ORDER.length} aktif karakter · Detay & TL ile geliştirme için tıkla · Yeni karakterler yolda`
-                    : `${PLAYABLE_HUNTER_ORDER.length} active hunters · Click for details & TL stat upgrades · More coming soon`}
+                    ? `${PLAYABLE_HUNTER_ORDER.length} avcı hazır · Yeni karakterler yakında`
+                    : `${PLAYABLE_HUNTER_ORDER.length} hunters ready · New characters coming soon`}
                 </div>
               </div>
 
-              <div className="shrink-0 flex items-center gap-1 px-2 sm:px-2.5 py-1.5 rounded bg-[#2a2219] group-hover:bg-[#382c1f] border border-[#785432] text-[10px] sm:text-xs font-bold uppercase tracking-wider text-[#ffd8a8] transition-colors">
-                <Users className="w-3.5 h-3.5 shrink-0 hidden sm:block" />
-                <span>{isTr ? 'Karakterler' : 'Hunters'}</span>
-                <ChevronRight className="w-3.5 h-3.5 shrink-0 transition-transform group-hover:translate-x-0.5" />
+              <div className="shrink-0 inline-flex items-center gap-1 text-xs font-semibold text-[#F4EFE6] group-hover:text-[#FFC461] transition-colors">
+                <span>{isTr ? 'Değiştir' : 'Switch'}</span>
+                <ChevronRight className="w-4 h-4 transition-transform group-hover:translate-x-0.5" />
               </div>
             </button>
 
-            {/* Compact Starter Loadout Strip: Active Weapon + Warrior Outfit + Vehicle TL Upgrades */}
+            {/* Unclipped Single Loadout Strip: Weapon / Outfit / Vehicles */}
             <div
-              className="mt-1.5 sm:mt-2 grid grid-cols-3 gap-1.5 sm:gap-2"
               data-testid="title-loadout-strip"
+              className="border-t border-[#F4EFE6]/12 bg-[#20262D]/55 divide-y sm:divide-y-0 sm:divide-x divide-[#F4EFE6]/10 grid grid-cols-1 sm:grid-cols-3"
             >
               <button
                 type="button"
                 data-testid="title-open-weapons-btn"
                 onClick={() => onOpenArsenal('weapons')}
-                className="rounded-md p-1.5 sm:p-2 bg-[#15191c]/90 hover:bg-[#1c2126] border border-[#3e362c] hover:border-[#d4964a] flex items-center gap-1.5 sm:gap-2.5 text-left transition-colors cursor-pointer min-w-0"
+                className="min-h-[44px] px-3 py-2 hover:bg-[#20262D] flex items-center gap-2 text-left transition-colors cursor-pointer"
               >
-                <div className="w-8 h-8 sm:w-10 sm:h-10 short:w-7 short:h-7 rounded bg-[#0c0e11] border border-[#322d26] flex items-center justify-center overflow-hidden shrink-0">
-                  <img
-                    src={activeWeapon.imageUrl}
-                    alt={isTr ? activeWeapon.nameTr : activeWeapon.nameEn}
-                    className="w-full h-full object-contain p-0.5"
-                    draggable={false}
-                  />
-                </div>
+                <Crosshair className="w-4 h-4 text-[#FFC461] shrink-0" />
                 <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1 text-[9px] sm:text-[10px] font-bold uppercase tracking-wider text-[#e8b454]">
-                    <Crosshair className="w-2.5 h-2.5 sm:w-3 sm:h-3 shrink-0" />
-                    <span className="truncate">
-                      {isTr ? 'Silah' : 'Weapon'} ({unlockedWeaponCount}/10)
-                    </span>
+                  <div className="text-[11px] uppercase tracking-wider text-[#B6B0A4] leading-none">
+                    {isTr ? 'Silah' : 'Weapon'} ({unlockedWeaponCount}/10)
                   </div>
-                  <div className="text-[11px] sm:text-xs font-bold text-[#f5edd8] truncate">
+                  <div className="mt-0.5 text-xs sm:text-sm font-semibold text-[#F4EFE6] leading-snug">
                     {isTr ? activeWeapon.nameTr : activeWeapon.nameEn}
                   </div>
                 </div>
               </button>
 
-              <div className="rounded-md p-1.5 sm:p-2 bg-[#15191c]/90 border border-[#34403d] flex items-center justify-between gap-1 sm:gap-2 min-w-0">
+              <div className="min-h-[44px] px-3 py-2 hover:bg-[#20262D] flex items-center justify-between gap-2 transition-colors">
                 <button
                   type="button"
                   data-testid="title-open-outfits-btn"
                   onClick={() => onOpenArsenal('outfits')}
-                  className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1 text-left cursor-pointer group"
+                  className="flex items-center gap-2 min-w-0 flex-1 text-left cursor-pointer"
                 >
-                  <div className="w-8 h-8 sm:w-10 sm:h-10 short:w-7 short:h-7 rounded bg-[#0c0e11] border border-[#304742] flex items-center justify-center overflow-hidden shrink-0">
-                    <img
-                      src={activeOutfit.imageUrl}
-                      alt={isTr ? activeOutfit.nameTr : activeOutfit.nameEn}
-                      className="w-full h-full object-contain p-0.5"
-                      draggable={false}
-                    />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1 text-[9px] sm:text-[10px] font-bold uppercase tracking-wider text-[#62e6bc]">
-                      <Shield className="w-2.5 h-2.5 sm:w-3 sm:h-3 shrink-0" />
-                      <span className="truncate">
-                        {isTr ? 'Kıyafet' : 'Outfit'} ({unlockedOutfits.length}/10)
-                      </span>
+                  <Shield className="w-4 h-4 text-[#66D9C3] shrink-0" />
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[11px] uppercase tracking-wider text-[#B6B0A4] leading-none">
+                      {isTr ? 'Kıyafet' : 'Outfit'} ({unlockedOutfits.length}/10)
                     </div>
-                    <div className="text-[11px] sm:text-xs font-bold text-[#f5edd8] truncate group-hover:text-[#9ef5d8]">
+                    <div className="mt-0.5 text-xs sm:text-sm font-semibold text-[#F4EFE6] leading-snug">
                       {isTr ? activeOutfit.nameTr : activeOutfit.nameEn}
                     </div>
                   </div>
@@ -514,9 +572,9 @@ export function TitleScreen({
                       const next = unlockedOutfits[(idx + 1) % unlockedOutfits.length];
                       if (next) onEquipOutfit(next.id);
                     }}
-                    className="hidden md:inline-flex px-2 py-1 rounded bg-[#1d2b27] hover:bg-[#273c36] border border-[#457a6b] text-[10px] font-bold uppercase tracking-wider text-[#c5ffeb] shrink-0 cursor-pointer"
+                    className="px-2 py-1 rounded bg-[#15191E] hover:bg-[#2A333C] border border-[#66D9C3]/40 text-xs font-semibold text-[#66D9C3] shrink-0 cursor-pointer"
                   >
-                    {isTr ? 'Değiştir' : 'Switch'}
+                    ↻
                   </button>
                 )}
               </div>
@@ -525,29 +583,18 @@ export function TitleScreen({
                 type="button"
                 data-testid="title-open-vehicles-btn"
                 onClick={() => onOpenMarket('vehicles')}
-                className="rounded-md p-1.5 sm:p-2 bg-[#15191c]/90 hover:bg-[#1e2126] border border-[#453628] hover:border-[#f2a854] flex items-center gap-1.5 sm:gap-2 text-left transition-colors cursor-pointer min-w-0"
+                className="min-h-[44px] px-3 py-2 hover:bg-[#20262D] flex items-center gap-2 text-left transition-colors cursor-pointer"
               >
-                <div className="w-8 h-8 sm:w-10 sm:h-10 short:w-7 short:h-7 rounded bg-[#0c0e11] border border-[#3a2f24] flex items-center justify-center overflow-hidden shrink-0">
-                  <img
-                    src={VEHICLES_CATALOG[14]?.imageUrl ?? VEHICLES_CATALOG[0].imageUrl}
-                    alt={isTr ? 'Araç Geliştirme' : 'Vehicle Upgrades'}
-                    referrerPolicy="no-referrer"
-                    className="w-full h-full object-contain p-0.5"
-                    draggable={false}
-                  />
-                </div>
+                <Car className="w-4 h-4 text-[#FFC461] shrink-0" />
                 <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1 text-[9px] sm:text-[10px] font-bold uppercase tracking-wider text-[#f2a854]">
-                    <Car className="w-2.5 h-2.5 sm:w-3 sm:h-3 shrink-0" />
-                    <span className="truncate">
-                      {isTr ? 'Araçlar' : 'Vehicles'}
-                    </span>
+                  <div className="text-[11px] uppercase tracking-wider text-[#B6B0A4] leading-none">
+                    {isTr ? 'Araçlar' : 'Vehicles'}
                   </div>
-                  <div className="text-[11px] sm:text-xs font-bold text-[#f5edd8] truncate">
-                    {getVehicleTotalUpgradeLevel(marketProfile.vehicleUpgrades) > 0
+                  <div className="mt-0.5 text-xs sm:text-sm font-semibold text-[#F4EFE6] leading-snug">
+                    {vehicleUpgradeTotal > 0
                       ? isTr
-                        ? `Sv.+${getVehicleTotalUpgradeLevel(marketProfile.vehicleUpgrades)} · TL`
-                        : `Lv.+${getVehicleTotalUpgradeLevel(marketProfile.vehicleUpgrades)} · TL`
+                        ? `Seviye +${vehicleUpgradeTotal}`
+                        : `Level +${vehicleUpgradeTotal}`
                       : isTr
                         ? 'TL Geliştir'
                         : 'TL Upgrade'}
@@ -557,188 +604,245 @@ export function TitleScreen({
             </div>
           </div>
 
-          {/* Resume Paused Run / Load Saved Run Contextual Banner Buttons */}
-          {(hasPausedRun || savedRun) && (
-            <div className="mt-2 sm:mt-3 flex flex-col sm:flex-row gap-1.5 sm:gap-2">
-              {hasPausedRun && (
-                <button
-                  type="button"
-                  data-testid="resume-paused-run-btn"
-                  onClick={(e) => {
-                    e.currentTarget.blur();
-                    onResumePausedRun();
-                  }}
-                  className="flex-1 min-h-[42px] sm:min-h-[48px] px-3 sm:px-4 py-1.5 rounded-md bg-[#187050] hover:bg-[#1f8a63] active:scale-[0.98] border-2 border-[#64f0bc] text-[#effff8] text-left shadow-[0_6px_18px_rgba(0,0,0,0.65)] transition-all cursor-pointer flex items-center justify-between gap-2"
-                >
-                  <div className="min-w-0">
-                    <div className="font-display text-sm sm:text-base lg:text-lg font-bold tracking-wider uppercase leading-tight flex items-center gap-1.5 whitespace-nowrap">
-                      <Play className="w-3.5 h-3.5 sm:w-4 sm:h-4 fill-current shrink-0" />
-                      <span className="truncate">
-                        {isTr ? 'Kaldığın Yerden Devam Et' : 'Resume Current Run'}
-                      </span>
-                    </div>
-                    {pausedRunSummary && (
-                      <div className="text-[10px] sm:text-[11px] font-mono-num text-[#b8fce2] truncate">
-                        {t.roundLabel} {pausedRunSummary.round} · {pausedRunSummary.score} ·{' '}
-                        {pausedRunSummary.mapName}
-                      </div>
-                    )}
-                  </div>
-                </button>
-              )}
-
-              {savedRun && (
-                <button
-                  type="button"
-                  data-testid="resume-saved-run-btn"
-                  onClick={(e) => {
-                    e.currentTarget.blur();
-                    onLoadSavedRun();
-                  }}
-                  className="flex-1 min-h-[42px] sm:min-h-[48px] px-3 sm:px-4 py-1.5 rounded-md bg-[#18384a] hover:bg-[#1f4961] active:scale-[0.98] border border-[#5cc4f0] text-[#e8f8ff] text-left shadow-[0_6px_18px_rgba(0,0,0,0.6)] transition-all cursor-pointer flex items-center justify-between gap-2"
-                >
-                  <div className="min-w-0">
-                    <div className="font-display text-sm sm:text-base lg:text-lg font-bold tracking-wider uppercase leading-tight flex items-center gap-1.5 whitespace-nowrap">
-                      <BookmarkCheck className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#7ce0ff] shrink-0" />
-                      <span className="truncate">
-                        {isTr ? 'Kayıtlı Oyundan Devam Et' : 'Continue Saved Game'}
-                      </span>
-                    </div>
-                    <div className="text-[10px] sm:text-[11px] font-mono-num text-[#b4e4f7] truncate">
-                      {t.roundLabel} {savedRun.round} · {savedRun.score} · {savedRunMapName}
-                    </div>
-                  </div>
-                </button>
-              )}
-            </div>
-          )}
-
-          {/* Primary Actions Row: Start + Game Market + Maps + Level Up */}
-          <div className="mt-2 sm:mt-3 grid grid-cols-3 sm:flex sm:flex-wrap items-center gap-1.5 sm:gap-2">
+          {/* Calm Secondary Navigation Row (Zero Loud Borders / Zero Static Pills) */}
+          <nav
+            aria-label={isTr ? 'İkincil Menüler' : 'Secondary Menus'}
+            className="flex flex-wrap items-center gap-x-1 sm:gap-x-2 gap-y-1 text-xs sm:text-sm font-semibold text-[#F4EFE6]"
+          >
             <button
               type="button"
-              data-start="true"
-              onClick={(e) => {
-                e.currentTarget.blur();
-                onStart();
-              }}
-              className="col-span-3 sm:col-span-1 min-h-[42px] sm:min-h-[46px] px-4 sm:px-5 py-1.5 sm:py-2 rounded-md bg-[#c95628] hover:bg-[#db6432] active:scale-[0.98] text-[#fff6ea] font-display text-lg sm:text-xl font-bold tracking-wider uppercase border border-[#f09e54] shadow-[0_8px_22px_rgba(0,0,0,0.65)] transition-all cursor-pointer whitespace-nowrap"
+              data-testid="open-maps-btn"
+              onClick={onOpenMaps}
+              className="min-h-[40px] px-2.5 py-1.5 rounded-md hover:bg-[#20262D]/90 inline-flex items-center gap-1.5 text-[#F4EFE6] hover:text-[#FFC461] transition-colors cursor-pointer"
             >
-              {hasPausedRun || savedRun ? (isTr ? 'Yeni Oyun' : 'New Run') : t.startGame}
+              <Map className="w-4 h-4 text-[#FFC461] shrink-0" />
+              <span>{isTr ? 'Haritalar' : 'Maps'}</span>
+              <span className="font-mono-num text-xs text-[#B6B0A4]">
+                {unlockedPaidMapsCount}/{getPaidGameMaps().length}
+              </span>
             </button>
+
+            <span className="text-[#F4EFE6]/25 select-none" aria-hidden="true">
+              ·
+            </span>
 
             <button
               type="button"
               data-testid="open-market-btn"
               onClick={() => onOpenMarket('products')}
-              className="min-h-[38px] sm:min-h-[46px] px-2 sm:px-3.5 py-1.5 rounded-md bg-[#152922]/94 hover:bg-[#1c382e] active:scale-[0.98] text-[#e6fff5] font-display text-xs sm:text-base lg:text-lg font-bold tracking-wide sm:tracking-wider uppercase border border-[#45b88f] inline-flex items-center justify-center gap-1 sm:gap-1.5 shadow-md transition-all cursor-pointer whitespace-nowrap min-w-0"
+              className="min-h-[40px] px-2.5 py-1.5 rounded-md hover:bg-[#20262D]/90 inline-flex items-center gap-1.5 text-[#F4EFE6] hover:text-[#66D9C3] transition-colors cursor-pointer"
             >
-              <ShoppingBag className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#62f0b8] shrink-0" />
-              <span className="truncate">{isTr ? 'Market' : 'Market'}</span>
-              <span className="hidden sm:inline font-mono-num text-xs sm:text-sm text-[#70f2bc]">
-                {formatTl(marketProfile.tlBalance)}
-              </span>
+              <ShoppingBag className="w-4 h-4 text-[#66D9C3] shrink-0" />
+              <span>Market</span>
             </button>
 
-            <button
-              type="button"
-              data-testid="open-maps-btn"
-              onClick={onOpenMaps}
-              className="min-h-[38px] sm:min-h-[46px] px-2 sm:px-3.5 py-1.5 rounded-md bg-[#1a1f24]/94 hover:bg-[#242b32] active:scale-[0.98] text-[#f2e8d8] font-display text-xs sm:text-base lg:text-lg font-bold tracking-wide sm:tracking-wider uppercase border border-[#5e513e] hover:border-[#b09368] inline-flex items-center justify-center gap-1 sm:gap-1.5 shadow-md transition-all cursor-pointer whitespace-nowrap min-w-0"
-            >
-              <Map className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#f2b35e] shrink-0" />
-              <span className="truncate">{isTr ? 'Haritalar' : 'Maps'}</span>
-              <span className="font-mono-num text-[10px] sm:text-xs text-[#d6c29d]">
-                {unlockedPaidMapsCount}/{getPaidGameMaps().length}
-              </span>
-            </button>
+            <span className="text-[#F4EFE6]/25 select-none" aria-hidden="true">
+              ·
+            </span>
 
             <button
               type="button"
               data-testid="open-account-level-btn"
               onClick={onOpenAccountLevel}
-              className={`min-h-[38px] sm:min-h-[46px] px-2 sm:px-3.5 py-1.5 rounded-md active:scale-[0.98] font-display text-xs sm:text-base lg:text-lg font-bold tracking-wide sm:tracking-wider uppercase border inline-flex items-center justify-center gap-1 sm:gap-1.5 shadow-md transition-all cursor-pointer whitespace-nowrap min-w-0 ${
-                canBuyAccountLevel
-                  ? 'bg-[#362610]/95 hover:bg-[#473215] border-[#f0b44b] text-[#fff2cc]'
-                  : 'bg-[#1d1a14]/94 hover:bg-[#29241b] border-[#6b5634] text-[#f2e4c4]'
+              className={`min-h-[40px] px-2.5 py-1.5 rounded-md hover:bg-[#20262D]/90 inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                canBuyAccountLevel ? 'text-[#FFC461]' : 'text-[#F4EFE6] hover:text-[#FFC461]'
               }`}
             >
-              <ArrowUpCircle className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#ffd15c] shrink-0" />
-              <span className="truncate">{isTr ? 'Seviye' : 'Level'}</span>
-              <span className="font-mono-num text-[10px] sm:text-xs text-[#ffd15c]">
+              <ArrowUpCircle className="w-4 h-4 text-[#FFC461] shrink-0" />
+              <span>{isTr ? 'Seviye' : 'Level'}</span>
+              <span className="font-mono-num text-xs text-[#B6B0A4]">
                 Lv.{accountProgression.accountLevel}
               </span>
             </button>
-          </div>
 
-          {/* Active Arena Line + Concise mechanic highlights */}
-          <div className="mt-1.5 sm:mt-2 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] sm:text-xs text-[#ada391]">
-            <span className="text-[#f2c864] font-semibold" data-testid="title-active-map-label">
-              {isTr ? 'Alan:' : 'Arena:'} {activeMapName}
-            </span>
-            <span className="hidden sm:inline" aria-hidden="true">
+            <span className="text-[#F4EFE6]/25 select-none" aria-hidden="true">
               ·
             </span>
-            <span className="hidden sm:inline">{t.featureInfiniteCity}</span>
-            <span className="hidden md:inline" aria-hidden="true">
-              ·
-            </span>
-            <span className="hidden md:inline">
-              {isTr ? 'Devamlı Görevlerle TL Kazan' : 'Earn TL via Continuous Missions'}
-            </span>
-          </div>
+
+            <button
+              type="button"
+              data-testid="open-achievements-btn"
+              onClick={onOpenAchievements}
+              className="min-h-[40px] px-2.5 py-1.5 rounded-md hover:bg-[#20262D]/90 inline-flex items-center gap-1.5 text-[#F4EFE6] hover:text-[#FFC461] transition-colors cursor-pointer"
+            >
+              <Award className="w-4 h-4 text-[#FFC461] shrink-0" />
+              <span>{isTr ? 'Başarımlar' : 'Achievements'}</span>
+              <span className="font-mono-num text-xs text-[#B6B0A4]">
+                {achievementsProfile.unlockedIds.length}/{ACHIEVEMENTS_CATALOG.length}
+              </span>
+            </button>
+          </nav>
         </div>
 
-        {/* Right Column: Cloud Save / Leaderboard + Continuous Missions (TL) */}
-        <div className="w-full max-w-md lg:max-w-[336px] flex flex-col gap-2 sm:gap-3">
-          {/* Cloud Leaderboard / Google Account Info Card */}
+        {/* Calm Second-Layer Panel: Continuous Mission + Leaderboard (Tabbed to prevent wall-of-cards clutter) */}
+        <aside className="w-full max-w-md lg:max-w-[336px] rounded-lg bg-[#15191E]/88 border border-[#F4EFE6]/14 shadow-[0_12px_32px_rgba(0,0,0,0.58)] overflow-hidden">
+          <div
+            role="tablist"
+            aria-label={isTr ? 'Görev ve Sıralama' : 'Mission and Leaderboard'}
+            className="grid grid-cols-2 border-b border-[#F4EFE6]/12 bg-[#20262D]/65"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={drawerTab === 'mission'}
+              data-testid="title-tab-mission"
+              onClick={() => setDrawerTab('mission')}
+              className={`min-h-[40px] px-3 py-2 text-xs font-bold uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer border-b-2 ${
+                drawerTab === 'mission'
+                  ? 'border-[#66D9C3] text-[#F4EFE6] bg-[#15191E]/75'
+                  : 'border-transparent text-[#B6B0A4] hover:text-[#F4EFE6]'
+              }`}
+            >
+              <span>{isTr ? `Görev #${continuousMission.missionIndex + 1}` : `Mission #${continuousMission.missionIndex + 1}`}</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={drawerTab === 'leaderboard'}
+              data-testid="title-tab-leaderboard"
+              onClick={() => setDrawerTab('leaderboard')}
+              className={`min-h-[40px] px-3 py-2 text-xs font-bold uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer border-b-2 ${
+                drawerTab === 'leaderboard'
+                  ? 'border-[#FFC461] text-[#F4EFE6] bg-[#15191E]/75'
+                  : 'border-transparent text-[#B6B0A4] hover:text-[#F4EFE6]'
+              }`}
+            >
+              <Trophy className="w-3.5 h-3.5 text-[#FFC461] shrink-0" />
+              <span>{t.topScores}</span>
+            </button>
+          </div>
+
+          {/* Continuous Mission Layer */}
+          <section
+            aria-label={isTr ? 'Devamlı Görevler' : 'Continuous Missions'}
+            data-testid="title-continuous-mission"
+            className={`p-3.5 ${drawerTab === 'mission' ? 'block' : 'hidden lg:block lg:border-b lg:border-[#F4EFE6]/10'}`}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold uppercase tracking-[0.1em] text-[#66D9C3]">
+                {isTr
+                  ? `GÖREV #${continuousMission.missionIndex + 1}`
+                  : `MISSION #${continuousMission.missionIndex + 1}`}
+              </span>
+              <span
+                data-testid="title-mission-reward-tl"
+                className="font-mono-num text-sm font-bold text-[#66D9C3]"
+              >
+                +{formatTl(continuousMission.rewardTl)}
+              </span>
+            </div>
+
+            <h2 className="mt-1 font-display text-lg font-bold tracking-wide text-[#F4EFE6] leading-snug">
+              {isTr ? continuousMission.title : continuousMission.titleEn}
+            </h2>
+            <p className="mt-0.5 text-xs text-[#B6B0A4] leading-snug">
+              {isTr ? continuousMission.hint : continuousMission.hintEn}
+            </p>
+
+            <div className="mt-2.5">
+              <div className="flex items-baseline justify-between text-xs mb-1">
+                <span className="text-[#B6B0A4]">{t.progressLabel}</span>
+                <span
+                  className="font-mono-num font-bold text-[#F4EFE6]"
+                  data-testid="title-mission-progress"
+                >
+                  {continuousMission.kind === 'no_damage_streak'
+                    ? `${continuousMission.progress}${isTr ? 'sn' : 's'} / ${continuousMission.target}${isTr ? 'sn' : 's'}`
+                    : `${continuousMission.progress}/${continuousMission.target}`}
+                </span>
+              </div>
+              <div className="h-2 bg-[#20262D] rounded-sm overflow-hidden">
+                <div
+                  className="h-full transition-[width] duration-200 bg-[#66D9C3]"
+                  style={{ width: `${missionPct}%` }}
+                />
+              </div>
+            </div>
+
+            <div className="mt-2 flex items-center justify-between text-xs text-[#B6B0A4] font-mono-num">
+              <span>
+                {isTr ? 'Tamamlanan' : 'Done'}: {continuousMission.totalCompleted}
+              </span>
+              <span>
+                {isTr ? 'Toplam' : 'Earned'}: {formatTl(continuousMission.totalTlEarned)}
+              </span>
+            </div>
+          </section>
+
+          {/* Leaderboard Layer */}
           <section
             aria-label={t.topScores}
             data-testid="cloud-leaderboard-card"
-            className="rounded-md p-2.5 sm:p-3.5 bg-[#15181b]/90 border border-[#3d382f] shadow-[0_8px_24px_rgba(0,0,0,0.7)] backdrop-blur-[2px]"
+            className={`p-3.5 ${drawerTab === 'leaderboard' ? 'block' : 'hidden'}`}
           >
             <div className="flex items-center justify-between gap-2 mb-1">
-              <div className="flex items-center gap-1.5 text-[10px] sm:text-[11px] font-bold uppercase tracking-[0.12em] text-[#e8b454]">
+              <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-[0.1em] text-[#FFC461]">
                 <Trophy className="w-3.5 h-3.5 shrink-0" />
                 <span>{t.topScores}</span>
                 <span
                   data-testid="leaderboard-total-count"
-                  className="font-mono-num text-[9px] sm:text-[10px] px-1.5 py-0.5 rounded bg-[#2a2217] border border-[#594426] text-[#ffd15c] tracking-normal"
+                  className="font-mono-num text-xs text-[#B6B0A4] tracking-normal font-medium"
                 >
-                  {leaderboard.length > 0
-                    ? isTr
-                      ? `${leaderboard.length} Oyuncu`
-                      : `${leaderboard.length} Players`
-                    : isTr
-                      ? 'Tümü'
-                      : 'All'}
+                  · {leaderboard.length > 0 ? `Top ${leaderboard.length}` : 'Top 50'}
                 </span>
               </div>
-              <span className="text-[10px] font-semibold text-[#968c7d]">
+              <span className="text-xs text-[#B6B0A4]">
                 {isGoogleUser ? t.cloudSynced : t.guestMode}
               </span>
             </div>
-            <div className="hidden sm:block text-[10px] text-[#9c9282] mb-2">
-              {isTr
-                ? 'Google girişi yapan tüm oyuncuların hesaplanan puan sıralaması'
-                : 'Calculated score rankings for all Google-signed-in players'}
+
+            <div
+              data-testid="leaderboard-unverified-note"
+              className="text-xs text-[#B6B0A4] mb-2 leading-snug"
+            >
+              {t.leaderboardUnverifiedNote}
             </div>
 
             {isGoogleUser && user && (() => {
               const myIdx = leaderboard.findIndex((r) => r.uid === user.uid);
-              if (myIdx < 0) return null;
-              const mine = leaderboard[myIdx];
+              const mine = myIdx >= 0 ? leaderboard[myIdx] : myLeaderboardRow;
+              if (!mine) {
+                if (!settings.leaderboardOptIn) {
+                  return (
+                    <div
+                      data-testid="leaderboard-optin-prompt"
+                      className="mb-2 px-2.5 py-2 rounded bg-[#20262D] border border-[#F4EFE6]/15 flex items-center justify-between gap-2 text-xs"
+                    >
+                      <span className="text-[#F4EFE6] leading-snug">
+                        {t.leaderboardOptInDesc}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={onOpenSettings}
+                        className="px-2.5 py-1 rounded bg-[#15191E] hover:bg-[#2A323B] border border-[#FFC461]/55 text-[#FFC461] text-xs font-semibold shrink-0 cursor-pointer"
+                      >
+                        {t.settings}
+                      </button>
+                    </div>
+                  );
+                }
+                return null;
+              }
               return (
                 <div
                   data-testid="leaderboard-my-rank"
-                  className="mb-1.5 px-2 py-1 rounded bg-[#182922] border border-[#3a6e59] flex items-center justify-between gap-2 text-[10px] sm:text-[11px]"
+                  className="mb-2 px-2.5 py-1.5 rounded bg-[#1A2926] border border-[#66D9C3]/40 flex items-center justify-between gap-2 text-xs"
                 >
-                  <span className="text-[#9ee8ca] font-semibold truncate">
-                    {isTr ? 'Senin Sıran:' : 'Your Rank:'}{' '}
-                    <strong className="font-mono-num text-[#ffd15c]">#{myIdx + 1}</strong>
-                    <span className="text-[#78a895]">/{leaderboard.length}</span>
+                  <span className="text-[#66D9C3] font-semibold truncate">
+                    {myIdx >= 0 ? (
+                      <>
+                        {isTr ? 'Senin Sıran:' : 'Your Rank:'}{' '}
+                        <strong className="font-mono-num text-[#FFC461]">#{myIdx + 1}</strong>
+                        <span className="text-[#B6B0A4]">/{leaderboard.length}</span>
+                      </>
+                    ) : (
+                      <>
+                        {mine.displayName}{' '}
+                        <span className="text-[#B6B0A4]">(Top 50+)</span>
+                      </>
+                    )}
                   </span>
-                  <span className="font-mono-num font-bold text-[#f7cf6a] shrink-0">
+                  <span className="font-mono-num font-bold text-[#FFC461] shrink-0">
                     {formatScorePoints(mine.rankingScore)} {isTr ? 'Puan' : 'Pts'}
                   </span>
                 </div>
@@ -746,29 +850,29 @@ export function TitleScreen({
             })()}
 
             {leaderboard.length > 0 ? (
-              <div className="flex flex-col gap-1 sm:gap-1.5 max-h-[190px] sm:max-h-[260px] short:max-h-[120px] overflow-y-auto pr-0.5">
+              <div className="flex flex-col gap-1 max-h-[220px] short:max-h-[120px] overflow-y-auto pr-0.5">
                 {leaderboard.map((row, index) => {
                   const rowTitle = getEquippedTitleLabel(row.equippedTitleId, language);
                   return (
                     <div
                       key={row.uid}
                       data-testid={`leaderboard-row-${index + 1}`}
-                      className={`flex items-center justify-between gap-1.5 sm:gap-2 text-[11px] sm:text-xs px-1.5 sm:px-2 py-1 sm:py-1.5 rounded ${
+                      className={`flex items-center justify-between gap-2 text-xs px-2 py-1.5 rounded ${
                         row.uid === user?.uid
-                          ? 'bg-[#212b26] border border-[#3a6e59]'
-                          : 'bg-[#1a1d20]/80'
+                          ? 'bg-[#1A2926] border border-[#66D9C3]/40'
+                          : 'bg-[#20262D]/60'
                       }`}
                     >
-                      <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+                      <div className="flex items-center gap-2 min-w-0">
                         <span
-                          className={`font-mono-num text-[10px] sm:text-[11px] font-bold w-5 sm:w-6 shrink-0 ${
+                          className={`font-mono-num text-xs font-bold w-6 shrink-0 ${
                             index === 0
-                              ? 'text-[#ffd15c]'
+                              ? 'text-[#FFC461]'
                               : index === 1
-                                ? 'text-[#d4e3f2]'
+                                ? 'text-[#F4EFE6]'
                                 : index === 2
-                                  ? 'text-[#e8a974]'
-                                  : 'text-[#9c9282]'
+                                  ? 'text-[#E3A674]'
+                                  : 'text-[#B6B0A4]'
                           }`}
                         >
                           #{index + 1}
@@ -778,134 +882,104 @@ export function TitleScreen({
                             src={row.photoURL}
                             alt=""
                             referrerPolicy="no-referrer"
-                            className="w-5 h-5 sm:w-6 sm:h-6 rounded-full border border-[#4a4338] object-cover shrink-0"
+                            className="w-6 h-6 rounded-full border border-[#F4EFE6]/20 object-cover shrink-0"
                           />
                         ) : (
-                          <div className="w-5 h-5 sm:w-6 sm:h-6 rounded-full bg-[#262b30] border border-[#403a31] flex items-center justify-center text-[9px] sm:text-[10px] font-bold text-[#d9ccb4] shrink-0">
+                          <div className="w-6 h-6 rounded-full bg-[#15191E] border border-[#F4EFE6]/15 flex items-center justify-center text-xs font-bold text-[#F4EFE6] shrink-0">
                             {(row.displayName || 'A').slice(0, 1).toUpperCase()}
                           </div>
                         )}
                         <div className="min-w-0">
-                          <div className="text-[#f2eadb] font-semibold truncate leading-tight">
+                          <div className="text-[#F4EFE6] font-semibold truncate leading-tight">
                             {row.displayName}
                           </div>
-                          {rowTitle && (
-                            <div className="hidden sm:block text-[10px] font-semibold text-[#e8c364] truncate leading-tight">
-                              {rowTitle.label}
-                            </div>
-                          )}
-                          <div className="text-[9px] sm:text-[10px] font-mono-num text-[#9fa8a3] leading-tight truncate">
+                          <div className="text-[11px] font-mono-num text-[#B6B0A4] leading-tight truncate">
                             Lv.{row.accountLevel} · {row.achievementsCount} {isTr ? 'Bşr' : 'Ach'}
-                            <span className="hidden sm:inline">
-                              {' '}
-                              · {formatScorePoints(row.scorePoints)} P
-                            </span>
+                            {rowTitle ? ` · ${rowTitle.label}` : ''}
                           </div>
                         </div>
                       </div>
-                      <div className="text-right shrink-0">
-                        <div className="font-mono-num text-[11px] sm:text-xs font-bold text-[#f7cf6a] leading-none">
-                          {formatScorePoints(row.rankingScore)}
-                        </div>
-                        <div className="hidden sm:block text-[9px] uppercase tracking-wider text-[#8e8577]">
-                          {isTr ? 'Puan' : 'Score'}
-                        </div>
+                      <div className="font-mono-num text-xs font-bold text-[#FFC461] shrink-0">
+                        {formatScorePoints(row.rankingScore)}
                       </div>
                     </div>
                   );
                 })}
               </div>
-            ) : (
-              <p className="text-[11px] sm:text-xs text-[#9c9282] leading-snug">{t.noLeaderboardYet}</p>
-            )}
-
-            {!isGoogleUser && (
-              <p
-                className="mt-2 pt-1.5 border-t border-[#2d2922] text-[10px] sm:text-[11px] text-[#c7b9a1] leading-snug"
-                data-testid="leaderboard-google-gate"
+            ) : leaderboardStatus === 'loading' ? (
+              <div
+                role="status"
+                data-testid="leaderboard-state-loading"
+                className="py-2 text-xs text-[#B6B0A4] flex items-center gap-2"
               >
-                {t.leaderboardGuestNotice}
-              </p>
-            )}
-
-            {/* 5-Minute Leaderboard Refresh Countdown Footer */}
-            <div
-              className="mt-2 pt-1.5 border-t border-[#2a2721] flex items-center justify-between gap-2 text-[10px] sm:text-[11px] text-[#9c9282]"
-              data-testid="leaderboard-refresh-countdown"
-            >
-              <span className="inline-flex items-center gap-1 min-w-0 truncate">
-                <Clock className="w-3 h-3 text-[#e8b454] shrink-0" />
-                <span className="truncate">{t.leaderboardNextRefreshLabel}</span>
-              </span>
-              <span className="font-mono-num font-bold text-[#f2d08a] shrink-0">
-                {leaderboardRefreshing ? t.leaderboardRefreshing : leaderboardCountdownText}
-              </span>
-            </div>
-          </section>
-
-          {/* Continuous In-Game Missions Card (Earns TL for Market) */}
-          <section
-            aria-label={isTr ? 'Devamlı Görevler' : 'Continuous Missions'}
-            data-testid="title-continuous-mission"
-            className="rounded-md p-2.5 sm:p-3.5 border border-[#3c735e] bg-[#131a18]/90 shadow-[0_8px_24px_rgba(0,0,0,0.7)] backdrop-blur-[2px]"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[10px] sm:text-[11px] font-bold uppercase tracking-[0.12em] text-[#6ce8b7]">
-                {isTr
-                  ? `GÖREV #${continuousMission.missionIndex + 1}`
-                  : `MISSION #${continuousMission.missionIndex + 1}`}
-              </span>
-              <span
-                data-testid="title-mission-reward-tl"
-                className="font-mono-num text-[11px] sm:text-sm font-bold text-[#62f0b8]"
+                <RefreshCw className="w-3.5 h-3.5 text-[#FFC461] animate-spin shrink-0" />
+                <span>{t.leaderboardLoading}</span>
+              </div>
+            ) : leaderboardStatus === 'offline' ? (
+              <div
+                role="status"
+                data-testid="leaderboard-state-offline"
+                className="py-2 flex items-center justify-between gap-2 text-xs text-[#F4EFE6]"
               >
-                +{formatTl(continuousMission.rewardTl)}
-              </span>
-            </div>
-
-            <h2 className="mt-0.5 font-display text-sm sm:text-lg font-bold tracking-wide text-[#f6eedb] leading-snug truncate">
-              {isTr ? continuousMission.title : continuousMission.titleEn}
-            </h2>
-            <p className="hidden sm:block short:hidden mt-0.5 text-xs text-[#a8b5ae] leading-snug">
-              {isTr ? continuousMission.hint : continuousMission.hintEn}
-            </p>
-
-            <div className="mt-1.5 sm:mt-2">
-              <div className="flex items-baseline justify-between text-[11px] sm:text-xs mb-0.5 sm:mb-1">
-                <span className="text-[#bfb5a3] font-medium">{t.progressLabel}</span>
-                <span
-                  className="font-mono-num font-bold text-[#f5edd8]"
-                  data-testid="title-mission-progress"
-                >
-                  {continuousMission.kind === 'no_damage_streak'
-                    ? `${continuousMission.progress}${isTr ? 'sn' : 's'} / ${continuousMission.target}${isTr ? 'sn' : 's'}`
-                    : `${continuousMission.progress}/${continuousMission.target}`}
+                <span className="inline-flex items-center gap-1.5 min-w-0">
+                  <WifiOff className="w-3.5 h-3.5 text-[#FFC461] shrink-0" />
+                  <span className="leading-snug">{t.leaderboardOffline}</span>
                 </span>
+                <button
+                  type="button"
+                  onClick={onRetryLeaderboard}
+                  className="px-2.5 py-1 rounded bg-[#20262D] hover:bg-[#2A323B] border border-[#F4EFE6]/20 text-xs font-semibold text-[#F4EFE6] shrink-0 cursor-pointer"
+                >
+                  {t.leaderboardRetry}
+                </button>
               </div>
-              <div className="h-1.5 sm:h-2 bg-[#1c2623] border border-[#0b0d0e] overflow-hidden">
-                <div
-                  className="h-full transition-[width] duration-200 bg-gradient-to-r from-[#289e74] to-[#62f0b8]"
-                  style={{ width: `${missionPct}%` }}
-                />
+            ) : leaderboardStatus === 'error' ? (
+              <div
+                role="alert"
+                data-testid="leaderboard-state-error"
+                className="py-2 flex items-center justify-between gap-2 text-xs text-[#FF7465]"
+              >
+                <span className="leading-snug">{t.leaderboardError}</span>
+                <button
+                  type="button"
+                  onClick={onRetryLeaderboard}
+                  className="px-2.5 py-1 rounded bg-[#20262D] hover:bg-[#2A323B] border border-[#FF7465]/50 text-xs font-semibold text-[#F4EFE6] shrink-0 cursor-pointer"
+                >
+                  {t.leaderboardRetry}
+                </button>
               </div>
-            </div>
+            ) : (
+              <div
+                data-testid="leaderboard-state-empty"
+                className="py-2 text-xs text-[#B6B0A4] leading-snug"
+              >
+                {isTr ? 'Henüz liderlik kaydı yok.' : 'No leaderboard entries yet.'}
+              </div>
+            )}
 
-            <div className="mt-1.5 flex items-center justify-between text-[10px] sm:text-[11px] text-[#96a69e] font-mono-num">
-              <span>
-                {isTr ? 'Tamamlanan' : 'Done'}: {continuousMission.totalCompleted}
+            <div className="mt-2.5 pt-2 border-t border-[#F4EFE6]/10 flex items-center justify-between gap-2 text-xs text-[#B6B0A4]">
+              <span className="inline-flex items-center gap-1.5 font-mono-num">
+                <Clock className="w-3.5 h-3.5 text-[#FFC461] shrink-0" />
+                {leaderboardRefreshing ? (
+                  <span>{t.leaderboardRefreshing}</span>
+                ) : (
+                  <span data-testid="leaderboard-refresh-countdown">
+                    {t.leaderboardNextRefreshLabel} {leaderboardCountdownText}
+                  </span>
+                )}
               </span>
-              <span>
-                {isTr ? 'Toplam' : 'Earned'}: {formatTl(continuousMission.totalTlEarned)}
-              </span>
+              {!isGoogleUser && (
+                <span className="truncate text-[11px] text-[#B6B0A4]">{t.leaderboardGuestNotice}</span>
+              )}
             </div>
           </section>
-        </div>
+        </aside>
       </div>
 
-      {/* Bottom Control Hint Line (Desktop keyboard/mouse only — hidden on mobile/touch) */}
-      <div className="hidden lg:block short:hidden text-xs text-[#9c9383] hud-text-shadow shrink-0 pt-1">
+      {/* Bottom Control Hint Line (Desktop only) */}
+      <footer className="hidden lg:block short:hidden text-xs text-[#B6B0A4] hud-text-shadow shrink-0 pt-1">
         {t.controlsHint}
-      </div>
+      </footer>
     </div>
   );
 }

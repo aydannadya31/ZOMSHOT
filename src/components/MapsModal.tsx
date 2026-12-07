@@ -7,7 +7,7 @@ import {
   type GameMapId,
   type MapRealm,
 } from '../game/maps';
-import { MAP_PREVIEW_IMAGES } from '../game/mapMedia';
+import { useLazyMapPreviews } from '../game/mapMedia';
 import { formatTl, type MarketProfileState } from '../game/market';
 import type { GameLanguage } from '../game/settings';
 
@@ -36,6 +36,7 @@ export function MapsModal({
   const wildernessCount = GAME_MAPS.filter((m) => m.realm === 'wilderness').length;
   const visibleMaps =
     realmFilter === 'all' ? GAME_MAPS : GAME_MAPS.filter((m) => m.realm === realmFilter);
+  const lazyPreviews = useLazyMapPreviews(visibleMaps.map((m) => m.id));
 
   return (
     <div
@@ -155,7 +156,7 @@ export function MapsModal({
               const unlocked = isMapUnlocked(m.id, profile.unlockedMapIds);
               const isSelected = profile.selectedMapId === m.id;
               const name = isTr ? m.nameTr : m.nameEn;
-              const previewSrc = MAP_PREVIEW_IMAGES[m.id] ?? m.previewImage;
+              const previewSrc = lazyPreviews[m.id] ?? m.previewImage;
               const isWilderness = m.realm === 'wilderness';
 
               return (
@@ -192,12 +193,18 @@ export function MapsModal({
                           className="w-full h-full flex flex-col items-center justify-center p-4"
                           style={{
                             background:
-                              'radial-gradient(circle at 30% 25%, #2b3238 0%, #171a1e 55%, #0e1012 100%)',
+                              `radial-gradient(circle at 30% 25%, ${m.palette.asphaltLight} 0%, ${m.palette.asphaltBase} 58%, #15191E 100%)`,
                           }}
                         >
-                          <Skull className="w-10 h-10 text-[#d4a359] opacity-85" />
-                          <span className="mt-2 font-display text-xs uppercase tracking-[0.2em] text-[#a89e8c]">
-                            {isTr ? 'STANDART BÖLGE' : 'STANDARD ZONE'}
+                          <Skull className="w-10 h-10 text-[#FFC461] opacity-85" />
+                          <span className="mt-2 font-display text-xs uppercase tracking-[0.2em] text-[#B6B0A4]">
+                            {m.id === 'standard'
+                              ? isTr
+                                ? 'STANDART BÖLGE'
+                                : 'STANDARD ZONE'
+                              : isTr
+                                ? 'ÖNİZLEME YÜKLENİYOR'
+                                : 'LOADING PREVIEW'}
                           </span>
                         </div>
                       )}

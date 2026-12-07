@@ -1,6 +1,8 @@
 name: Deploy Zomshot (Web PWA + Android APK)
 
 on:
+  pull_request:
+    branches: ["main"]
   push:
     branches: ["main"]
   workflow_dispatch:
@@ -11,7 +13,7 @@ permissions:
   id-token: write
 
 concurrency:
-  group: "pages"
+  group: "pages-${{ github.ref }}"
   cancel-in-progress: false
 
 jobs:
@@ -23,26 +25,51 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
-          node-version: 20
-      - name: Install dependencies
-        run: npm install --legacy-peer-deps
-      - name: Build Web PWA
-        run: npm run build
-      - name: Write version file for download page
+          node-version: 22
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+      - name: Install dependencies (frozen lockfile)
+        run: bun install --frozen-lockfile
+      - name: Typecheck (lint)
+        run: bun run lint
+      - name: Run unit tests
+        run: bun run test
+      - name: Build Web PWA for GitHub Pages (/ZOMSHOT/)
+        env:
+          VITE_DEPLOY_BASE: /ZOMSHOT/
+        run: bun run build
+      - name: Verify PWA manifest & precache budget
+        env:
+          EXPECTED_PWA_BASE: /ZOMSHOT/
+        run: bun run verify:pwa
+      - name: Write web version metadata
         run: |
           VERSION=$(node -p "require('./package.json').version")
-          printf '{"version":"%s.%s"}\n' "$VERSION" "$GITHUB_RUN_NUMBER" > dist/version.json
+          BUILT_AT=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
+          printf '{"webVersion":"%s.%s","version":"%s.%s","commit":"%s","builtAt":"%s"}\n' \
+            "$VERSION" "$GITHUB_RUN_NUMBER" "$VERSION" "$GITHUB_RUN_NUMBER" "${GITHUB_SHA::7}" "$BUILT_AT" > dist/version.json
       - name: Upload Pages artifact
+        if: github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@v3
         with:
           path: ./dist
-      - name: Upload Web dist for Android packaging
+      - name: Build Android-relative Web bundle (./)
+        if: github.event_name != 'pull_request'
+        env:
+          VITE_DEPLOY_BASE: ./
+        run: |
+          rm -rf dist-android
+          bun run build
+          mv dist dist-android
+      - name: Upload Android Web dist
+        if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@v4
         with:
-          name: web-dist
-          path: ./dist
+          name: web-dist-android
+          path: ./dist-android
 
   deploy-web:
+    if: github.event_name != 'pull_request'
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
@@ -54,6 +81,7 @@ jobs:
         uses: actions/deploy-pages@v4
 
   build-android-apk:
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     needs: build-web
     steps:
@@ -62,16 +90,16 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
       - name: Setup Java 21
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 21
-      - name: Download built Web dist
+      - name: Download Android-relative Web dist
         uses: actions/download-artifact@v4
         with:
-          name: web-dist
+          name: web-dist-android
           path: ./dist
       - name: Install Capacitor Android toolchain
         run: npm install --no-save --legacy-peer-deps @capacitor/core @capacitor/cli @capacitor/android
@@ -93,33 +121,81 @@ jobs:
             mkdir -p android/app/src/main/res/values
             cp -f android-icons/values/ic_launcher_background.xml android/app/src/main/res/values/ic_launcher_background.xml
           fi
+      - name: Bump Android versionCode and versionName
+        run: |
+          BASE_VERSION=$(node -p "require('./package.json').version")
+          APP_VERSION="${BASE_VERSION}.${GITHUB_RUN_NUMBER}"
+          echo "APP_VERSION=${APP_VERSION}" >> "$GITHUB_ENV"
+          echo "VERSION_CODE=${GITHUB_RUN_NUMBER}" >> "$GITHUB_ENV"
+          node -e '
+            const fs = require("fs");
+            const p = "android/app/build.gradle";
+            let src = fs.readFileSync(p, "utf8");
+            src = src.replace(/versionCode\s+\d+/, "versionCode " + process.env.VERSION_CODE);
+            src = src.replace(/versionName\s+"[^"]*"/, "versionName \"" + process.env.APP_VERSION + "\"");
+            fs.writeFileSync(p, src, "utf8");
+          '
       - name: Fix kotlin duplicate class exclusion
         run: |
           printf 'allprojects {\n    configurations.all {\n        exclude group: '\''org.jetbrains.kotlin'\'', module: '\''kotlin-stdlib-jdk7'\''\n        exclude group: '\''org.jetbrains.kotlin'\'', module: '\''kotlin-stdlib-jdk8'\''\n    }\n}\n' > android/init-excludes.gradle
-      - name: Build Android APK
-        working-directory: android
+      - name: Build Android APK (signed release if keystore configured, else debug)
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          chmod +x gradlew
+          chmod +x android/gradlew
           yes | sdkmanager --licenses >/dev/null 2>&1 || true
-          ./gradlew assembleDebug --init-script init-excludes.gradle
-      - name: Prepare Zomshot-android.apk
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$ANDROID_KEYSTORE_PASSWORD" ] && [ -n "$ANDROID_KEY_ALIAS" ] && [ -n "$ANDROID_KEY_PASSWORD" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > android/app/release.keystore
+            cd android
+            ./gradlew assembleRelease --init-script init-excludes.gradle \
+              -Pandroid.injected.signing.store.file="$(pwd)/app/release.keystore" \
+              -Pandroid.injected.signing.store.password="$ANDROID_KEYSTORE_PASSWORD" \
+              -Pandroid.injected.signing.key.alias="$ANDROID_KEY_ALIAS" \
+              -Pandroid.injected.signing.key.password="$ANDROID_KEY_PASSWORD"
+            cd ..
+            cp android/app/build/outputs/apk/release/app-release.apk Zomshot-android.apk
+            echo "APK_BUILD_TYPE=release" >> "$GITHUB_ENV"
+          else
+            cd android
+            ./gradlew assembleDebug --init-script init-excludes.gradle
+            cd ..
+            cp android/app/build/outputs/apk/debug/app-debug.apk Zomshot-android.apk
+            echo "APK_BUILD_TYPE=debug" >> "$GITHUB_ENV"
+          fi
+      - name: Generate APK SHA-256 checksum & release metadata
         run: |
-          cp android/app/build/outputs/apk/debug/app-debug.apk Zomshot-android.apk
-          ls -lh Zomshot-android.apk
+          sha256sum Zomshot-android.apk > Zomshot-android.apk.sha256
+          SHA256=$(awk '{print $1}' Zomshot-android.apk.sha256)
+          SIZE_BYTES=$(stat -c%s Zomshot-android.apk)
+          BUILT_AT=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
+          printf '{"apkVersion":"%s","versionCode":%s,"buildType":"%s","sha256":"%s","sizeBytes":%s,"commit":"%s","builtAt":"%s"}\n' \
+            "$APP_VERSION" "$VERSION_CODE" "$APK_BUILD_TYPE" "$SHA256" "$SIZE_BYTES" "${GITHUB_SHA::7}" "$BUILT_AT" > apk-version.json
+          cat Zomshot-android.apk.sha256
+          cat apk-version.json
       - name: Upload Android APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: Zomshot-android-apk
-          path: Zomshot-android.apk
-      - name: Publish Live Release with Android APK
+          path: |
+            Zomshot-android.apk
+            Zomshot-android.apk.sha256
+            apk-version.json
+      - name: Publish Versioned Release with Android APK & Checksum
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: latest-apk
-          name: Zomshot Live Release (Web + Android APK)
+          tag_name: v${{ env.APP_VERSION }}
+          name: Zomshot v${{ env.APP_VERSION }} (${{ env.APK_BUILD_TYPE }})
           body: |
-            Automated build of **Zomshot** for Web (PWA) and Android (APK).
-            Download `Zomshot-android.apk` below to install on Android devices.
-          files: Zomshot-android.apk
+            Automated build of **Zomshot v${{ env.APP_VERSION }}** (Android `versionCode`: `${{ env.VERSION_CODE }}`, build type: `${{ env.APK_BUILD_TYPE }}`).
+            - Download `Zomshot-android.apk` below to install on Android devices.
+            - Verify integrity with `Zomshot-android.apk.sha256`.
+          files: |
+            Zomshot-android.apk
+            Zomshot-android.apk.sha256
+            apk-version.json
           make_latest: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

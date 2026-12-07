@@ -276,6 +276,8 @@ export interface SurpriseChest {
   pulsePhase: number;
 }
 
+export type FloatingTextCategory = 'damage' | 'reward' | 'system';
+
 export interface FloatingText {
   x: number;
   y: number;
@@ -285,6 +287,7 @@ export interface FloatingText {
   life: number;
   maxLife: number;
   scale: number;
+  category?: FloatingTextCategory;
 }
 
 export type ObstacleArchitecture =
@@ -420,6 +423,12 @@ export interface AchievementToast {
   rewardTl: number;
 }
 
+export interface SystemStatusToast {
+  id: number;
+  text: string;
+  tone: 'info' | 'warning' | 'reward';
+}
+
 export interface MinimapBlip {
   dx: number;
   dy: number;
@@ -520,7 +529,9 @@ export interface HudSnapshot {
   hordeEvent: HordeHudState;
   hordeAlertToast: HordeAlertToast | null;
   hordeToast: HordeRewardToast | null;
+  systemStatusToast?: SystemStatusToast | null;
   bloodFilterEnabled: boolean;
+  lowEffectsMode?: boolean;
   tookDamageThisRound: boolean;
   minimapBlips: MinimapBlip[];
   minimapObstacles: Array<{ dx: number; dy: number; w: number; h: number; isSafeHouse?: boolean }>;

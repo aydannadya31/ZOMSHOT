@@ -6,8 +6,17 @@ import { defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
 export default defineConfig(() => {
+  const rawDeployBase = (process.env.VITE_DEPLOY_BASE ?? '').trim();
+  const normalizedBase =
+    rawDeployBase && rawDeployBase !== './'
+      ? rawDeployBase.endsWith('/')
+        ? rawDeployBase
+        : `${rawDeployBase}/`
+      : './';
+  const manifestStartUrl = normalizedBase === './' ? './' : normalizedBase;
+
   return {
-    base: './',
+    base: normalizedBase,
     plugins: [
       react(),
       tailwindcss(),
@@ -27,12 +36,54 @@ export default defineConfig(() => {
         workbox: {
           skipWaiting: true,
           clientsClaim: true,
-          maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
-          globPatterns: ['**/*.{js,css,html,ico,png,svg,jpg,jfif,webp}'],
+          cleanupOutdatedCaches: true,
+          maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
+          // Precache only the lightweight app shell & PWA icons; cache heavy game art lazily at runtime
+          globPatterns: [
+            '**/*.{js,css,html,ico,svg}',
+            'favicon.png',
+            'apple-touch-icon.png',
+            'pwa-*.png',
+          ],
+          globIgnores: [
+            'assets/aistudio/**',
+            'src/assets/**',
+            '**/ZOMSHOT-Teknik-Inceleme*',
+          ],
           navigateFallbackDenylist: [/^\/__\/auth/],
+          runtimeCaching: [
+            {
+              urlPattern: /\.(?:png|jpg|jpeg|jfif|webp)$/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'zomshot-game-images-v1',
+                expiration: {
+                  maxEntries: 160,
+                  maxAgeSeconds: 30 * 24 * 60 * 60,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
+            {
+              urlPattern: /^https:\/\/fonts\.(?:googleapis|gstatic)\.com\/.*/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'zomshot-fonts-v1',
+                expiration: {
+                  maxEntries: 20,
+                  maxAgeSeconds: 365 * 24 * 60 * 60,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
+          ],
         },
         manifest: {
-          id: '/',
+          id: manifestStartUrl,
           name: 'Zomshot — Endless City Survival',
           short_name: 'Zomshot',
           description:
@@ -41,8 +92,8 @@ export default defineConfig(() => {
           background_color: '#111315',
           display: 'standalone',
           orientation: 'any',
-          start_url: '/',
-          scope: '/',
+          start_url: manifestStartUrl,
+          scope: manifestStartUrl,
           icons: [
             {
               src: 'pwa-192x192.png',
@@ -84,6 +135,20 @@ export default defineConfig(() => {
         },
       },
     ],
+    build: {
+      rollupOptions: {
+        output: {
+          manualChunks(id) {
+            if (id.includes('node_modules/firebase')) return 'vendor-firebase';
+            if (id.includes('node_modules/lucide-react')) return 'vendor-icons';
+            if (id.includes('node_modules/react') || id.includes('node_modules/react-dom')) {
+              return 'vendor-react';
+            }
+            return undefined;
+          },
+        },
+      },
+    },
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),

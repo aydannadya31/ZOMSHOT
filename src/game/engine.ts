@@ -3,6 +3,11 @@ import {
   sanitizeAccountLevel,
 } from './accountLevel';
 import {
+  getScopedStorageItem,
+  removeScopedStorageItem,
+  setScopedStorageItem,
+} from './accountStorage';
+import {
   ACHIEVEMENTS_CATALOG,
   createInitialAchievementsProfile,
   evaluateAchievementProgress,
@@ -65,8 +70,7 @@ import {
 import {
   CityRenderer,
   WORLD_PERSPECTIVE_Y,
-  getBuildingExtrusionHeight,
-  getBuildingSideSkew,
+  computeBuildingPerspective3D,
 } from './cityRenderer';
 import {
   DEFAULT_ROUND_DURATION,
@@ -163,6 +167,7 @@ import {
   resolveSurvivorKissGift,
   type HouseLootOutcome,
 } from './safeHouseInterior';
+import { pushPrioritizedFloatingText } from './hudNotifications';
 import type {
   AchievementToast,
   AcidPool,
@@ -175,6 +180,7 @@ import type {
   DrivableVehicle,
   ExplosiveBarrel,
   FloatingText,
+  FloatingTextCategory,
   GamePhase,
   HouseInteriorSession,
   HudSnapshot,
@@ -187,6 +193,7 @@ import type {
   RectObstacle,
   RunSummary,
   SurpriseChest,
+  SystemStatusToast,
   UpgradeKey,
   UpgradeLevels,
   ZombieArchetype,
@@ -305,6 +312,7 @@ export class GameEngine {
   private characterSkinId = 'default';
   private vibrationEnabled = true;
   private bloodFilterEnabled = true;
+  private lowEffectsMode = false;
   private upgrades: UpgradeLevels = createInitialUpgrades();
   private equippedWeaponId: WeaponId = 'pipe_pistol';
   private weaponLevels: WeaponLevelsMap = createInitialWeaponLevels();
@@ -315,6 +323,7 @@ export class GameEngine {
   private marketHunterUpgrades: HunterUpgradesMap = createInitialHunterUpgrades();
   private marketVehicleUpgrades: VehicleUpgradeLevels = createInitialVehicleUpgrades();
   private cachedNightVignette: CanvasGradient | null = null;
+  private cachedDepthHaze: CanvasGradient | null = null;
   private cachedVigW = 0;
   private cachedVigH = 0;
   private cachedFlashlightMainGrad: CanvasGradient | null = null;
@@ -339,6 +348,9 @@ export class GameEngine {
   private nextToastId = 1;
   private activeToast: ChestToast | null = null;
   private toastTimer = 0;
+  private systemStatusToast: SystemStatusToast | null = null;
+  private systemStatusToastTimer = 0;
+  private nextSystemToastId = 1;
   private continuousMission!: ContinuousMissionState;
   private missionTargetOverride?: number;
   private tookDamageThisRound = false;
@@ -407,6 +419,8 @@ export class GameEngine {
   // Camera
   private camX = CHUNK_SIZE * 0.5;
   private camY = CHUNK_SIZE * 0.5;
+  private prevCamX = CHUNK_SIZE * 0.5;
+  private prevCamY = CHUNK_SIZE * 0.5;
 
   // Player
   private player: PlayerState;
@@ -427,7 +441,15 @@ export class GameEngine {
   private lastTouchInputAt = 0;
 
   // Ambient dust motes, drizzle streaks, spent shell casings & spatial audio scheduler
-  private ashMotes: Array<{ x: number; y: number; vx: number; vy: number; size: number; alpha: number }> = [];
+  private ashMotes: Array<{
+    x: number;
+    y: number;
+    vx: number;
+    vy: number;
+    size: number;
+    alpha: number;
+    depth: number;
+  }> = [];
   private drizzleStreaks: Array<{ x: number; y: number; len: number; speed: number; alpha: number }> = [];
   private shellCasings: ShellCasing[] = [];
   private ambientGrowlTimer = 1.6;
@@ -462,7 +484,7 @@ export class GameEngine {
     this.sprites = createInitialSpriteBank();
     this.bestScore = loadBestScore();
     try {
-      const savedLv = Number(window.localStorage.getItem('zomshot_highest_level_v1') || '1');
+      const savedLv = Number(getScopedStorageItem('zomshot_highest_level_v1') || '1');
       if (Number.isFinite(savedLv) && savedLv >= 1) {
         this.highestLevelReached = Math.floor(savedLv);
       }
@@ -570,6 +592,7 @@ export class GameEngine {
         vy: 6 + Math.random() * 12,
         size: 1.5 + Math.random() * 1.8,
         alpha: 0.14 + Math.random() * 0.22,
+        depth: 0.55 + Math.random() * 0.9,
       });
     }
 
@@ -681,6 +704,8 @@ export class GameEngine {
     const prevFreq = this.hordeFrequency;
     this.vibrationEnabled = settings.vibrationEnabled;
     this.bloodFilterEnabled = settings.bloodFilterEnabled;
+    this.lowEffectsMode = settings.lowEffectsMode;
+    this.cityRenderer.setLowEffectsMode(this.lowEffectsMode);
     this.hordeFrequency = settings.hordeFrequency;
     this.zombieSpawnRate = settings.zombieSpawnRate;
     this.sound.setMusicEnabled(settings.musicEnabled);
@@ -999,11 +1024,7 @@ export class GameEngine {
   private persistHighestLevel(level: number): void {
     if (level > this.highestLevelReached) {
       this.highestLevelReached = level;
-      try {
-        window.localStorage.setItem('zomshot_highest_level_v1', String(level));
-      } catch {
-        // ignore storage errors
-      }
+      setScopedStorageItem('zomshot_highest_level_v1', String(level));
     }
   }
 
@@ -1992,8 +2013,84 @@ export class GameEngine {
     if (this.pendingGameOver || this.lives <= 0) return null;
     this.flushDeferredPersistence(true);
 
+    const activeBoss = this.zombies.find((z) => z.isBoss && z.aiState !== 'ko' && z.hp > 0) ?? null;
+    const bossState = isBossRound(this.round)
+      ? {
+          defeated: this.bossDefeated,
+          active: Boolean(activeBoss) && !this.bossDefeated,
+          hp: activeBoss ? Math.max(1, Math.round(activeBoss.hp)) : 0,
+          maxHp: activeBoss ? Math.max(1, Math.round(activeBoss.maxHp)) : 1,
+          x: activeBoss ? Math.round(activeBoss.x) : Math.round(this.player.x),
+          y: activeBoss ? Math.round(activeBoss.y) : Math.round(this.player.y),
+          tier: activeBoss?.bossTier ?? Math.max(1, Math.floor(this.round / 5)),
+        }
+      : null;
+
+    const barricades = this.playerBarricades
+      .filter((b) => b.hp > 0)
+      .slice(0, 24)
+      .map((b) => ({
+        x: Math.round(b.x),
+        y: Math.round(b.y),
+        w: Math.round(b.w),
+        h: Math.round(b.h),
+        hp: Math.max(1, Math.round(b.hp)),
+        maxHp: Math.max(1, Math.round(b.maxHp)),
+        horizontal: b.horizontal,
+      }));
+
+    const sortedVehicles = [...this.vehicles]
+      .filter((v) => !v.depleted || v === this.activeVehicle)
+      .sort((a, b) => {
+        if (a === this.activeVehicle) return -1;
+        if (b === this.activeVehicle) return 1;
+        const da = (a.x - this.player.x) ** 2 + (a.y - this.player.y) ** 2;
+        const db = (b.x - this.player.x) ** 2 + (b.y - this.player.y) ** 2;
+        return da - db;
+      })
+      .slice(0, 12)
+      .map((v) => ({
+        variant: v.variant,
+        x: Math.round(v.x),
+        y: Math.round(v.y),
+        angle: Number(v.angle.toFixed(3)),
+        fuel: Number(Math.max(0, v.fuel).toFixed(1)),
+        maxFuel: Number(Math.max(10, v.maxFuel).toFixed(1)),
+        active: v === this.activeVehicle,
+      }));
+
+    const savedZombies = this.zombies
+      .filter((z) => !z.isBoss && z.aiState !== 'ko' && z.hp > 0)
+      .sort((a, b) => {
+        const da = (a.x - this.player.x) ** 2 + (a.y - this.player.y) ** 2;
+        const db = (b.x - this.player.x) ** 2 + (b.y - this.player.y) ** 2;
+        return da - db;
+      })
+      .slice(0, 40)
+      .map((z) => ({
+        archetype: z.archetype as 'walker' | 'runner' | 'brute' | 'spitter',
+        variant: z.variant,
+        x: Math.round(z.x),
+        y: Math.round(z.y),
+        hp: Math.max(1, Math.round(z.hp)),
+        maxHp: Math.max(1, Math.round(z.maxHp)),
+      }));
+
+    const savedCoins = [...this.coinPickups]
+      .sort((a, b) => {
+        const da = (a.x - this.player.x) ** 2 + (a.y - this.player.y) ** 2;
+        const db = (b.x - this.player.x) ** 2 + (b.y - this.player.y) ** 2;
+        return da - db;
+      })
+      .slice(0, 40)
+      .map((c) => ({
+        x: Math.round(c.x),
+        y: Math.round(c.y),
+        value: Math.max(1, Math.round(c.value)),
+      }));
+
     return sanitizeSavedRunSnapshot({
-      version: 1,
+      version: 2,
       savedAtMs: Date.now(),
       mapId: this.activeRunMapId,
       worldSeed: this.worldSeed,
@@ -2020,6 +2117,11 @@ export class GameEngine {
       highestLevelReached: this.highestLevelReached,
       upgrades: { ...this.upgrades },
       chunksDiscovered: Math.max(1, this.discoveredChunks.size),
+      bossState,
+      barricades,
+      vehicles: sortedVehicles,
+      zombies: savedZombies,
+      coinPickups: savedCoins,
     });
   }
 
@@ -2061,7 +2163,7 @@ export class GameEngine {
     this.materials = snap.materials;
     this.timeWatchCharges = snap.timeWatchCharges;
     this.zombieInspection = null;
-    this.bossDefeated = false;
+    this.bossDefeated = Boolean(snap.bossState?.defeated);
     this.bossVictoryTimer = 0;
     this.hitstopTimer = 0;
     this.trauma = 0;
@@ -2126,14 +2228,116 @@ export class GameEngine {
     this.camX = this.player.x;
     this.camY = this.player.y;
 
-    this.spawnTimer = 1.0;
-    this.resetHordeEvent();
-    this.spawnOpeningZombies();
-    if (isBossRound(this.round)) {
-      this.spawnRoundBoss();
+    // Restore player-built barricades from v2 snapshot
+    if (snap.barricades && snap.barricades.length > 0) {
+      this.playerBarricades = snap.barricades.map((b) => ({
+        id: this.nextEntityId++,
+        x: b.x,
+        y: b.y,
+        w: b.w,
+        h: b.h,
+        hp: b.hp,
+        maxHp: b.maxHp,
+        horizontal: b.horizontal,
+        hitFlash: 0,
+      }));
     }
 
-    this.addFloatingText(this.player.x, this.player.y - 44, 'KAYITLI OYUN YÜKLENDİ!', '#70f2bc', 1.2);
+    // Restore saved vehicles (preserving fuel, position, angle, and active driving state)
+    if (snap.vehicles && snap.vehicles.length > 0) {
+      this.vehicles = [];
+      for (const sv of snap.vehicles) {
+        const model = getVehicleModelSpec(sv.variant);
+        const vcx = worldToChunkCoord(sv.x);
+        const vcy = worldToChunkCoord(sv.y);
+        const chunkKey = getChunkKey(vcx, vcy);
+        this.spawnedVehicleChunks.add(chunkKey);
+        const restored: DrivableVehicle = {
+          id: this.nextEntityId++,
+          chunkKey,
+          x: sv.x,
+          y: sv.y,
+          length: model.length,
+          width: model.width,
+          angle: sv.angle,
+          vx: 0,
+          vy: 0,
+          speed: 0,
+          variant: sv.variant,
+          fuel: sv.fuel,
+          maxFuel: sv.maxFuel,
+          depleted: sv.fuel <= 0,
+          hitFlash: 0,
+          ramCooldowns: {},
+          turretCooldown: 0,
+        };
+        this.vehicles.push(restored);
+        if (sv.active) {
+          this.activeVehicle = restored;
+          this.player.x = restored.x;
+          this.player.y = restored.y;
+          this.camX = restored.x;
+          this.camY = restored.y;
+        }
+      }
+    }
+
+    // Restore dropped coin pickups
+    if (snap.coinPickups && snap.coinPickups.length > 0) {
+      this.coinPickups = snap.coinPickups.map((c) => ({
+        id: this.nextEntityId++,
+        x: c.x,
+        y: c.y,
+        vx: 0,
+        vy: 0,
+        value: c.value,
+        age: 0,
+        magnetized: false,
+      }));
+    }
+
+    this.spawnTimer = 1.0;
+    this.resetHordeEvent();
+
+    // Restore exact non-boss zombies when present in v2 save; fall back to opening spawn for v1 saves
+    if (snap.zombies !== undefined) {
+      const diff = this.getEffectiveWaveDifficulty(this.elapsedInRound);
+      for (const sz of snap.zombies) {
+        const restored = this.spawnZombieAt(
+          sz.x,
+          sz.y,
+          sz.archetype,
+          diff.hpScale,
+          diff.speedScale,
+          sz.variant
+        );
+        restored.maxHp = Math.max(sz.maxHp, sz.hp);
+        restored.hp = sz.hp;
+      }
+    } else {
+      this.spawnOpeningZombies();
+    }
+
+    // Restore boss state accurately (never respawn a defeated boss or heal a damaged boss!)
+    if (isBossRound(this.round)) {
+      if (snap.bossState) {
+        this.bossDefeated = snap.bossState.defeated;
+        if (!snap.bossState.defeated && snap.bossState.active && snap.bossState.hp > 0) {
+          this.spawnRoundBoss();
+          const boss = this.zombies.find((z) => z.isBoss);
+          if (boss) {
+            boss.x = snap.bossState.x;
+            boss.y = snap.bossState.y;
+            boss.maxHp = Math.max(snap.bossState.maxHp, snap.bossState.hp);
+            boss.hp = Math.min(boss.maxHp, snap.bossState.hp);
+          }
+        }
+      } else if (!this.bossDefeated) {
+        this.spawnRoundBoss();
+      }
+    }
+
+    this.pushSystemStatusToast('KAYITLI OYUN YÜKLENDİ!', 'info', 2.6);
     this.setPhase('playing', null);
     this.render();
     this.pushHudSnapshot();
@@ -2180,13 +2384,73 @@ export class GameEngine {
   }
 
   /**
+   * Switches runtime engine state cleanly when the active account scope changes
+   * (sign-out to guest or sign-in as a different Google UID), dropping any in-memory
+   * run or upgrades from the previous account without wiping that previous account's storage.
+   */
+  public reloadAccountScopeState(opts: {
+    bestScore: number;
+    continuousMission: ContinuousMissionState;
+    achievementsProfile: AchievementsProfileState;
+    selectedMapId: GameMapId;
+    ownedExtraLives: number;
+    weaponLevels: WeaponLevelsMap;
+    outfitLevels: OutfitLevelsMap;
+    hunterUpgrades: HunterUpgradesMap;
+    vehicleUpgrades: VehicleUpgradeLevels;
+    accountLevel: number;
+    selectedHunter: HunterId;
+  }): void {
+    this.bestScore = Math.max(0, Math.floor(opts.bestScore));
+    this.score = 0;
+    this.bankedRunScore = 0;
+    this.coins = 0;
+    this.kills = 0;
+    this.roundKills = 0;
+    this.combo = 0;
+    this.comboTimer = 0;
+    this.round = 1;
+    this.timeRemaining = this.roundDuration;
+    this.elapsedInRound = 0;
+    const savedLv = Number(getScopedStorageItem('zomshot_highest_level_v1') || '1');
+    this.highestLevelReached = Number.isFinite(savedLv) && savedLv >= 1 ? Math.floor(savedLv) : 1;
+    this.accountLevel = sanitizeAccountLevel(opts.accountLevel);
+    this.marketExtraLives = Math.max(0, Math.floor(opts.ownedExtraLives));
+    this.selectedMapId = opts.selectedMapId;
+    this.activeRunMapId = opts.selectedMapId;
+    this.hunterId = opts.selectedHunter;
+    this.characterSkinId = 'default';
+    this.equippedWeaponId = 'pipe_pistol';
+    this.weaponLevels = { ...opts.weaponLevels };
+    this.marketWeaponLevels = { ...opts.weaponLevels };
+    this.equippedOutfitId = 'street_leather';
+    this.outfitLevels = { ...opts.outfitLevels };
+    this.marketOutfitLevels = { ...opts.outfitLevels };
+    this.marketHunterUpgrades = { ...opts.hunterUpgrades };
+    this.marketVehicleUpgrades = { ...opts.vehicleUpgrades };
+    this.upgrades = createInitialUpgrades();
+    this.timeWatchCharges = 0;
+    this.zombieInspection = null;
+    this.activeToast = null;
+    this.toastTimer = 0;
+    this.missionToast = null;
+    this.missionToastTimer = 0;
+    this.achievementToast = null;
+    this.achievementToastTimer = 0;
+    this.continuousMission = opts.continuousMission;
+    this.achievementsProfile = opts.achievementsProfile;
+    this.resetHordeEvent();
+    this.returnToTitle();
+  }
+
+  /**
    * Completely resets all persistent & runtime game progression back to a fresh Level 1 state
    * (used by the Settings menu "Oyunu Sıfırla" / "Reset Game" action).
    */
   public resetAllProgress(): void {
     clearBestScore();
+    removeScopedStorageItem('zomshot_highest_level_v1');
     try {
-      window.localStorage.removeItem('zomshot_highest_level_v1');
       window.localStorage.removeItem('zomshot_daily_mission_v1');
     } catch {
       // ignore storage errors
@@ -2319,7 +2583,8 @@ export class GameEngine {
     );
     const obs = this.getNearbyObstacles(box.cx, box.cy);
     if (!canPlaceBarricadeAt(box, obs)) {
-      this.addFloatingText(box.cx, box.cy - 22, 'YER UYGUN DEĞİL', '#f2a154', 0.92);
+      this.pushSystemStatusToast('YER UYGUN DEĞİL', 'warning', 1.8);
+      this.pushHudSnapshot();
       return false;
     }
 
@@ -2351,7 +2616,7 @@ export class GameEngine {
       0.18,
       0.38
     );
-    this.addFloatingText(box.cx, box.y - 12, 'BARİKAT KURULDU!', '#7be8f5', 0.98);
+    this.pushSystemStatusToast('BARİKAT KURULDU!', 'info', 2.0);
     this.sound.playUpgradeBuy();
 
     if (!keepModeOpen || this.materials <= 0) {
@@ -2660,7 +2925,7 @@ export class GameEngine {
       0.22,
       0.48
     );
-    this.addFloatingText(v.x, v.y - 34, 'ARACA BİNİLDİ! ZOMBİLERİ EZ!', '#ffe07a', 1.12);
+    this.pushSystemStatusToast('ARACA BİNİLDİ! ZOMBİLERİ EZ!', 'reward', 2.4);
     this.pushHudSnapshot();
   }
 
@@ -2720,7 +2985,7 @@ export class GameEngine {
         0.35,
         0.8
       );
-      this.addFloatingText(v.x, v.y - 38, 'BENZİN BİTTİ!', '#ff6b4a', 1.22);
+      this.pushSystemStatusToast('BENZİN BİTTİ!', 'warning', 2.8);
       this.activeToast = {
         id: this.nextToastId++,
         type: 'speed',
@@ -2729,7 +2994,7 @@ export class GameEngine {
       };
       this.toastTimer = 3.2;
     } else {
-      this.addFloatingText(this.player.x, this.player.y - 30, 'ARAÇTAN İNİLDİ', '#e6dcc8', 1.0);
+      this.pushSystemStatusToast('ARAÇTAN İNİLDİ', 'info', 2.0);
     }
 
     this.pushHudSnapshot();
@@ -3423,7 +3688,10 @@ export class GameEngine {
     lifeMin: number,
     lifeMax: number
   ): void {
-    for (let i = 0; i < count; i++) {
+    const effectiveCount = this.lowEffectsMode
+      ? Math.max(1, Math.ceil(count * 0.25))
+      : count;
+    for (let i = 0; i < effectiveCount; i++) {
       const a = Math.random() * Math.PI * 2;
       const sp = speedMin + Math.random() * (speedMax - speedMin);
       const sz = sizeMin + Math.random() * (sizeMax - sizeMin);
@@ -3433,18 +3701,32 @@ export class GameEngine {
     }
   }
 
-  private addFloatingText(x: number, y: number, text: string, color: string, scale = 1): void {
-    if (this.floatingTexts.length > 32) this.floatingTexts.shift();
-    this.floatingTexts.push({
-      x,
-      y,
-      vy: -38,
+  private pushSystemStatusToast(
+    text: string,
+    tone: SystemStatusToast['tone'] = 'info',
+    durationSec = 2.4
+  ): void {
+    this.systemStatusToast = {
+      id: this.nextSystemToastId++,
       text,
-      color,
-      life: 0.78,
-      maxLife: 0.78,
-      scale,
-    });
+      tone,
+    };
+    this.systemStatusToastTimer = durationSec;
+  }
+
+  private addFloatingText(
+    x: number,
+    y: number,
+    text: string,
+    color: string,
+    scale = 1,
+    category: FloatingTextCategory = 'damage'
+  ): void {
+    pushPrioritizedFloatingText(
+      this.floatingTexts,
+      { x, y, text, color, scale, category },
+      this.player
+    );
   }
 
   // ---- Main Simulation Tick ----
@@ -3456,10 +3738,21 @@ export class GameEngine {
 
     this.worldTime += dt;
 
-    // Map-specific ambient weather & atmospheric particles
+    // Map-specific ambient weather & atmospheric particles with camera-relative 3D depth parallax
     const mapId = this.activeRunMapId;
+    const rawCamDx = this.camX - this.prevCamX;
+    const rawCamDy = this.camY - this.prevCamY;
+    this.prevCamX = this.camX;
+    this.prevCamY = this.camY;
+    const camDx = Math.abs(rawCamDx) < 120 ? rawCamDx : 0;
+    const camDy = Math.abs(rawCamDy) < 120 ? rawCamDy : 0;
+
     for (let i = 0; i < this.ashMotes.length; i++) {
       const m = this.ashMotes[i];
+      const parallaxFactor = (m.depth - 0.5) * 0.42;
+      m.x -= camDx * parallaxFactor;
+      m.y -= camDy * WORLD_PERSPECTIVE_Y * parallaxFactor;
+
       if (mapId === 'industrial_foundry' || mapId === 'obsidian_citadel') {
         // Rising glowing molten embers & forge sparks
         m.x += (m.vx * 0.7 + Math.sin(this.worldTime * 2.4 + i) * 14) * dt;
@@ -3468,6 +3761,7 @@ export class GameEngine {
           m.y = this.viewHeight + 10;
           m.x = Math.random() * this.viewWidth;
         }
+        if (m.y > this.viewHeight + 12) m.y = -10;
         if (m.x < -10) m.x = this.viewWidth + 10;
         if (m.x > this.viewWidth + 10) m.x = -10;
       } else if (mapId === 'crimson_desert') {
@@ -3478,11 +3772,15 @@ export class GameEngine {
           m.x = this.viewWidth + 12;
           m.y = Math.random() * this.viewHeight;
         }
+        if (m.x > this.viewWidth + 14) m.x = -10;
         if (m.y > this.viewHeight + 10) m.y = -10;
+        if (m.y < -12) m.y = this.viewHeight + 10;
       } else if (mapId === 'toxic_harbor' || mapId === 'cursed_swamp') {
         // Floating chemical spores / misty bayou fireflies drifting lazily
         m.x += Math.sin(this.worldTime * 1.3 + i * 0.9) * 18 * dt;
         m.y += (m.vy * 0.55 - 4) * dt;
+        if (m.x < -12) m.x = this.viewWidth + 10;
+        if (m.x > this.viewWidth + 12) m.x = -10;
         if (m.y < -12) m.y = this.viewHeight + 10;
         if (m.y > this.viewHeight + 12) m.y = -10;
       } else if (mapId === 'ancient_jungle' || mapId === 'crystal_cavern') {
@@ -3501,6 +3799,9 @@ export class GameEngine {
           m.y = this.viewHeight + 10;
           m.x = Math.random() * this.viewWidth;
         }
+        if (m.y > this.viewHeight + 12) m.y = -10;
+        if (m.x < -12) m.x = this.viewWidth + 10;
+        if (m.x > this.viewWidth + 12) m.x = -10;
       } else if (mapId === 'sunken_temple') {
         // Warm shimmering golden oasis desert breeze
         m.x -= (Math.abs(m.vx) * 1.4 + 26) * dt;
@@ -3509,11 +3810,16 @@ export class GameEngine {
           m.x = this.viewWidth + 12;
           m.y = Math.random() * this.viewHeight;
         }
+        if (m.x > this.viewWidth + 14) m.x = -10;
+        if (m.y < -12) m.y = this.viewHeight + 10;
+        if (m.y > this.viewHeight + 12) m.y = -10;
       } else {
         m.x += m.vx * dt;
         m.y += m.vy * dt;
         if (m.x < -10) m.x = this.viewWidth + 10;
+        if (m.x > this.viewWidth + 12) m.x = -10;
         if (m.y > this.viewHeight + 10) m.y = -10;
+        if (m.y < -12) m.y = this.viewHeight + 10;
       }
     }
     for (let i = 0; i < this.drizzleStreaks.length; i++) {
@@ -3600,6 +3906,10 @@ export class GameEngine {
     if (this.hordeToastTimer > 0) {
       this.hordeToastTimer -= dt;
       if (this.hordeToastTimer <= 0) this.hordeToast = null;
+    }
+    if (this.systemStatusToastTimer > 0) {
+      this.systemStatusToastTimer -= dt;
+      if (this.systemStatusToastTimer <= 0) this.systemStatusToast = null;
     }
 
     // Track active survival seconds toward survival milestones & no-damage streak mission
@@ -6245,7 +6555,9 @@ export class GameEngine {
       ),
       hordeAlertToast: this.hordeAlertToast,
       hordeToast: this.hordeToast,
+      systemStatusToast: this.systemStatusToast,
       bloodFilterEnabled: this.bloodFilterEnabled,
+      lowEffectsMode: this.lowEffectsMode,
       tookDamageThisRound: this.tookDamageThisRound,
       minimapBlips,
       minimapObstacles,
@@ -6461,10 +6773,10 @@ export class GameEngine {
     ctx.fillStyle = '#141618';
     ctx.fillRect(0, 0, this.viewWidth, this.viewHeight);
 
-    // Trauma-squared camera shake
-    const shakeMag = this.trauma * this.trauma * 13;
-    const shakeX = (Math.random() * 2 - 1) * shakeMag;
-    const shakeY = (Math.random() * 2 - 1) * shakeMag;
+    // Trauma-squared camera shake (disabled when Low-Effects Mode is active)
+    const shakeMag = this.lowEffectsMode ? 0 : this.trauma * this.trauma * 13;
+    const shakeX = shakeMag > 0 ? (Math.random() * 2 - 1) * shakeMag : 0;
+    const shakeY = shakeMag > 0 ? (Math.random() * 2 - 1) * shakeMag : 0;
 
     const S = WORLD_PERSPECTIVE_Y;
     const halfW = this.viewWidth * 0.5;
@@ -6475,13 +6787,13 @@ export class GameEngine {
     const camTopWorld = this.camY - halfHWorld;
     const camBottomWorld = this.camY + halfHWorld;
 
-    // Expanded chunk bounds account for oblique Y foreshortening & tall upward building extrusion
-    const minCx = worldToChunkCoord(camLeft - 140);
-    const maxCx = worldToChunkCoord(camRight + 140);
-    const minCy = worldToChunkCoord(camTopWorld - 140);
-    const maxCy = worldToChunkCoord(camBottomWorld + 320);
+    // Expanded chunk bounds account for steeper 3/4 oblique foreshortening & taller 3D building extrusion
+    const minCx = worldToChunkCoord(camLeft - 180);
+    const maxCx = worldToChunkCoord(camRight + 180);
+    const minCy = worldToChunkCoord(camTopWorld - 160);
+    const maxCy = worldToChunkCoord(camBottomWorld + 440);
 
-    // ---- PASS A: Tilted Ground Plane (scaled by WORLD_PERSPECTIVE_Y = 0.8) ----
+    // ---- PASS A: Tilted Ground Plane (scaled by WORLD_PERSPECTIVE_Y = 0.72) ----
     ctx.save();
     ctx.translate(halfW + shakeX, this.viewHeight * 0.5 + shakeY);
     ctx.scale(1, S);
@@ -6545,14 +6857,16 @@ export class GameEngine {
         for (let i = 0; i < chunk.obstacles.length; i++) {
           const o = chunk.obstacles[i];
           if (o.kind === 'building') {
-            const extH = getBuildingExtrusionHeight(o);
-            const skewX = getBuildingSideSkew(extH);
-            // Frustum cull offscreen buildings accounting for oblique skewX & upward extH
+            const persp = computeBuildingPerspective3D(o, this.camX, this.camY);
+            const minX = Math.min(o.x, persp.rx);
+            const maxX = Math.max(o.x + o.w, persp.rx + o.w);
+            const minYWorld = Math.min(o.y * S, persp.ry) / S;
+            // Frustum cull offscreen buildings accounting for real-time 3D perspective roof shift & tall extrusion
             if (
-              o.x + o.w < camLeft - 40 ||
-              o.x - skewX > camRight + 40 ||
-              o.y + o.h < camTopWorld - 40 ||
-              o.y - extH / S > camBottomWorld + 40
+              maxX < camLeft - 50 ||
+              minX > camRight + 50 ||
+              o.y + o.h < camTopWorld - 50 ||
+              minYWorld > camBottomWorld + 50
             ) {
               continue;
             }
@@ -6561,9 +6875,9 @@ export class GameEngine {
             const fadeBehindPlayer =
               !this.isRestingOnRoof &&
               p.y < o.y + o.h &&
-              p.x > o.x - skewX - 24 &&
-              p.x < o.x + o.w + 18 &&
-              p.y * S > o.y * S - extH - 24 &&
+              p.x > minX - 24 &&
+              p.x < maxX + 24 &&
+              p.y * S > persp.ry - 24 &&
               p.y * S < (o.y + o.h) * S;
 
             drawList.push({
@@ -6573,11 +6887,13 @@ export class GameEngine {
                   fadeBehindPlayer,
                   highlightSafeHouse,
                   isRestingHere,
+                  camX: this.camX,
+                  camY: this.camY,
                 });
-                // When resting on this Safe-House roof, draw Hunter standing on the elevated roof deck!
+                // When resting on this Safe-House roof, draw Hunter standing on the perspective-shifted 3D roof deck!
                 if (isRestingHere) {
-                  const roofX = o.x - skewX + o.w * 0.5;
-                  const roofY = (o.y + o.h * 0.5) * S - extH;
+                  const roofX = persp.rx + o.w * 0.5;
+                  const roofY = persp.ry + o.h * S * 0.5;
                   this.renderPlayer(ctx, roofX, roofY);
                 }
               },
@@ -6744,7 +7060,10 @@ export class GameEngine {
           const S = WORLD_PERSPECTIVE_Y;
           const py = preview.y * S;
           const ph = preview.h * S;
-          const ext = 20;
+          const ext = 26;
+          const skew = 8;
+          const rx = preview.x - skew;
+          const ry = py - ext;
           const pulse = 0.72 + Math.sin(this.worldTime * 8) * 0.16;
 
           ctx.save();
@@ -6754,29 +7073,55 @@ export class GameEngine {
             : `rgba(255, 74, 74, ${(0.24 * pulse).toFixed(3)})`;
           ctx.fillRect(preview.x - 4, py - 3, preview.w + 8, ph + 6);
 
-          // Front vertical extrusion face
+          // 3D Right oblique side wall
           ctx.fillStyle = previewValid
-            ? 'rgba(42, 168, 196, 0.42)'
-            : 'rgba(196, 48, 48, 0.42)';
-          ctx.fillRect(preview.x, py + ph - ext, preview.w, ext);
+            ? 'rgba(22, 118, 146, 0.48)'
+            : 'rgba(148, 32, 32, 0.48)';
+          ctx.beginPath();
+          ctx.moveTo(preview.x + preview.w, py);
+          ctx.lineTo(preview.x + preview.w, py + ph);
+          ctx.lineTo(rx + preview.w, ry + ph);
+          ctx.lineTo(rx + preview.w, ry);
+          ctx.closePath();
+          ctx.fill();
 
-          // Top surface
+          // 3D Front extruded face
           ctx.fillStyle = previewValid
-            ? 'rgba(110, 238, 255, 0.34)'
-            : 'rgba(255, 92, 92, 0.34)';
-          ctx.fillRect(preview.x, py - ext, preview.w, ph);
+            ? 'rgba(42, 168, 196, 0.44)'
+            : 'rgba(196, 48, 48, 0.44)';
+          ctx.beginPath();
+          ctx.moveTo(preview.x, py + ph);
+          ctx.lineTo(preview.x + preview.w, py + ph);
+          ctx.lineTo(rx + preview.w, ry + ph);
+          ctx.lineTo(rx, ry + ph);
+          ctx.closePath();
+          ctx.fill();
 
-          // Crisp dashed outline on top & footprint
+          // 3D Elevated top surface
+          ctx.fillStyle = previewValid
+            ? 'rgba(110, 238, 255, 0.36)'
+            : 'rgba(255, 92, 92, 0.36)';
+          ctx.fillRect(rx, ry, preview.w, ph);
+
+          // Crisp 3D dashed wireframe edges
           ctx.strokeStyle = previewValid ? '#7df2ff' : '#ff6b6b';
           ctx.lineWidth = 2;
           ctx.setLineDash([6, 4]);
-          ctx.strokeRect(preview.x, py - ext, preview.w, ph);
+          ctx.strokeRect(rx, ry, preview.w, ph);
           ctx.strokeRect(preview.x, py, preview.w, ph);
+          ctx.beginPath();
+          ctx.moveTo(preview.x, py + ph);
+          ctx.lineTo(rx, ry + ph);
+          ctx.moveTo(preview.x + preview.w, py + ph);
+          ctx.lineTo(rx + preview.w, ry + ph);
+          ctx.moveTo(preview.x + preview.w, py);
+          ctx.lineTo(rx + preview.w, ry);
+          ctx.stroke();
           ctx.setLineDash([]);
 
           if (!previewValid) {
-            const cx = preview.cx;
-            const cy = py - ext + ph * 0.5;
+            const cx = rx + preview.w * 0.5;
+            const cy = ry + ph * 0.5;
             ctx.strokeStyle = '#ff9c9c';
             ctx.lineWidth = 2.4;
             ctx.beginPath();
@@ -6890,18 +7235,18 @@ export class GameEngine {
     // 5. Projectiles & dynamic volumetric muzzle flash illumination
     this.renderProjectiles(ctx);
     if (this.muzzleFlashTimer > 0) {
-      const my = this.muzzleY * S;
+      const my = this.muzzleY * S - 14;
       const flashAlpha = Math.min(1, this.muzzleFlashTimer / 0.055);
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
-      const bloom = ctx.createRadialGradient(this.muzzleX, my, 2, this.muzzleX, my, 78);
-      bloom.addColorStop(0, `rgba(255, 245, 200, ${0.88 * flashAlpha})`);
-      bloom.addColorStop(0.24, `rgba(255, 186, 78, ${0.46 * flashAlpha})`);
-      bloom.addColorStop(0.65, `rgba(235, 118, 34, ${0.14 * flashAlpha})`);
+      const bloom = ctx.createRadialGradient(this.muzzleX, my, 2, this.muzzleX, my, 82);
+      bloom.addColorStop(0, `rgba(255, 245, 200, ${0.9 * flashAlpha})`);
+      bloom.addColorStop(0.24, `rgba(255, 186, 78, ${0.48 * flashAlpha})`);
+      bloom.addColorStop(0.65, `rgba(235, 118, 34, ${0.15 * flashAlpha})`);
       bloom.addColorStop(1, 'rgba(235, 118, 34, 0)');
       ctx.fillStyle = bloom;
       ctx.beginPath();
-      ctx.arc(this.muzzleX, my, 78, 0, Math.PI * 2);
+      ctx.arc(this.muzzleX, my, 82, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
     }
@@ -6970,115 +7315,127 @@ export class GameEngine {
 
     ctx.restore(); // end Pass B world transform
 
-    // 8. Screen-space biome atmosphere, night drizzle & floating ash/sparks
+    // 8. Screen-space biome atmosphere, night drizzle & floating ash/sparks (trimmed in Low-Effects Mode)
     const activePalette = getGameMapSpec(this.activeRunMapId).palette;
-    if (activePalette.atmosphereAlpha > 0) {
+    if (!this.lowEffectsMode) {
+      if (activePalette.atmosphereAlpha > 0) {
+        ctx.save();
+        ctx.globalAlpha = activePalette.atmosphereAlpha;
+        ctx.fillStyle = activePalette.atmosphereTint;
+        ctx.fillRect(0, 0, this.viewWidth, this.viewHeight);
+        ctx.restore();
+      }
+
       ctx.save();
-      ctx.globalAlpha = activePalette.atmosphereAlpha;
-      ctx.fillStyle = activePalette.atmosphereTint;
-      ctx.fillRect(0, 0, this.viewWidth, this.viewHeight);
+      ctx.strokeStyle =
+        this.activeRunMapId === 'frozen_outpost'
+          ? 'rgba(226, 245, 255, 1)'
+          : this.activeRunMapId === 'crimson_desert' || this.activeRunMapId === 'sunken_temple'
+            ? 'rgba(248, 198, 122, 0.85)'
+            : this.activeRunMapId === 'industrial_foundry'
+              ? 'rgba(255, 162, 72, 0.85)'
+              : this.activeRunMapId === 'obsidian_citadel'
+                ? 'rgba(255, 92, 58, 0.9)'
+                : this.activeRunMapId === 'toxic_harbor'
+                  ? 'rgba(132, 245, 148, 0.72)'
+                  : this.activeRunMapId === 'ancient_jungle'
+                    ? 'rgba(164, 248, 152, 0.7)'
+                    : this.activeRunMapId === 'cursed_swamp'
+                      ? 'rgba(92, 245, 238, 0.68)'
+                      : this.activeRunMapId === 'crystal_cavern'
+                        ? 'rgba(148, 224, 255, 0.72)'
+                        : this.activeRunMapId === 'meteor_crater'
+                          ? 'rgba(248, 114, 255, 0.82)'
+                          : 'rgba(182, 206, 224, 1)';
+      ctx.lineWidth =
+        this.activeRunMapId === 'frozen_outpost'
+          ? 2.1
+          : this.activeRunMapId === 'crimson_desert' || this.activeRunMapId === 'sunken_temple'
+            ? 1.4
+            : 1;
+      // Batch all weather streaks into a single GPU stroke draw call
+      ctx.globalAlpha = 0.08;
+      ctx.beginPath();
+      for (let i = 0; i < this.drizzleStreaks.length; i++) {
+        const r = this.drizzleStreaks[i];
+        if (this.activeRunMapId === 'crimson_desert' || this.activeRunMapId === 'sunken_temple') {
+          ctx.moveTo(r.x, r.y);
+          ctx.lineTo(r.x - r.len * 1.45, r.y + r.len * 0.22);
+        } else if (this.activeRunMapId === 'frozen_outpost') {
+          ctx.moveTo(r.x, r.y);
+          ctx.lineTo(r.x - r.len * 0.45, r.y + r.len * 0.55);
+        } else if (
+          this.activeRunMapId === 'industrial_foundry' ||
+          this.activeRunMapId === 'obsidian_citadel' ||
+          this.activeRunMapId === 'meteor_crater'
+        ) {
+          ctx.moveTo(r.x, r.y);
+          ctx.lineTo(r.x + 2, r.y + r.len * 0.35);
+        } else {
+          ctx.moveTo(r.x, r.y);
+          ctx.lineTo(r.x - r.len * 0.24, r.y + r.len);
+        }
+      }
+      ctx.stroke();
       ctx.restore();
-    }
 
-    ctx.save();
-    ctx.strokeStyle =
-      this.activeRunMapId === 'frozen_outpost'
-        ? 'rgba(226, 245, 255, 1)'
-        : this.activeRunMapId === 'crimson_desert' || this.activeRunMapId === 'sunken_temple'
-          ? 'rgba(248, 198, 122, 0.85)'
-          : this.activeRunMapId === 'industrial_foundry'
-            ? 'rgba(255, 162, 72, 0.85)'
-            : this.activeRunMapId === 'obsidian_citadel'
-              ? 'rgba(255, 92, 58, 0.9)'
-              : this.activeRunMapId === 'toxic_harbor'
-                ? 'rgba(132, 245, 148, 0.72)'
-                : this.activeRunMapId === 'ancient_jungle'
-                  ? 'rgba(164, 248, 152, 0.7)'
-                  : this.activeRunMapId === 'cursed_swamp'
-                    ? 'rgba(92, 245, 238, 0.68)'
-                    : this.activeRunMapId === 'crystal_cavern'
-                      ? 'rgba(148, 224, 255, 0.72)'
-                      : this.activeRunMapId === 'meteor_crater'
-                        ? 'rgba(248, 114, 255, 0.82)'
-                        : 'rgba(182, 206, 224, 1)';
-    ctx.lineWidth =
-      this.activeRunMapId === 'frozen_outpost'
-        ? 2.1
-        : this.activeRunMapId === 'crimson_desert' || this.activeRunMapId === 'sunken_temple'
-          ? 1.4
-          : 1;
-    // Batch all weather streaks into a single GPU stroke draw call
-    ctx.globalAlpha = 0.08;
-    ctx.beginPath();
-    for (let i = 0; i < this.drizzleStreaks.length; i++) {
-      const r = this.drizzleStreaks[i];
-      if (this.activeRunMapId === 'crimson_desert' || this.activeRunMapId === 'sunken_temple') {
-        ctx.moveTo(r.x, r.y);
-        ctx.lineTo(r.x - r.len * 1.45, r.y + r.len * 0.22);
-      } else if (this.activeRunMapId === 'frozen_outpost') {
-        ctx.moveTo(r.x, r.y);
-        ctx.lineTo(r.x - r.len * 0.45, r.y + r.len * 0.55);
-      } else if (
-        this.activeRunMapId === 'industrial_foundry' ||
-        this.activeRunMapId === 'obsidian_citadel' ||
-        this.activeRunMapId === 'meteor_crater'
-      ) {
-        ctx.moveTo(r.x, r.y);
-        ctx.lineTo(r.x + 2, r.y + r.len * 0.35);
-      } else {
-        ctx.moveTo(r.x, r.y);
-        ctx.lineTo(r.x - r.len * 0.24, r.y + r.len);
+      ctx.fillStyle = activePalette.ambientSparkColor;
+      for (let i = 0; i < this.ashMotes.length; i++) {
+        const m = this.ashMotes[i];
+        const dSize = m.size * (0.65 + m.depth * 0.55);
+        ctx.globalAlpha = m.alpha * Math.min(1, 0.55 + m.depth * 0.45);
+        if (
+          this.activeRunMapId === 'frozen_outpost' ||
+          this.activeRunMapId === 'toxic_harbor' ||
+          isWildernessMap(this.activeRunMapId)
+        ) {
+          ctx.beginPath();
+          ctx.arc(m.x, m.y, dSize * 0.72, 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          ctx.fillRect(m.x, m.y, dSize, dSize);
+        }
       }
-    }
-    ctx.stroke();
-    ctx.restore();
+      ctx.globalAlpha = 1;
 
-    ctx.fillStyle = activePalette.ambientSparkColor;
-    for (let i = 0; i < this.ashMotes.length; i++) {
-      const m = this.ashMotes[i];
-      ctx.globalAlpha = m.alpha;
+      // Cached 3D horizon atmospheric depth haze & peripheral night vignette (rebuilt ONLY on viewport resize)
       if (
-        this.activeRunMapId === 'frozen_outpost' ||
-        this.activeRunMapId === 'toxic_harbor' ||
-        isWildernessMap(this.activeRunMapId)
+        !this.cachedNightVignette ||
+        !this.cachedDepthHaze ||
+        this.cachedVigW !== this.viewWidth ||
+        this.cachedVigH !== this.viewHeight
       ) {
-        ctx.beginPath();
-        ctx.arc(m.x, m.y, m.size * 0.72, 0, Math.PI * 2);
-        ctx.fill();
-      } else {
-        ctx.fillRect(m.x, m.y, m.size, m.size);
+        this.cachedVigW = this.viewWidth;
+        this.cachedVigH = this.viewHeight;
+        const haze = ctx.createLinearGradient(0, 0, 0, this.viewHeight * 0.32);
+        haze.addColorStop(0, 'rgba(14, 24, 38, 0.20)');
+        haze.addColorStop(0.55, 'rgba(14, 24, 38, 0.06)');
+        haze.addColorStop(1, 'rgba(14, 24, 38, 0)');
+        this.cachedDepthHaze = haze;
+
+        const vig = ctx.createRadialGradient(
+          this.viewWidth * 0.5,
+          this.viewHeight * 0.5,
+          Math.min(this.viewWidth, this.viewHeight) * 0.40,
+          this.viewWidth * 0.5,
+          this.viewHeight * 0.5,
+          Math.max(this.viewWidth, this.viewHeight) * 0.74
+        );
+        vig.addColorStop(0, 'rgba(6, 10, 14, 0)');
+        vig.addColorStop(1, 'rgba(5, 8, 12, 0.24)');
+        this.cachedNightVignette = vig;
       }
+      ctx.fillStyle = this.cachedDepthHaze;
+      ctx.fillRect(0, 0, this.viewWidth, this.viewHeight * 0.32);
+      ctx.fillStyle = this.cachedNightVignette;
+      ctx.fillRect(0, 0, this.viewWidth, this.viewHeight);
     }
-    ctx.globalAlpha = 1;
 
-    // Cached peripheral night vignette (rebuilt ONLY on viewport resize, zero per-frame gradient allocations)
-    if (
-      !this.cachedNightVignette ||
-      this.cachedVigW !== this.viewWidth ||
-      this.cachedVigH !== this.viewHeight
-    ) {
-      this.cachedVigW = this.viewWidth;
-      this.cachedVigH = this.viewHeight;
-      const vig = ctx.createRadialGradient(
-        this.viewWidth * 0.5,
-        this.viewHeight * 0.5,
-        Math.min(this.viewWidth, this.viewHeight) * 0.36,
-        this.viewWidth * 0.5,
-        this.viewHeight * 0.5,
-        Math.max(this.viewWidth, this.viewHeight) * 0.72
-      );
-      vig.addColorStop(0, 'rgba(6, 10, 14, 0)');
-      vig.addColorStop(1, 'rgba(5, 8, 12, 0.34)');
-      this.cachedNightVignette = vig;
-    }
-    ctx.fillStyle = this.cachedNightVignette;
-    ctx.fillRect(0, 0, this.viewWidth, this.viewHeight);
-
-    // Critical low HP peripheral frame pulse (fast border bands instead of full-screen gradient)
+    // Critical low HP peripheral frame pulse (clean coral border cue preserved in all modes)
     if (this.phase === 'playing' && this.player.hp / this.player.maxHp < 0.32) {
-      const pulse = 0.24 + Math.sin(this.worldTime * 7) * 0.1;
-      ctx.strokeStyle = `rgba(190, 28, 28, ${pulse})`;
-      ctx.lineWidth = 26;
+      const pulse = this.lowEffectsMode ? 0.32 : 0.24 + Math.sin(this.worldTime * 7) * 0.1;
+      ctx.strokeStyle = `rgba(255, 116, 101, ${pulse})`;
+      ctx.lineWidth = this.lowEffectsMode ? 10 : 18;
       ctx.strokeRect(0, 0, this.viewWidth, this.viewHeight);
     }
 
@@ -7394,16 +7751,49 @@ export class GameEngine {
     const recoilX = overrideX !== undefined ? 0 : -Math.cos(p.aimAngle) * p.recoil * 4.2;
     const recoilY = overrideX !== undefined ? 0 : -Math.sin(p.aimAngle) * p.recoil * 4.2 * S;
 
-    // Soft 2-layer grounded contact shadow subtly breathing with step stride lift
+    // Directional 3D human cast shadow extending toward bottom-right (matching unified world sun angle)
     const shadowScale = moving ? 1 - Math.abs(Math.sin(strideAngle)) * 0.075 : 1;
-    ctx.fillStyle = 'rgba(5, 7, 10, 0.24)';
+    ctx.fillStyle = 'rgba(4, 6, 10, 0.28)';
     ctx.beginPath();
-    ctx.ellipse(px + 2, py + 9, 26 * shadowScale, 12.5 * shadowScale, 0, 0, Math.PI * 2);
+    ctx.ellipse(px + 22, py + 17, 27 * shadowScale, 10.5 * shadowScale, 0.44, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = 'rgba(5, 7, 10, 0.56)';
+    // Cast head silhouette tip along the shadow axis
+    ctx.fillStyle = 'rgba(4, 6, 10, 0.22)';
     ctx.beginPath();
-    ctx.ellipse(px, py + 8, 19 * shadowScale, 8.8 * shadowScale, 0, 0, Math.PI * 2);
+    ctx.ellipse(px + 42, py + 27, 9.5 * shadowScale, 5.2 * shadowScale, 0.44, 0, Math.PI * 2);
     ctx.fill();
+
+    // Soft 2-layer grounded contact AO shadow beneath boots
+    ctx.fillStyle = 'rgba(5, 7, 10, 0.26)';
+    ctx.beginPath();
+    ctx.ellipse(px + 2, py + 9, 25 * shadowScale, 11.8 * shadowScale, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(5, 7, 10, 0.62)';
+    ctx.beginPath();
+    ctx.ellipse(px, py + 8, 18.5 * shadowScale, 8.4 * shadowScale, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Subtle ground-plane weapon shadow line when aiming on street level
+    if (overrideX === undefined) {
+      const aimCos = Math.cos(p.aimAngle);
+      const aimSin = Math.sin(p.aimAngle);
+      ctx.strokeStyle = 'rgba(4, 6, 10, 0.28)';
+      ctx.lineWidth = 4.2;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(px + 10, py + 12);
+      ctx.lineTo(px + 10 + aimCos * 26, py + 12 + aimSin * 26 * S);
+      ctx.stroke();
+    }
+
+    // Crisp high-contrast off-white player foot locator ring so the hunter separates cleanly from dark asphalt
+    ctx.save();
+    ctx.strokeStyle = p.hurtFlash > 0 ? '#FF7465' : 'rgba(244, 239, 230, 0.72)';
+    ctx.lineWidth = p.hurtFlash > 0 ? 2.4 : 1.7;
+    ctx.beginPath();
+    ctx.ellipse(px, py + 7, 19.5, 9.2, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
 
     // Equipped Outfit Tier Trim Ring around hunter's boots (shows equipped armor tier clearly!)
     const outfitSpec = OUTFIT_MAP[this.equippedOutfitId];
@@ -7413,18 +7803,18 @@ export class GameEngine {
       ctx.globalAlpha = 0.55;
       ctx.lineWidth = outfitSpec.index >= 7 ? 2.6 : 1.8;
       ctx.beginPath();
-      ctx.ellipse(px, py + 7, 21, 10, 0, 0, Math.PI * 2);
+      ctx.ellipse(px, py + 7, 22, 10.4, 0, 0, Math.PI * 2);
       ctx.stroke();
       ctx.restore();
     }
 
-    // Active shield energy ring around hunter's feet when shield > 0
+    // Active shield energy ring around hunter's feet when shield > 0 (Gece Devriyesi turquoise)
     if (p.shield > 0) {
-      const shieldAlpha = 0.22 + (p.shield / Math.max(1, p.maxShield)) * 0.24;
-      ctx.strokeStyle = `rgba(92, 174, 245, ${shieldAlpha})`;
-      ctx.lineWidth = 2;
+      const shieldAlpha = 0.34 + (p.shield / Math.max(1, p.maxShield)) * 0.3;
+      ctx.strokeStyle = `rgba(102, 217, 195, ${shieldAlpha})`;
+      ctx.lineWidth = 2.1;
       ctx.beginPath();
-      ctx.ellipse(px, py + 7, 25, 12, 0, 0, Math.PI * 2);
+      ctx.ellipse(px, py + 7, 25.5, 12.2, 0, 0, Math.PI * 2);
       ctx.stroke();
     }
 
@@ -7523,10 +7913,14 @@ export class GameEngine {
     ctx.scale(scaleX, scaleY);
     ctx.drawImage(sprite.canvas, -drawW * 0.5, idleBreathY - drawH * sprite.footY, drawW, drawH);
 
+    // Subtle crisp light silhouette halo & brief white/coral contour flash on hit
     if (p.hurtFlash > 0) {
-      ctx.fillStyle = 'rgba(255, 110, 90, 0.36)';
+      ctx.strokeStyle = 'rgba(255, 244, 236, 0.92)';
+      ctx.lineWidth = 2.4;
       ctx.beginPath();
-      ctx.ellipse(0, -26, 22, 30, 0, 0, Math.PI * 2);
+      ctx.ellipse(0, -28, 21, 31, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(255, 116, 101, 0.30)';
       ctx.fill();
     }
     ctx.restore();
@@ -7535,13 +7929,18 @@ export class GameEngine {
       drawHeldWeapon();
     }
 
-    // Orbiting Prismatic Super Orb (Süper Renkli Küre) at final evolution level!
+    // Orbiting Prismatic Super Orb (Süper Renkli Küre) with 3D ground shadow projection
     if (hasSuperOrb(this.upgrades)) {
       const orbAngle = this.worldTime * 3.1;
       const orbX = px + Math.cos(orbAngle) * 34;
       const orbY = py - 24 + Math.sin(orbAngle) * 14;
       const hue = (this.worldTime * 130) % 360;
       ctx.save();
+      // Ground shadow directly beneath elevated orbiting orb
+      ctx.fillStyle = 'rgba(4, 6, 10, 0.32)';
+      ctx.beginPath();
+      ctx.ellipse(orbX + 4, py + 10 + Math.sin(orbAngle) * 10, 8.5, 4, 0, 0, Math.PI * 2);
+      ctx.fill();
       ctx.fillStyle = `hsla(${hue}, 95%, 64%, 0.35)`;
       ctx.beginPath();
       ctx.arc(orbX, orbY, 13, 0, Math.PI * 2);
@@ -7560,6 +7959,10 @@ export class GameEngine {
         const masterAngle = -this.worldTime * 3.8 + Math.PI;
         const mx = px + Math.cos(masterAngle) * 40;
         const my = py - 26 + Math.sin(masterAngle) * 16;
+        ctx.fillStyle = 'rgba(4, 6, 10, 0.28)';
+        ctx.beginPath();
+        ctx.ellipse(mx + 4, py + 10 + Math.sin(masterAngle) * 11, 7.5, 3.5, 0, 0, Math.PI * 2);
+        ctx.fill();
         ctx.fillStyle = 'rgba(110, 242, 255, 0.34)';
         ctx.beginPath();
         ctx.arc(mx, my, 12, 0, Math.PI * 2);
@@ -7622,18 +8025,45 @@ export class GameEngine {
     const strideAngle = (phaseDist / zStride) * Math.PI * 2;
     const shadowScale = zMoving ? 1 - Math.abs(Math.sin(strideAngle)) * 0.065 : 1;
 
-    // Soft 2-layer grounded contact shadow
+    // Directional 3D cast shadow + soft 2-layer grounded contact AO shadow
     ctx.save();
-    const baseShadowAlpha = isKo ? (1 - koProgress) * 0.45 : 0.52;
-    ctx.globalAlpha = baseShadowAlpha * 0.42;
+    const baseShadowAlpha = isKo ? (1 - koProgress) * 0.45 : 0.56;
+    if (!isKo || koProgress < 0.85) {
+      ctx.globalAlpha = baseShadowAlpha * 0.5;
+      ctx.fillStyle = '#04060a';
+      ctx.beginPath();
+      ctx.ellipse(
+        zx + 21 * scaleMult,
+        zy + 16 * scaleMult,
+        25 * scaleMult * shadowScale,
+        9.6 * scaleMult * shadowScale,
+        0.44,
+        0,
+        Math.PI * 2
+      );
+      ctx.fill();
+      ctx.globalAlpha = baseShadowAlpha * 0.36;
+      ctx.beginPath();
+      ctx.ellipse(
+        zx + 39 * scaleMult,
+        zy + 25 * scaleMult,
+        8.6 * scaleMult * shadowScale,
+        4.8 * scaleMult * shadowScale,
+        0.44,
+        0,
+        Math.PI * 2
+      );
+      ctx.fill();
+    }
+    ctx.globalAlpha = baseShadowAlpha * 0.44;
     ctx.fillStyle = '#050709';
     ctx.beginPath();
-    ctx.ellipse(zx + 2, zy + 9, 23 * scaleMult * shadowScale, 10.5 * scaleMult * shadowScale, 0, 0, Math.PI * 2);
+    ctx.ellipse(zx + 2, zy + 9, 22 * scaleMult * shadowScale, 10 * scaleMult * shadowScale, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.globalAlpha = baseShadowAlpha;
     ctx.fillStyle = '#050709';
     ctx.beginPath();
-    ctx.ellipse(zx, zy + 8, 17 * scaleMult * shadowScale, 7.6 * scaleMult * shadowScale, 0, 0, Math.PI * 2);
+    ctx.ellipse(zx, zy + 8, 16.5 * scaleMult * shadowScale, 7.4 * scaleMult * shadowScale, 0, 0, Math.PI * 2);
     ctx.fill();
 
     // Distinct diegetic tactical foot ring for specialty archetypes (Runner / Brute / Spitter / Boss)
@@ -7678,6 +8108,13 @@ export class GameEngine {
     } else if (z.aiState === 'attack') {
       ctx.rotate(Math.cos(z.angle) * 0.14);
       ctx.scale(1.08, 0.94);
+    } else if (z.archetype === 'runner' && zMoving) {
+      // Distinct forward-leaning sprint silhouette for runners
+      ctx.rotate(Math.cos(z.angle) * 0.16);
+      ctx.scale(0.96, 1.03);
+    } else if (z.archetype === 'brute' && !z.isBoss) {
+      // Broader shoulder silhouette for heavy brutes
+      ctx.scale(1.12, 1.0);
     }
 
     ctx.drawImage(sprite.canvas, -drawW * 0.5, -drawH * sprite.footY, drawW, drawH);
@@ -7702,7 +8139,7 @@ export class GameEngine {
     }
     ctx.restore();
 
-    // Compact diegetic health bar + specialty tag above Boss, Brute, Spitter, Runner, or damaged Walkers
+    // Compact diegetic health bar + non-color-only geometric archetype icon above Boss, Brute, Spitter, Runner
     const showBar = !isKo && (z.hp < z.maxHp || z.archetype === 'brute' || z.isBoss);
     if (showBar) {
       const bw = z.isBoss ? 78 : z.archetype === 'brute' ? 46 : 30;
@@ -7713,21 +8150,67 @@ export class GameEngine {
 
       ctx.fillStyle = 'rgba(10, 12, 14, 0.9)';
       ctx.fillRect(bx - 1, by - 1, bw + 2, bh + 2);
-      ctx.fillStyle = spec.accentColor;
+      ctx.fillStyle = z.isBoss ? '#FF7465' : spec.accentColor;
       ctx.fillRect(bx, by, bw * pct, bh);
     }
 
-    if (!isKo && spec.badge && this.phase === 'playing') {
-      const badgeY = showBar ? zy - drawH * 0.86 - 4 : zy - drawH * 0.84;
+    if (!isKo && this.phase === 'playing' && (z.isBoss || z.archetype !== 'walker')) {
+      const iconY = showBar ? zy - drawH * 0.86 - 11 : zy - drawH * 0.86 - 5;
       ctx.save();
-      ctx.font = z.isBoss
-        ? '700 12px "Barlow Condensed", sans-serif'
-        : '700 10px "Barlow Condensed", sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillStyle = '#0b0d0f';
-      ctx.fillText(spec.badge, zx + 1, badgeY + 1);
-      ctx.fillStyle = z.isBoss ? '#ffd166' : spec.accentColor;
-      ctx.fillText(spec.badge, zx, badgeY);
+      if (z.isBoss) {
+        // Coral danger triangle icon above boss
+        ctx.fillStyle = '#FF7465';
+        ctx.strokeStyle = '#15191E';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(zx, iconY - 7);
+        ctx.lineTo(zx + 7, iconY + 4);
+        ctx.lineTo(zx - 7, iconY + 4);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      } else if (z.archetype === 'runner') {
+        // Double chevron speed mark (>>)
+        ctx.strokeStyle = '#FFC461';
+        ctx.lineWidth = 1.8;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.beginPath();
+        ctx.moveTo(zx - 5, iconY - 3);
+        ctx.lineTo(zx - 1, iconY);
+        ctx.lineTo(zx - 5, iconY + 3);
+        ctx.moveTo(zx + 1, iconY - 3);
+        ctx.lineTo(zx + 5, iconY);
+        ctx.lineTo(zx + 1, iconY + 3);
+        ctx.stroke();
+      } else if (z.archetype === 'spitter') {
+        // Acid droplet silhouette
+        ctx.fillStyle = '#8BE872';
+        ctx.strokeStyle = '#15191E';
+        ctx.lineWidth = 1.3;
+        ctx.beginPath();
+        ctx.moveTo(zx, iconY - 6);
+        ctx.quadraticCurveTo(zx + 5.5, iconY + 1, zx, iconY + 5);
+        ctx.quadraticCurveTo(zx - 5.5, iconY + 1, zx, iconY - 6);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      } else if (z.archetype === 'brute') {
+        // Heavy shield emblem
+        ctx.fillStyle = '#FFC461';
+        ctx.strokeStyle = '#15191E';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(zx, iconY - 6);
+        ctx.lineTo(zx + 5.5, iconY - 3.5);
+        ctx.lineTo(zx + 4.5, iconY + 2);
+        ctx.lineTo(zx, iconY + 5.5);
+        ctx.lineTo(zx - 4.5, iconY + 2);
+        ctx.lineTo(zx - 5.5, iconY - 3.5);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
       ctx.restore();
     }
   }
@@ -7827,43 +8310,63 @@ export class GameEngine {
       const by = b.y * S;
       if (b.fromPlayer) {
         const angle = Math.atan2(b.vy * S, b.vx);
-        // Crisp luminous ballistic tracer
+        const airY = by - 14;
+        const groundY = by + 4;
         ctx.save();
+        // Ground-plane tracer shadow directly beneath airborne round for crisp 3D height cue
+        ctx.strokeStyle = 'rgba(4, 6, 10, 0.28)';
+        ctx.lineWidth = Math.max(1.8, b.radius * 0.72);
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(bx + 3, groundY);
+        ctx.lineTo(bx + 3 - Math.cos(angle) * 18, groundY - Math.sin(angle) * 18);
+        ctx.stroke();
+
+        // Crisp elevated ballistic tracer
         if (b.pierceWalls) {
-          ctx.strokeStyle = 'rgba(110, 242, 255, 0.48)';
-          ctx.lineWidth = b.radius * 1.65;
-          ctx.lineCap = 'round';
+          ctx.strokeStyle = 'rgba(110, 242, 255, 0.52)';
+          ctx.lineWidth = b.radius * 1.75;
           ctx.beginPath();
-          ctx.moveTo(bx, by);
-          ctx.lineTo(bx - Math.cos(angle) * 26, by - Math.sin(angle) * 26);
+          ctx.moveTo(bx, airY);
+          ctx.lineTo(bx - Math.cos(angle) * 28, airY - Math.sin(angle) * 28);
           ctx.stroke();
         }
         ctx.strokeStyle = b.color;
-        ctx.lineWidth = b.radius * 0.85;
-        ctx.lineCap = 'round';
+        ctx.lineWidth = b.radius * 0.9;
         ctx.beginPath();
-        ctx.moveTo(bx, by);
-        ctx.lineTo(bx - Math.cos(angle) * 20, by - Math.sin(angle) * 20);
+        ctx.moveTo(bx, airY);
+        ctx.lineTo(bx - Math.cos(angle) * 22, airY - Math.sin(angle) * 22);
         ctx.stroke();
 
         ctx.fillStyle = b.pierceWalls ? '#e6fcff' : '#fff9de';
         ctx.beginPath();
-        ctx.arc(bx, by, b.radius * 0.72, 0, Math.PI * 2);
+        ctx.arc(bx, airY, b.radius * 0.76, 0, Math.PI * 2);
         ctx.fill();
         ctx.restore();
       } else {
-        // Spitter acid glob
-        ctx.fillStyle = 'rgba(123, 224, 74, 0.32)';
+        // Elevated 3D Spitter acid glob with ground shadow ellipse & specular highlight
+        const airY = by - 13;
+        ctx.fillStyle = 'rgba(8, 22, 6, 0.42)';
         ctx.beginPath();
-        ctx.arc(bx, by, b.radius + 5, 0, Math.PI * 2);
+        ctx.ellipse(bx + 3, by + 5, b.radius + 2.5, (b.radius + 2.5) * 0.52, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = 'rgba(123, 224, 74, 0.34)';
+        ctx.beginPath();
+        ctx.arc(bx, airY, b.radius + 5.5, 0, Math.PI * 2);
         ctx.fill();
         ctx.fillStyle = '#182412';
         ctx.beginPath();
-        ctx.arc(bx, by, b.radius + 1.5, 0, Math.PI * 2);
+        ctx.arc(bx, airY, b.radius + 1.5, 0, Math.PI * 2);
         ctx.fill();
         ctx.fillStyle = '#8ef054';
         ctx.beginPath();
-        ctx.arc(bx, by, b.radius, 0, Math.PI * 2);
+        ctx.arc(bx, airY, b.radius, 0, Math.PI * 2);
+        ctx.fill();
+        // Glossy top 3D highlight on airborne acid glob
+        ctx.fillStyle = '#e8ffc8';
+        ctx.beginPath();
+        ctx.arc(bx - b.radius * 0.32, airY - b.radius * 0.32, Math.max(1.5, b.radius * 0.32), 0, Math.PI * 2);
         ctx.fill();
       }
     }

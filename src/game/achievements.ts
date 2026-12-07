@@ -1,3 +1,5 @@
+import { getScopedStorageItem, setScopedStorageItem } from './accountStorage';
+
 export type AchievementCategory = 'combat' | 'exploration' | 'survival' | 'mastery';
 
 export type MedalTier = 'bronze' | 'silver' | 'gold' | 'legendary';
@@ -558,10 +560,10 @@ export function formatSurvivalDuration(totalSeconds: number, isTr: boolean): str
   return isTr ? `${secs} sn` : `${secs}s`;
 }
 
-export function loadAchievementsProfile(): AchievementsProfileState {
+export function loadAchievementsProfile(scope?: string): AchievementsProfileState {
   if (typeof window === 'undefined') return createInitialAchievementsProfile();
   try {
-    const raw = window.localStorage.getItem(ACHIEVEMENTS_STORAGE_KEY);
+    const raw = getScopedStorageItem(ACHIEVEMENTS_STORAGE_KEY, scope);
     if (!raw) return createInitialAchievementsProfile();
     return sanitizeAchievementsProfile(JSON.parse(raw));
   } catch {
@@ -569,11 +571,10 @@ export function loadAchievementsProfile(): AchievementsProfileState {
   }
 }
 
-export function saveAchievementsProfile(profile: AchievementsProfileState): void {
+export function saveAchievementsProfile(
+  profile: AchievementsProfileState,
+  scope?: string
+): void {
   if (typeof window === 'undefined') return;
-  try {
-    window.localStorage.setItem(ACHIEVEMENTS_STORAGE_KEY, JSON.stringify(profile));
-  } catch {
-    // Ignore storage write errors
-  }
+  setScopedStorageItem(ACHIEVEMENTS_STORAGE_KEY, JSON.stringify(profile), scope);
 }

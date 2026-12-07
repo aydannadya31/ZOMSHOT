@@ -3,6 +3,7 @@ import type { HunterId, UpgradeKey } from './types';
 
 export interface Translations {
   // General & Title
+  pageTitle: string;
   bestScore: string;
   titleSubtitle: string;
   selectCharacter: string;
@@ -29,9 +30,23 @@ export interface Translations {
   guestMode: string;
   topScores: string;
   noLeaderboardYet: string;
+  leaderboardLoading: string;
+  leaderboardOffline: string;
+  leaderboardError: string;
+  leaderboardRetry: string;
+  leaderboardUnverifiedNote: string;
   leaderboardGuestNotice: string;
   leaderboardNextRefreshLabel: string;
   leaderboardRefreshing: string;
+  leaderboardPrivacyTitle: string;
+  leaderboardOptInLabel: string;
+  leaderboardOptInDesc: string;
+  leaderboardNicknameLabel: string;
+  leaderboardNicknamePlaceholder: string;
+  leaderboardPhotoLabel: string;
+  leaderboardPhotoDesc: string;
+  leaderboardRemoveBtn: string;
+  leaderboardRemovedMsg: string;
   authPopupClosed: string;
   authErrorGeneric: string;
 
@@ -46,6 +61,8 @@ export interface Translations {
   sfxDesc: string;
   bloodFilterLabel: string;
   bloodFilterDesc: string;
+  lowEffectsLabel: string;
+  lowEffectsDesc: string;
   hordeFrequencyLabel: string;
   hordeFrequencyDesc: string;
   hordeFrequencyOptions: Record<HordeFrequency, string>;
@@ -162,6 +179,9 @@ export interface Translations {
   // Pause & Game Over
   pausedTitle: string;
   resumeBtn: string;
+  saveRunBtn: string;
+  saveRunSuccess: string;
+  saveRunError: string;
   restartBtn: string;
   mainMenuBtn: string;
   allLivesLost: string;
@@ -181,6 +201,7 @@ export interface Translations {
 }
 
 const TR: Translations = {
+  pageTitle: 'Zomshot — Sonsuz Şehir Zombi Hayatta Kalma',
   bestScore: 'En İyi Puan',
   titleSubtitle:
     'Sonsuz genişleyen harabe şehirde zombileri avla, sürpriz sandıkları aç ve her 2 dakikanın sonunda altınlarınla silah, can, hız ve kalkanını geliştir.',
@@ -208,9 +229,23 @@ const TR: Translations = {
   guestMode: 'Misafir Modu',
   topScores: 'Liderlik Tablosu',
   noLeaderboardYet: 'Henüz kayıtlı skor yok — ilk rekoru sen kır!',
-  leaderboardGuestNotice: 'Tabloda yer almak için üst çubuktan Google ile giriş yapın.',
+  leaderboardLoading: 'Liderlik tablosu yükleniyor...',
+  leaderboardOffline: 'Çevrimdışısın — liderlik tablosu internet bağlantısı gerektirir.',
+  leaderboardError: 'Liderlik tablosu şu an yüklenemedi.',
+  leaderboardRetry: 'Tekrar Dene',
+  leaderboardUnverifiedNote: 'İstemci Puanı (Doğrulanmamış)',
+  leaderboardGuestNotice: 'Tabloda yer almak için Google ile giriş yapıp ayarlardan paylaşımı açın.',
   leaderboardNextRefreshLabel: 'Sonraki güncelleme',
   leaderboardRefreshing: 'Güncelleniyor...',
+  leaderboardPrivacyTitle: 'Liderlik Tablosu Gizliliği',
+  leaderboardOptInLabel: 'Skorumu Herkese Açık Tabloda Paylaş',
+  leaderboardOptInDesc: 'Yalnızca açık olduğunda takma adın ve puanın genel liderlik tablosunda yayınlanır',
+  leaderboardNicknameLabel: 'Oyun İçi Takma Ad',
+  leaderboardNicknamePlaceholder: 'Örn. GölgeAvcı (boşsa Avcı #XXXX)',
+  leaderboardPhotoLabel: 'Google Profil Fotoğrafını Göster',
+  leaderboardPhotoDesc: 'Kapalıysa genel tabloda profil fotoğrafın yerine baş harf gösterilir',
+  leaderboardRemoveBtn: 'Kaydımı Tablodan Kaldır',
+  leaderboardRemovedMsg: 'Liderlik tablosundaki kaydın kaldırıldı.',
   authPopupClosed: 'Giriş penceresi kapatıldı. Misafir olarak oynayabilir veya tekrar deneyebilirsin.',
   authErrorGeneric: 'Google girişi tamamlanamadı. Lütfen tekrar dene.',
 
@@ -224,6 +259,8 @@ const TR: Translations = {
   sfxDesc: 'Silah, zombi hırlaması, araç ve patlama efektleri',
   bloodFilterLabel: 'Kan ve Tehlike Filtresi',
   bloodFilterDesc: 'Zombi Sürüsü sırasında kenarlardan akan kan izleri, kırmızı sis ve kalp atışı vinyeti',
+  lowEffectsLabel: 'Düşük Efekt Modu',
+  lowEffectsDesc: 'Ekran sarsıntısı, ağır sis ve fazla parçacıkları kapatır; temel savaş sinyallerini korur',
   hordeFrequencyLabel: 'Zombi Sürüsü Sıklığı',
   hordeFrequencyDesc: 'Zombi Sürüsü etkinliklerinin tur içinde ne sıklıkla tetikleneceğini belirle',
   hordeFrequencyOptions: {
@@ -363,6 +400,9 @@ const TR: Translations = {
 
   pausedTitle: 'Oyun Duraklatıldı',
   resumeBtn: 'Devam Et',
+  saveRunBtn: 'Oyunumu Kaydet (Sonra Devam Et)',
+  saveRunSuccess: 'Oyun kaydedildi! Çıksan bile ana menüden devam edebilirsin.',
+  saveRunError: 'Kayıt başarısız! Tarayıcı depolama alanı dolu veya engelli.',
   restartBtn: 'Yeniden Başla',
   mainMenuBtn: 'Ana Menü',
   allLivesLost: 'Tüm Can Hakları Bitti',
@@ -395,6 +435,7 @@ const TR: Translations = {
 };
 
 const EN: Translations = {
+  pageTitle: 'Zomshot — Endless City Zombie Survival',
   bestScore: 'Best Score',
   titleSubtitle:
     'Hunt zombies across an endless ruined city, open surprise supply chests, and upgrade your weapon, health, speed, and shield every 2 minutes.',
@@ -422,9 +463,23 @@ const EN: Translations = {
   guestMode: 'Guest Mode',
   topScores: 'Leaderboard',
   noLeaderboardYet: 'No scores yet — set the first record!',
-  leaderboardGuestNotice: 'Sign in with Google in the top bar to appear on the leaderboard.',
+  leaderboardLoading: 'Loading leaderboard...',
+  leaderboardOffline: 'Offline — leaderboard requires an internet connection.',
+  leaderboardError: 'Unable to load leaderboard right now.',
+  leaderboardRetry: 'Retry',
+  leaderboardUnverifiedNote: 'Unverified Client Score',
+  leaderboardGuestNotice: 'Sign in with Google and opt in via Settings to appear on the leaderboard.',
   leaderboardNextRefreshLabel: 'Next update',
   leaderboardRefreshing: 'Updating...',
+  leaderboardPrivacyTitle: 'Leaderboard Privacy',
+  leaderboardOptInLabel: 'Publish My Score Publicly',
+  leaderboardOptInDesc: 'Only shares your nickname and score on the public leaderboard when enabled',
+  leaderboardNicknameLabel: 'Public Game Nickname',
+  leaderboardNicknamePlaceholder: 'e.g. NightHunter (defaults to Avcı #XXXX)',
+  leaderboardPhotoLabel: 'Show Google Profile Photo',
+  leaderboardPhotoDesc: 'When off, only an initial avatar is displayed publicly',
+  leaderboardRemoveBtn: 'Remove My Entry',
+  leaderboardRemovedMsg: 'Your leaderboard entry has been removed.',
   authPopupClosed: 'Sign-in window closed. Play as guest or try again.',
   authErrorGeneric: 'Google sign-in failed. Please try again.',
 
@@ -438,6 +493,8 @@ const EN: Translations = {
   sfxDesc: 'Firearms, zombie growls, vehicles, and explosions',
   bloodFilterLabel: 'Blood & Danger Filter',
   bloodFilterDesc: 'Inward-flowing blood trails, crimson mist, and heartbeat vignette during Zombie Hordes',
+  lowEffectsLabel: 'Low-Effects Mode',
+  lowEffectsDesc: 'Disables screen shake, heavy fog, and extra particles while keeping core combat signals',
   hordeFrequencyLabel: 'Zombie Horde Frequency',
   hordeFrequencyDesc: 'Choose how often Zombie Horde events trigger during each round',
   hordeFrequencyOptions: {
@@ -577,6 +634,9 @@ const EN: Translations = {
 
   pausedTitle: 'Game Paused',
   resumeBtn: 'Resume',
+  saveRunBtn: 'Save Game (Continue Later)',
+  saveRunSuccess: 'Game saved! You can resume anytime from the main menu.',
+  saveRunError: 'Save failed! Browser storage is full or blocked.',
   restartBtn: 'Restart',
   mainMenuBtn: 'Main Menu',
   allLivesLost: 'All Lives Depleted',
@@ -609,6 +669,7 @@ const EN: Translations = {
 };
 
 const DE: Translations = {
+  pageTitle: 'Zomshot — Endlose Stadt Zombie-Überleben',
   bestScore: 'Bestpunktzahl',
   titleSubtitle:
     'Jage Zombies in einer endlosen Ruinenstadt, öffne Überraschungskisten und verbessere alle 2 Minuten Waffe, Leben, Tempo und Schild.',
@@ -636,9 +697,23 @@ const DE: Translations = {
   guestMode: 'Gastmodus',
   topScores: 'Bestenliste',
   noLeaderboardYet: 'Noch keine Punkte — stell den ersten Rekord auf!',
-  leaderboardGuestNotice: 'Melde dich oben mit Google an, um in der Rangliste zu erscheinen.',
+  leaderboardLoading: 'Bestenliste wird geladen...',
+  leaderboardOffline: 'Offline — Bestenliste erfordert eine Internetverbindung.',
+  leaderboardError: 'Bestenliste konnte derzeit nicht geladen werden.',
+  leaderboardRetry: 'Erneut versuchen',
+  leaderboardUnverifiedNote: 'Ungeprüfte Client-Punktzahl',
+  leaderboardGuestNotice: 'Melde dich mit Google an und aktiviere die Freigabe in den Einstellungen.',
   leaderboardNextRefreshLabel: 'Nächste Aktualisierung',
   leaderboardRefreshing: 'Wird aktualisiert...',
+  leaderboardPrivacyTitle: 'Datenschutz der Bestenliste',
+  leaderboardOptInLabel: 'Punktzahl öffentlich teilen',
+  leaderboardOptInDesc: 'Veröffentlicht deinen Spitznamen und Punktestand nur wenn aktiviert',
+  leaderboardNicknameLabel: 'Öffentlicher Spitzname',
+  leaderboardNicknamePlaceholder: 'z.B. SchattenJäger',
+  leaderboardPhotoLabel: 'Google-Profilbild anzeigen',
+  leaderboardPhotoDesc: 'Wenn deaktiviert, wird nur ein Initialen-Symbol angezeigt',
+  leaderboardRemoveBtn: 'Meinen Eintrag entfernen',
+  leaderboardRemovedMsg: 'Dein Bestenlisten-Eintrag wurde entfernt.',
   authPopupClosed: 'Anmeldefenster geschlossen. Spiele als Gast oder versuche es erneut.',
   authErrorGeneric: 'Google-Anmeldung fehlgeschlagen. Bitte erneut versuchen.',
 
@@ -652,6 +727,8 @@ const DE: Translations = {
   sfxDesc: 'Schüsse, Zombie-Knurren, Fahrzeuge und Explosionen',
   bloodFilterLabel: 'Blut- & Gefahrenfilter',
   bloodFilterDesc: 'Einwärts fließende Blutspuren, roter Nebel und Herzschlag-Vignette bei Zombie-Horden',
+  lowEffectsLabel: 'Niedrige Effekte',
+  lowEffectsDesc: 'Deaktiviert Kamerawackeln, schweren Nebel und extra Partikel; Kampfsignale bleiben klar',
   hordeFrequencyLabel: 'Zombie-Horden-Häufigkeit',
   hordeFrequencyDesc: 'Bestimme, wie oft Zombie-Horden-Events pro Runde ausgelöst werden',
   hordeFrequencyOptions: {
@@ -791,6 +868,9 @@ const DE: Translations = {
 
   pausedTitle: 'Spiel pausiert',
   resumeBtn: 'Fortsetzen',
+  saveRunBtn: 'Spiel speichern (Später fortsetzen)',
+  saveRunSuccess: 'Spiel gespeichert! Du kannst jederzeit im Hauptmenü fortsetzen.',
+  saveRunError: 'Speichern fehlgeschlagen! Browser-Speicher ist voll oder blockiert.',
   restartBtn: 'Neu starten',
   mainMenuBtn: 'Hauptmenü',
   allLivesLost: 'Alle Leben verbraucht',
@@ -823,6 +903,7 @@ const DE: Translations = {
 };
 
 const FR: Translations = {
+  pageTitle: 'Zomshot — Survie Zombie en Ville Infinie',
   bestScore: 'Meilleur Score',
   titleSubtitle:
     'Chassez les zombies dans une ville en ruines infinie, ouvrez des coffres surprises et améliorez arme, santé, vitesse et bouclier toutes les 2 minutes.',
@@ -850,9 +931,23 @@ const FR: Translations = {
   guestMode: 'Mode Invité',
   topScores: 'Classement',
   noLeaderboardYet: 'Aucun score enregistré — soyez le premier !',
-  leaderboardGuestNotice: 'Connectez-vous avec Google en haut pour apparaître dans le classement.',
+  leaderboardLoading: 'Chargement du classement...',
+  leaderboardOffline: 'Hors ligne — le classement nécessite une connexion Internet.',
+  leaderboardError: 'Impossible de charger le classement pour le moment.',
+  leaderboardRetry: 'Réessayer',
+  leaderboardUnverifiedNote: 'Score Client Non Vérifié',
+  leaderboardGuestNotice: 'Connectez-vous avec Google et activez le partage dans les paramètres.',
   leaderboardNextRefreshLabel: 'Prochaine mise à jour',
   leaderboardRefreshing: 'Mise à jour...',
+  leaderboardPrivacyTitle: 'Confidentialité du Classement',
+  leaderboardOptInLabel: 'Publier mon score publiquement',
+  leaderboardOptInDesc: 'Partage votre pseudo et score sur le classement uniquement si activé',
+  leaderboardNicknameLabel: 'Pseudo Public',
+  leaderboardNicknamePlaceholder: 'ex. ChasseurOmbre',
+  leaderboardPhotoLabel: 'Afficher la photo Google',
+  leaderboardPhotoDesc: 'Si désactivé, seule une initiale est affichée publiquement',
+  leaderboardRemoveBtn: 'Retirer mon entrée',
+  leaderboardRemovedMsg: 'Votre entrée a été retirée du classement.',
   authPopupClosed: 'Fenêtre fermée. Jouez en invité ou réessayez.',
   authErrorGeneric: 'Échec de la connexion Google. Veuillez réessayer.',
 
@@ -866,6 +961,8 @@ const FR: Translations = {
   sfxDesc: 'Tirs, grognements de zombies, véhicules et explosions',
   bloodFilterLabel: 'Filtre Sang & Danger',
   bloodFilterDesc: 'Coulées de sang vers le centre, brume rouge et vignette cardiaque pendant la Horde',
+  lowEffectsLabel: 'Mode Effets Réduits',
+  lowEffectsDesc: 'Désactive les secousses, le brouillard lourd et les particules superflues tout en gardant les signaux',
   hordeFrequencyLabel: 'Fréquence de la Horde',
   hordeFrequencyDesc: 'Choisissez la fréquence de déclenchement des événements Horde Zombi',
   hordeFrequencyOptions: {
@@ -1005,6 +1102,9 @@ const FR: Translations = {
 
   pausedTitle: 'Jeu en Pause',
   resumeBtn: 'Reprendre',
+  saveRunBtn: 'Sauvegarder (Continuer plus tard)',
+  saveRunSuccess: 'Partie sauvegardée ! Reprenez à tout moment depuis le menu principal.',
+  saveRunError: 'Échec de la sauvegarde ! Stockage du navigateur plein ou bloqué.',
   restartBtn: 'Recommencer',
   mainMenuBtn: 'Menu Principal',
   allLivesLost: 'Toutes les vies épuisées',
@@ -1037,6 +1137,7 @@ const FR: Translations = {
 };
 
 const ES: Translations = {
+  pageTitle: 'Zomshot — Supervivencia Zombi en Ciudad Infinita',
   bestScore: 'Mejor Puntuación',
   titleSubtitle:
     'Caza zombis en una ciudad en ruinas infinita, abre cofres sorpresa y mejora arma, salud, velocidad y escudo cada 2 minutos.',
@@ -1064,9 +1165,23 @@ const ES: Translations = {
   guestMode: 'Modo Invitado',
   topScores: 'Clasificación',
   noLeaderboardYet: 'Aún no hay puntuaciones — ¡sé el primero!',
-  leaderboardGuestNotice: 'Inicia sesión con Google arriba para aparecer en la clasificación.',
+  leaderboardLoading: 'Cargando clasificación...',
+  leaderboardOffline: 'Sin conexión — la clasificación requiere acceso a Internet.',
+  leaderboardError: 'No se pudo cargar la clasificación ahora mismo.',
+  leaderboardRetry: 'Reintentar',
+  leaderboardUnverifiedNote: 'Puntuación de Cliente Sin Verificar',
+  leaderboardGuestNotice: 'Inicia sesión con Google y activa el permiso en Ajustes para aparecer.',
   leaderboardNextRefreshLabel: 'Próxima actualización',
   leaderboardRefreshing: 'Actualizando...',
+  leaderboardPrivacyTitle: 'Privacidad de la Clasificación',
+  leaderboardOptInLabel: 'Publicar mi puntuación públicamente',
+  leaderboardOptInDesc: 'Solo comparte tu apodo y puntuación si está activado',
+  leaderboardNicknameLabel: 'Apodo Público',
+  leaderboardNicknamePlaceholder: 'ej. CazadorSombra',
+  leaderboardPhotoLabel: 'Mostrar foto de Google',
+  leaderboardPhotoDesc: 'Si está desactivado, solo se muestra una inicial',
+  leaderboardRemoveBtn: 'Quitar mi registro',
+  leaderboardRemovedMsg: 'Tu registro se ha eliminado de la clasificación.',
   authPopupClosed: 'Ventana cerrada. Juega como invitado o inténtalo de nuevo.',
   authErrorGeneric: 'No se pudo iniciar sesión con Google. Inténtalo de nuevo.',
 
@@ -1080,6 +1195,8 @@ const ES: Translations = {
   sfxDesc: 'Disparos, gruñidos de zombis, vehículos y explosiones',
   bloodFilterLabel: 'Filtro de Sangre y Peligro',
   bloodFilterDesc: 'Rastros de sangre hacia el centro, niebla roja y viñeta de latido durante la Horda',
+  lowEffectsLabel: 'Modo Efectos Bajos',
+  lowEffectsDesc: 'Desactiva sacudidas, niebla densa y partículas extra manteniendo las señales de combate',
   hordeFrequencyLabel: 'Frecuencia de la Horda',
   hordeFrequencyDesc: 'Elige con qué frecuencia se activan los eventos de Horda Zombi en cada ronda',
   hordeFrequencyOptions: {
@@ -1219,6 +1336,9 @@ const ES: Translations = {
 
   pausedTitle: 'Juego en Pausa',
   resumeBtn: 'Reanudar',
+  saveRunBtn: 'Guardar Partida (Seguir Después)',
+  saveRunSuccess: '¡Partida guardada! Puedes continuar desde el menú principal.',
+  saveRunError: '¡Error al guardar! El almacenamiento del navegador está lleno o bloqueado.',
   restartBtn: 'Reiniciar',
   mainMenuBtn: 'Menú Principal',
   allLivesLost: 'Sin Vidas Restantes',
