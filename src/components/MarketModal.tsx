@@ -343,7 +343,7 @@ export function MarketModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-5 short:p-2 bg-[#090c0e]/92 pointer-events-auto"
+      className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-5 short:p-2 bg-[#15191E]/92 backdrop-blur-[4px] pointer-events-auto"
       style={{
         paddingTop: 'max(0.5rem, env(safe-area-inset-top))',
         paddingBottom: 'max(0.5rem, env(safe-area-inset-bottom))',
@@ -355,17 +355,17 @@ export function MarketModal({
       aria-labelledby="market-modal-title"
       data-testid="market-modal"
     >
-      <div className="w-full max-w-4xl max-h-[94vh] flex flex-col bg-[#14171a] border-2 border-[#594b36] rounded-lg shadow-[0_24px_64px_rgba(0,0,0,0.92)] overflow-hidden">
+      <div className="w-full max-w-4xl max-h-[94vh] flex flex-col bg-[#15191E] border border-[#F4EFE6]/16 rounded-xl shadow-[0_24px_64px_rgba(0,0,0,0.9)] overflow-hidden">
         {/* Header */}
-        <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3 px-3.5 sm:px-6 py-3 sm:py-4 bg-[#101316] border-b border-[#2e2a23] shrink-0">
+        <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3 px-3.5 sm:px-6 py-3 sm:py-4 bg-[#20262D] border-b border-[#F4EFE6]/12 shrink-0">
           <div className="min-w-0">
-            <div className="flex items-center gap-1.5 text-[10px] sm:text-[11px] font-bold uppercase tracking-[0.14em] text-[#6ce8b7]">
+            <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-[0.14em] text-[#66D9C3]">
               <ShoppingBag className="w-3.5 h-3.5 shrink-0" />
               <span>{isTr ? 'TÜRK LİRASI MAĞAZASI' : 'TURKISH LIRA MARKET'}</span>
             </div>
             <h2
               id="market-modal-title"
-              className="font-display text-xl sm:text-3xl font-bold tracking-wide text-[#f6eedb] leading-tight mt-0.5"
+              className="font-display text-xl sm:text-3xl font-bold tracking-wide text-[#F4EFE6] leading-tight mt-0.5"
             >
               {isTr ? 'OYUN MARKETİ' : 'GAME MARKET'}
             </h2>
@@ -379,39 +379,39 @@ export function MarketModal({
                 setTab('exchange');
                 setFeedback(null);
               }}
-              className="px-2.5 py-1 rounded-md bg-[#261f12] hover:bg-[#332917] border border-[#947232] text-right cursor-pointer transition-colors"
+              className="min-h-[44px] px-3 py-1 rounded-lg bg-[#15191E] hover:bg-[#2B333D] border border-[#FFC461]/40 text-right cursor-pointer transition-colors"
             >
-              <div className="text-[9px] sm:text-[10px] font-semibold uppercase tracking-wider text-[#e3c478]">
+              <div className="text-xs font-semibold uppercase tracking-wider text-[#B6B0A4]">
                 {isTr ? 'Coin → TL Al' : 'Coins → TL'}
               </div>
               <div
                 data-testid="market-coin-balance"
-                className="font-mono-num text-sm sm:text-lg font-bold text-[#ffd15c] leading-none inline-flex items-center justify-end gap-1"
+                className="font-mono-num text-sm sm:text-base font-bold text-[#FFC461] leading-none inline-flex items-center justify-end gap-1"
               >
                 <CoinIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
                 <span>{totalCoins.toLocaleString(isTr ? 'tr-TR' : 'en-US')}</span>
               </div>
             </button>
 
-            <div className="hidden sm:block px-2.5 py-1 rounded-md bg-[#181f29] border border-[#3e5c82] text-right">
-              <div className="text-[9px] sm:text-[10px] font-semibold uppercase tracking-wider text-[#9cc6f0]">
+            <div className="hidden sm:block px-3 py-1.5 rounded-lg bg-[#15191E] border border-[#F4EFE6]/16 text-right">
+              <div className="text-xs font-semibold uppercase tracking-wider text-[#B6B0A4]">
                 {isTr ? 'Seviye' : 'Level'}
               </div>
               <div
                 data-testid="market-account-level"
-                className="font-mono-num text-sm sm:text-lg font-bold text-[#7ceeff] leading-none"
+                className="font-mono-num text-sm sm:text-base font-bold text-[#F4EFE6] leading-none"
               >
                 Lv.{currentLevel}
               </div>
             </div>
 
             <div className="text-right">
-              <div className="text-[9px] sm:text-[10px] font-semibold uppercase tracking-wider text-[#9f9585]">
-                {isTr ? 'Cüzdan Bakiyesi' : 'Wallet Balance'}
+              <div className="text-xs font-semibold uppercase tracking-wider text-[#B6B0A4]">
+                {isTr ? 'Cüzdan' : 'Wallet'}
               </div>
               <div
                 data-testid="market-tl-balance"
-                className="font-mono-num text-lg sm:text-2xl font-bold text-[#62f0b8] leading-none"
+                className="font-mono-num text-lg sm:text-2xl font-bold text-[#66D9C3] leading-none"
               >
                 {formatTl(profile.tlBalance)}
               </div>
@@ -422,15 +422,15 @@ export function MarketModal({
               data-testid="close-market-btn"
               onClick={onClose}
               aria-label={isTr ? 'Marketi Kapat' : 'Close Market'}
-              className="w-9 h-9 sm:w-10 sm:h-10 rounded-md bg-[#1e2328] hover:bg-[#2a3138] border border-[#4a4236] text-[#e5dccb] flex items-center justify-center cursor-pointer shrink-0"
+              className="w-11 h-11 rounded-lg bg-[#15191E] hover:bg-[#2B333D] border border-[#F4EFE6]/16 text-[#F4EFE6] flex items-center justify-center cursor-pointer shrink-0 transition-colors"
             >
               <X className="w-5 h-5" />
             </button>
           </div>
         </div>
 
-        {/* 5 Segmented Tabs */}
-        <div className="px-3 sm:px-6 py-2 bg-[#121518] border-b border-[#292620] flex flex-wrap items-center justify-between gap-2 shrink-0">
+        {/* 6 Segmented Tabs */}
+        <div className="px-3 sm:px-6 py-2.5 bg-[#15191E] border-b border-[#F4EFE6]/12 flex flex-wrap items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 sm:pb-0" role="tablist">
             <button
               type="button"
@@ -441,13 +441,13 @@ export function MarketModal({
                 setTab('exchange');
                 setFeedback(null);
               }}
-              className={`min-h-[36px] sm:min-h-[40px] px-2.5 sm:px-3.5 py-1 rounded-md font-display text-xs sm:text-sm font-bold tracking-wider uppercase border inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors ${
+              className={`min-h-[44px] px-3 sm:px-3.5 py-1.5 rounded-lg font-display text-xs sm:text-sm font-bold tracking-wider uppercase border inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors ${
                 tab === 'exchange'
-                  ? 'bg-[#2c2312] border-[#ffd15c] text-[#fff6d6]'
-                  : 'bg-[#191d21] border-[#38332b] text-[#e5cf94] hover:border-[#8f7136]'
+                  ? 'bg-[#20262D] border-[#FFC461] text-[#FFC461]'
+                  : 'bg-transparent border-[#F4EFE6]/12 text-[#B6B0A4] hover:text-[#F4EFE6] hover:border-[#F4EFE6]/30'
               }`}
             >
-              <Coins className="w-3.5 h-3.5 text-[#ffd15c]" />
+              <Coins className="w-3.5 h-3.5 text-[#FFC461]" />
               <span>{isTr ? 'TL Al (Coin)' : 'Buy TL (Coins)'}</span>
             </button>
 
@@ -460,13 +460,13 @@ export function MarketModal({
                 setTab('products');
                 setFeedback(null);
               }}
-              className={`min-h-[36px] sm:min-h-[40px] px-2.5 sm:px-3.5 py-1 rounded-md font-display text-xs sm:text-sm font-bold tracking-wider uppercase border inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors ${
+              className={`min-h-[44px] px-3 sm:px-3.5 py-1.5 rounded-lg font-display text-xs sm:text-sm font-bold tracking-wider uppercase border inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors ${
                 tab === 'products'
-                  ? 'bg-[#1a2230] border-[#66d9ff] text-[#e8fbff]'
-                  : 'bg-[#191d21] border-[#38332b] text-[#b5aa98] hover:border-[#695c48]'
+                  ? 'bg-[#20262D] border-[#66D9C3] text-[#66D9C3]'
+                  : 'bg-transparent border-[#F4EFE6]/12 text-[#B6B0A4] hover:text-[#F4EFE6] hover:border-[#F4EFE6]/30'
               }`}
             >
-              <Gem className="w-3.5 h-3.5 text-[#70e6ff]" />
+              <Gem className="w-3.5 h-3.5 text-[#66D9C3]" />
               <span>{isTr ? '+LV & Takviye' : '+LV & Boosts'}</span>
             </button>
 
@@ -479,13 +479,13 @@ export function MarketModal({
                 setTab('weapons');
                 setFeedback(null);
               }}
-              className={`min-h-[36px] sm:min-h-[40px] px-2.5 sm:px-3.5 py-1 rounded-md font-display text-xs sm:text-sm font-bold tracking-wider uppercase border inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors ${
+              className={`min-h-[44px] px-3 sm:px-3.5 py-1.5 rounded-lg font-display text-xs sm:text-sm font-bold tracking-wider uppercase border inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors ${
                 tab === 'weapons'
-                  ? 'bg-[#2a2217] border-[#f0a44b] text-[#fff2d6]'
-                  : 'bg-[#191d21] border-[#38332b] text-[#b5aa98] hover:border-[#695c48]'
+                  ? 'bg-[#20262D] border-[#FFC461] text-[#FFC461]'
+                  : 'bg-transparent border-[#F4EFE6]/12 text-[#B6B0A4] hover:text-[#F4EFE6] hover:border-[#F4EFE6]/30'
               }`}
             >
-              <Crosshair className="w-3.5 h-3.5 text-[#f2b35e]" />
+              <Crosshair className="w-3.5 h-3.5 text-[#FFC461]" />
               <span>{isTr ? 'Silahlar' : 'Weapons'}</span>
             </button>
 
@@ -498,13 +498,13 @@ export function MarketModal({
                 setTab('outfits');
                 setFeedback(null);
               }}
-              className={`min-h-[36px] sm:min-h-[40px] px-2.5 sm:px-3.5 py-1 rounded-md font-display text-xs sm:text-sm font-bold tracking-wider uppercase border inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors ${
+              className={`min-h-[44px] px-3 sm:px-3.5 py-1.5 rounded-lg font-display text-xs sm:text-sm font-bold tracking-wider uppercase border inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors ${
                 tab === 'outfits'
-                  ? 'bg-[#1a252c] border-[#66b8f2] text-[#e8f7ff]'
-                  : 'bg-[#191d21] border-[#38332b] text-[#b5aa98] hover:border-[#695c48]'
+                  ? 'bg-[#20262D] border-[#66D9C3] text-[#66D9C3]'
+                  : 'bg-transparent border-[#F4EFE6]/12 text-[#B6B0A4] hover:text-[#F4EFE6] hover:border-[#F4EFE6]/30'
               }`}
             >
-              <Shield className="w-3.5 h-3.5 text-[#66b8f2]" />
+              <Shield className="w-3.5 h-3.5 text-[#66D9C3]" />
               <span>{isTr ? 'Kıyafetler' : 'Outfits'}</span>
             </button>
 
@@ -517,13 +517,13 @@ export function MarketModal({
                 setTab('vehicles');
                 setFeedback(null);
               }}
-              className={`min-h-[36px] sm:min-h-[40px] px-2.5 sm:px-3.5 py-1 rounded-md font-display text-xs sm:text-sm font-bold tracking-wider uppercase border inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors ${
+              className={`min-h-[44px] px-3 sm:px-3.5 py-1.5 rounded-lg font-display text-xs sm:text-sm font-bold tracking-wider uppercase border inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors ${
                 tab === 'vehicles'
-                  ? 'bg-[#2a2116] border-[#f29b4b] text-[#fff2de]'
-                  : 'bg-[#191d21] border-[#38332b] text-[#b5aa98] hover:border-[#695c48]'
+                  ? 'bg-[#20262D] border-[#FFC461] text-[#FFC461]'
+                  : 'bg-transparent border-[#F4EFE6]/12 text-[#B6B0A4] hover:text-[#F4EFE6] hover:border-[#F4EFE6]/30'
               }`}
             >
-              <Car className="w-3.5 h-3.5 text-[#f2a854]" />
+              <Car className="w-3.5 h-3.5 text-[#FFC461]" />
               <span>
                 {isTr ? 'Araçlar' : 'Vehicles'}
                 {totalVehicleUpgradeLv > 0 ? ` (+${totalVehicleUpgradeLv})` : ''}
@@ -539,31 +539,31 @@ export function MarketModal({
                 setTab('maps');
                 setFeedback(null);
               }}
-              className={`min-h-[36px] sm:min-h-[40px] px-2.5 sm:px-3.5 py-1 rounded-md font-display text-xs sm:text-sm font-bold tracking-wider uppercase border inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors ${
+              className={`min-h-[44px] px-3 sm:px-3.5 py-1.5 rounded-lg font-display text-xs sm:text-sm font-bold tracking-wider uppercase border inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors ${
                 tab === 'maps'
-                  ? 'bg-[#182923] border-[#5ee0b2] text-[#e8fff7]'
-                  : 'bg-[#191d21] border-[#38332b] text-[#b5aa98] hover:border-[#695c48]'
+                  ? 'bg-[#20262D] border-[#66D9C3] text-[#66D9C3]'
+                  : 'bg-transparent border-[#F4EFE6]/12 text-[#B6B0A4] hover:text-[#F4EFE6] hover:border-[#F4EFE6]/30'
               }`}
             >
-              <Map className="w-3.5 h-3.5 text-[#62e6b0]" />
+              <Map className="w-3.5 h-3.5 text-[#66D9C3]" />
               <span>
                 {isTr ? 'Haritalar' : 'Maps'} ({profile.unlockedMapIds.length - 1}/{paidMaps.length})
               </span>
             </button>
           </div>
 
-          <div className="hidden md:block text-xs text-[#b5aa98] font-medium">
+          <div className="hidden md:block text-xs text-[#B6B0A4] font-medium">
             {isTr ? (
               <>
                 Can Stoğu:{' '}
-                <strong className="font-mono-num text-[#f26b78]">
+                <strong className="font-mono-num text-[#FF7465]">
                   {MAX_LIVES} + {profile.ownedExtraLives} = {MAX_LIVES + profile.ownedExtraLives} Can
                 </strong>
               </>
             ) : (
               <>
                 Lives:{' '}
-                <strong className="font-mono-num text-[#f26b78]">
+                <strong className="font-mono-num text-[#FF7465]">
                   {MAX_LIVES} + {profile.ownedExtraLives} = {MAX_LIVES + profile.ownedExtraLives}
                 </strong>
               </>
@@ -575,10 +575,10 @@ export function MarketModal({
           <div
             role="status"
             data-testid="market-feedback"
-            className={`mx-3 sm:mx-6 mt-2.5 px-3 py-1.5 sm:px-3.5 sm:py-2 rounded-md border text-xs sm:text-sm font-semibold shrink-0 ${
+            className={`mx-3 sm:mx-6 mt-2.5 px-3.5 py-2 rounded-lg border text-xs sm:text-sm font-semibold shrink-0 ${
               feedback.kind === 'success'
-                ? 'bg-[#112920] border-[#42c994] text-[#c7ffe8]'
-                : 'bg-[#2c1515] border-[#c44d43] text-[#ffd4ce]'
+                ? 'bg-[#66D9C3]/15 border-[#66D9C3]/55 text-[#F4EFE6]'
+                : 'bg-[#FF7465]/15 border-[#FF7465]/60 text-[#F4EFE6]'
             }`}
           >
             {feedback.text}
@@ -590,35 +590,35 @@ export function MarketModal({
           {tab === 'exchange' && (
             <div className="flex flex-col gap-3.5 sm:gap-4" data-testid="market-exchange-panel">
               {/* Coin Bank Summary Banner */}
-              <div className="rounded-lg bg-gradient-to-r from-[#241d11] via-[#1b1a16] to-[#12221c] border border-[#735c31] p-3.5 sm:p-4 flex flex-wrap items-center justify-between gap-3">
+              <div className="rounded-xl bg-[#20262D] border border-[#FFC461]/35 p-3.5 sm:p-4 flex flex-wrap items-center justify-between gap-3">
                 <div className="min-w-0">
-                  <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-widest text-[#ffd15c]">
+                  <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-widest text-[#FFC461]">
                     <ArrowRightLeft className="w-3.5 h-3.5 shrink-0" />
                     <span>{isTr ? 'COİN → TÜRK LİRASI BOZDURMA' : 'COIN → TURKISH LIRA EXCHANGE'}</span>
                   </div>
-                  <p className="mt-1 text-xs sm:text-sm text-[#e3dac8] leading-snug">
+                  <p className="mt-1 text-xs sm:text-sm text-[#F4EFE6]/90 leading-snug">
                     {isTr
                       ? 'Oyun içinde kazandığın coinlerle hemen TL satın al; kazandığın TL ile +LV Kristali, Ekstra Can, Silah, Kıyafet ve Harita alabilirsin.'
                       : 'Convert in-game Coins into TL and spend it on +LV Crystals, Extra Lives, Weapons, Outfits, and Arenas.'}
                   </p>
-                  <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] font-mono-num text-[#c7b99c]">
+                  <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs font-mono-num text-[#B6B0A4]">
                     <span>
                       {isTr ? 'Temel Kur:' : 'Base Rate:'}{' '}
-                      <strong className="text-[#ffd15c]">{COIN_TO_TL_BASE_RATE} Coin = 1 ₺</strong>
+                      <strong className="text-[#FFC461]">{COIN_TO_TL_BASE_RATE} Coin = 1 ₺</strong>
                     </span>
                     {(safeRunCoins > 0 || profile.coinVault > 0) && (
                       <>
                         <span aria-hidden="true">·</span>
                         <span>
                           {isTr ? 'Aktif Oyun:' : 'Active Run:'}{' '}
-                          <strong className="text-[#f5edd8]">
+                          <strong className="text-[#F4EFE6]">
                             {safeRunCoins.toLocaleString(isTr ? 'tr-TR' : 'en-US')}
                           </strong>
                         </span>
                         <span aria-hidden="true">·</span>
                         <span>
                           {isTr ? 'Coin Kasası:' : 'Coin Vault:'}{' '}
-                          <strong className="text-[#f5edd8]">
+                          <strong className="text-[#F4EFE6]">
                             {profile.coinVault.toLocaleString(isTr ? 'tr-TR' : 'en-US')}
                           </strong>
                         </span>
@@ -627,13 +627,13 @@ export function MarketModal({
                   </div>
                 </div>
 
-                <div className="rounded-md bg-[#121417]/90 border border-[#59492c] px-3.5 py-2 text-right shrink-0">
-                  <div className="text-[10px] font-semibold uppercase tracking-wider text-[#bfb091]">
+                <div className="rounded-lg bg-[#15191E] border border-[#FFC461]/30 px-3.5 py-2 text-right shrink-0">
+                  <div className="text-xs font-semibold uppercase tracking-wider text-[#B6B0A4]">
                     {isTr ? 'Harcanabilir Coin' : 'Spendable Coins'}
                   </div>
                   <div
                     data-testid="exchange-total-coins"
-                    className="font-mono-num text-xl sm:text-2xl font-bold text-[#ffd15c] inline-flex items-center gap-1.5 leading-tight"
+                    className="font-mono-num text-xl sm:text-2xl font-bold text-[#FFC461] inline-flex items-center gap-1.5 leading-tight"
                   >
                     <CoinIcon className="w-5 h-5 shrink-0" />
                     <span>{totalCoins.toLocaleString(isTr ? 'tr-TR' : 'en-US')}</span>
@@ -650,31 +650,31 @@ export function MarketModal({
                     <div
                       key={pack.id}
                       data-testid={`tl-pack-card-${pack.id}`}
-                      className={`rounded-lg bg-[#181c20] border p-3.5 sm:p-4 flex flex-col justify-between gap-3 ${
-                        canAfford ? 'border-[#6d5932]' : 'border-[#33363b]'
+                      className={`rounded-xl bg-[#20262D] border p-4 flex flex-col justify-between gap-3 ${
+                        canAfford ? 'border-[#FFC461]/45' : 'border-[#F4EFE6]/12'
                       }`}
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
                           <div className="flex items-center gap-2 flex-wrap">
-                            <h3 className="font-display text-lg sm:text-xl font-bold text-[#f6eedb] tracking-wide leading-tight">
+                            <h3 className="font-display text-lg sm:text-xl font-bold text-[#F4EFE6] tracking-wide leading-tight">
                               {label}
                             </h3>
                             {pack.bonusPct > 0 && (
-                              <span className="font-mono-num text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#143326] border border-[#44c995] text-[#78ffca]">
+                              <span className="font-mono-num text-xs font-bold px-2 py-0.5 rounded bg-[#15191E] border border-[#66D9C3]/50 text-[#66D9C3]">
                                 +%{pack.bonusPct} {isTr ? 'BONUS' : 'BONUS'}
                               </span>
                             )}
                           </div>
-                          <div className="mt-1.5 font-mono-num text-2xl sm:text-3xl font-extrabold text-[#62f0b8] leading-none">
+                          <div className="mt-1.5 font-mono-num text-2xl sm:text-3xl font-extrabold text-[#66D9C3] leading-none">
                             +{formatTl(pack.tlAmount)}
                           </div>
                         </div>
-                        <div className="px-2.5 py-1.5 rounded-md bg-[#111417] border border-[#403728] text-right shrink-0">
-                          <div className="text-[9px] uppercase tracking-wider text-[#a69a84]">
+                        <div className="px-2.5 py-1.5 rounded-lg bg-[#15191E] border border-[#F4EFE6]/12 text-right shrink-0">
+                          <div className="text-xs uppercase tracking-wider text-[#B6B0A4]">
                             {isTr ? 'Fiyat' : 'Cost'}
                           </div>
-                          <div className="font-mono-num text-sm font-bold text-[#ffd15c] inline-flex items-center gap-1">
+                          <div className="font-mono-num text-sm font-bold text-[#FFC461] inline-flex items-center gap-1">
                             <CoinIcon className="w-3.5 h-3.5 shrink-0" />
                             <span>{pack.coinCost.toLocaleString(isTr ? 'tr-TR' : 'en-US')}</span>
                           </div>
@@ -686,10 +686,10 @@ export function MarketModal({
                         data-testid={`buy-tl-pack-${pack.id}`}
                         disabled={!canAfford}
                         onTrigger={() => handleBuyTlPackageClick(pack.id, label)}
-                        className={`min-h-[42px] w-full px-4 py-1.5 rounded-md font-display text-sm sm:text-base font-bold tracking-wider uppercase border inline-flex items-center justify-center gap-2 whitespace-nowrap transition-all ${
+                        className={`min-h-[44px] w-full px-4 py-2 rounded-lg font-display text-sm sm:text-base font-bold tracking-wider uppercase border inline-flex items-center justify-center gap-2 whitespace-nowrap transition-all ${
                           canAfford
-                            ? 'bg-[#1c7555] hover:bg-[#238f68] active:scale-[0.98] border-[#66e8b8] text-[#f0fff9] cursor-pointer shadow-[0_4px_14px_rgba(40,180,125,0.22)]'
-                            : 'bg-[#202428] border-[#36332d] text-[#7f786d] cursor-not-allowed'
+                            ? 'bg-[#FFC461] hover:bg-[#FFD07A] active:scale-[0.98] border-[#FFE0A3] text-[#15191E] cursor-pointer'
+                            : 'bg-[#15191E] border-[#F4EFE6]/10 text-[#B6B0A4]/60 cursor-not-allowed'
                         }`}
                       >
                         <CoinIcon className="w-4 h-4 shrink-0" />
@@ -705,12 +705,12 @@ export function MarketModal({
               </div>
 
               {/* Convert All Coins Card */}
-              <div className="rounded-lg bg-[#161a1e] border border-[#47525e] p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="rounded-xl bg-[#20262D] border border-[#F4EFE6]/16 p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="min-w-0">
-                  <h3 className="font-display text-base sm:text-lg font-bold text-[#f5edd8] tracking-wide">
+                  <h3 className="font-display text-base sm:text-lg font-bold text-[#F4EFE6] tracking-wide">
                     {isTr ? "Tüm Coinleri TL'ye Çevir" : 'Convert All Coins to TL'}
                   </h3>
-                  <p className="mt-0.5 text-xs text-[#b5aa98] leading-snug">
+                  <p className="mt-0.5 text-xs text-[#B6B0A4] leading-snug">
                     {canConvertAll
                       ? isTr
                         ? `${convertAllSpendCoins.toLocaleString('tr-TR')} Coin harcanıp anında +${formatTl(convertAllTl)} bakiyene eklenir (artık coinler kasanda kalır).`
@@ -726,10 +726,10 @@ export function MarketModal({
                   data-testid="convert-all-coins-btn"
                   disabled={!canConvertAll}
                   onClick={handleConvertAllClick}
-                  className={`min-h-[42px] px-4 py-1.5 rounded-md font-display text-sm sm:text-base font-bold tracking-wider uppercase border inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0 transition-all ${
+                  className={`min-h-[44px] px-4 py-2 rounded-lg font-display text-sm sm:text-base font-bold tracking-wider uppercase border inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0 transition-all ${
                     canConvertAll
-                      ? 'bg-[#b87b1e] hover:bg-[#cf8c23] active:scale-[0.98] border-[#ffd86b] text-[#fff9e8] cursor-pointer'
-                      : 'bg-[#202428] border-[#36332d] text-[#7f786d] cursor-not-allowed'
+                      ? 'bg-[#FFC461] hover:bg-[#FFD07A] active:scale-[0.98] border-[#FFE0A3] text-[#15191E] cursor-pointer'
+                      : 'bg-[#15191E] border-[#F4EFE6]/10 text-[#B6B0A4]/60 cursor-not-allowed'
                   }`}
                 >
                   <ArrowRightLeft className="w-4 h-4 shrink-0" />
@@ -752,50 +752,50 @@ export function MarketModal({
               {/* +LV Crystal Card */}
               <div
                 data-testid="market-product-lv_crystal"
-                className="rounded-lg bg-gradient-to-br from-[#14202c] via-[#171c26] to-[#1e1729] border-2 border-[#4ea8de] p-4 flex flex-col justify-between gap-3.5 shadow-[0_10px_28px_rgba(32,120,180,0.22)]"
+                className="rounded-xl bg-[#20262D] border border-[#66D9C3]/55 p-4 flex flex-col justify-between gap-3.5"
               >
                 <div className="flex items-start gap-3">
-                  <div className="w-14 h-14 rounded-lg bg-gradient-to-br from-[#163b52] to-[#341f57] border-2 border-[#72e6ff] flex flex-col items-center justify-center shrink-0 shadow-[0_0_18px_rgba(114,230,255,0.35)]">
-                    <Gem className="w-6 h-6 text-[#7ef0ff]" />
-                    <span className="font-display text-[11px] font-extrabold tracking-wider text-white leading-none mt-0.5">
+                  <div className="w-14 h-14 rounded-lg bg-[#15191E] border border-[#66D9C3]/65 flex flex-col items-center justify-center shrink-0">
+                    <Gem className="w-6 h-6 text-[#66D9C3]" />
+                    <span className="font-display text-xs font-extrabold tracking-wider text-[#F4EFE6] leading-none mt-0.5">
                       +LV
                     </span>
                   </div>
                   <div className="min-w-0 flex-1">
                     <div className="flex items-baseline justify-between gap-2">
-                      <h3 className="font-display text-lg sm:text-xl font-bold text-[#e8fbff] tracking-wide leading-tight">
+                      <h3 className="font-display text-lg sm:text-xl font-bold text-[#F4EFE6] tracking-wide leading-tight">
                         {isTr ? crystalSpec.nameTr : crystalSpec.nameEn}
                       </h3>
-                      <span className="font-mono-num text-sm sm:text-base font-bold text-[#7ef0ff] shrink-0">
+                      <span className="font-mono-num text-sm sm:text-base font-bold text-[#66D9C3] shrink-0">
                         {formatTl(LV_CRYSTAL_PRICE_TL)}
                       </span>
                     </div>
-                    <p className="mt-1 text-xs text-[#cde3f2] leading-relaxed">
+                    <p className="mt-1 text-xs text-[#F4EFE6]/90 leading-relaxed">
                       {isTr ? crystalSpec.shortDescTr : crystalSpec.shortDescEn}
                     </p>
-                    <p className="mt-1 text-[11px] text-[#95b5cc] leading-relaxed">
+                    <p className="mt-1 text-xs text-[#B6B0A4] leading-relaxed">
                       {isTr ? crystalSpec.detailTr : crystalSpec.detailEn}
                     </p>
                   </div>
                 </div>
 
-                <div className="rounded bg-[#0f161f]/80 border border-[#2d455e] px-2.5 py-1.5 text-[11px] text-[#bfe3ff] flex flex-wrap items-center justify-between gap-1.5">
-                  <span className="font-bold text-[#7ef0ff]">
+                <div className="rounded-lg bg-[#15191E] border border-[#F4EFE6]/12 px-3 py-2 text-xs text-[#F4EFE6] flex flex-wrap items-center justify-between gap-1.5">
+                  <span className="font-bold text-[#66D9C3]">
                     Lv.{currentLevel} → Lv.{currentLevel + 1}
                   </span>
-                  <span className="font-mono-num text-[#d8efff]">
+                  <span className="font-mono-num text-[#B6B0A4]">
                     +{nextLevelBonus.bonusMaxHp} HP · +%{nextLevelBonus.bonusDamagePct}{' '}
                     {isTr ? 'Hasar' : 'DMG'} · +{nextLevelBonus.startingCoins}{' '}
                     {isTr ? 'Altın' : 'Gold'}
                   </span>
                 </div>
 
-                <div className="flex items-center justify-between gap-3 pt-2.5 border-t border-[#29394a]">
-                  <div className="text-xs text-[#a9c7de]">
+                <div className="flex items-center justify-between gap-3 pt-2.5 border-t border-[#F4EFE6]/12">
+                  <div className="text-xs text-[#B6B0A4]">
                     {isTr ? 'Seviye:' : 'Level:'}{' '}
                     <span
                       data-testid="market-lv-crystal-level"
-                      className="font-mono-num font-bold text-[#e8fbff]"
+                      className="font-mono-num font-bold text-[#F4EFE6]"
                     >
                       Lv.{currentLevel} · ∞
                     </span>
@@ -806,10 +806,10 @@ export function MarketModal({
                     data-testid="buy-product-lv_crystal"
                     disabled={!canAffordCrystal}
                     onTrigger={handleBuyCrystalClick}
-                    className={`min-h-[40px] px-3.5 sm:px-4 py-1.5 rounded-md font-display text-sm sm:text-base font-bold tracking-wider uppercase border whitespace-nowrap inline-flex items-center gap-1.5 transition-all ${
+                    className={`min-h-[44px] px-4 py-2 rounded-lg font-display text-sm sm:text-base font-bold tracking-wider uppercase border whitespace-nowrap inline-flex items-center gap-1.5 transition-all ${
                       canAffordCrystal
-                        ? 'bg-gradient-to-r from-[#1778a3] to-[#4f46b8] hover:from-[#1d8ec0] hover:to-[#5f55d4] active:scale-[0.98] border-[#82f0ff] text-white cursor-pointer shadow-[0_4px_14px_rgba(90,210,255,0.28)]'
-                        : 'bg-[#202428] border-[#36332d] text-[#7f786d] cursor-not-allowed'
+                        ? 'bg-[#FFC461] hover:bg-[#FFD07A] active:scale-[0.98] border-[#FFE0A3] text-[#15191E] cursor-pointer'
+                        : 'bg-[#15191E] border-[#F4EFE6]/10 text-[#B6B0A4]/60 cursor-not-allowed'
                     }`}
                   >
                     <Gem className="w-4 h-4 shrink-0" />
@@ -832,36 +832,36 @@ export function MarketModal({
                 return (
                   <div
                     data-testid="market-product-extra_life"
-                    className="rounded-lg bg-[#191d21] border border-[#4a4134] p-4 flex flex-col justify-between gap-3.5 shadow-md"
+                    className="rounded-xl bg-[#20262D] border border-[#F4EFE6]/16 p-4 flex flex-col justify-between gap-3.5"
                   >
                     <div className="flex items-start gap-3">
-                      <div className="w-14 h-14 rounded-lg bg-[#291519] border border-[#963641] flex items-center justify-center shrink-0">
-                        <Heart className="w-7 h-7 text-[#f25263] fill-current" />
+                      <div className="w-14 h-14 rounded-lg bg-[#15191E] border border-[#FF7465]/50 flex items-center justify-center shrink-0">
+                        <Heart className="w-7 h-7 text-[#FF7465] fill-current" />
                       </div>
                       <div className="min-w-0 flex-1">
                         <div className="flex items-baseline justify-between gap-2">
-                          <h3 className="font-display text-lg sm:text-xl font-bold text-[#f6eedb] tracking-wide leading-tight">
+                          <h3 className="font-display text-lg sm:text-xl font-bold text-[#F4EFE6] tracking-wide leading-tight">
                             {name}
                           </h3>
-                          <span className="font-mono-num text-sm sm:text-base font-bold text-[#62f0b8] shrink-0">
+                          <span className="font-mono-num text-sm sm:text-base font-bold text-[#66D9C3] shrink-0">
                             {formatTl(extraLifeSpec.priceTl)}
                           </span>
                         </div>
-                        <p className="mt-1 text-xs text-[#cfc6b6] leading-relaxed">
+                        <p className="mt-1 text-xs text-[#F4EFE6]/90 leading-relaxed">
                           {isTr ? extraLifeSpec.shortDescTr : extraLifeSpec.shortDescEn}
                         </p>
-                        <p className="mt-1 text-[11px] text-[#9b9180] leading-relaxed">
+                        <p className="mt-1 text-xs text-[#B6B0A4] leading-relaxed">
                           {isTr ? extraLifeSpec.detailTr : extraLifeSpec.detailEn}
                         </p>
                       </div>
                     </div>
 
-                    <div className="flex items-center justify-between gap-3 pt-2.5 border-t border-[#2b2924]">
-                      <div className="text-xs text-[#bfb5a3]">
+                    <div className="flex items-center justify-between gap-3 pt-2.5 border-t border-[#F4EFE6]/12">
+                      <div className="text-xs text-[#B6B0A4]">
                         {isTr ? 'Stok:' : 'Stock:'}{' '}
                         <span
                           data-testid="market-extra-lives-stock"
-                          className="font-mono-num font-bold text-[#f5edd8]"
+                          className="font-mono-num font-bold text-[#F4EFE6]"
                         >
                           {stock}/{extraLifeSpec.maxStock}
                         </span>
@@ -872,10 +872,10 @@ export function MarketModal({
                         data-testid="buy-product-extra_life"
                         disabled={!canAfford}
                         onTrigger={() => handleBuyProductClick('extra_life', name)}
-                        className={`min-h-[40px] px-3.5 sm:px-4 py-1.5 rounded-md font-display text-sm sm:text-base font-bold tracking-wider uppercase border whitespace-nowrap transition-all ${
+                        className={`min-h-[44px] px-4 py-2 rounded-lg font-display text-sm sm:text-base font-bold tracking-wider uppercase border whitespace-nowrap transition-all ${
                           canAfford
-                            ? 'bg-[#1c7555] hover:bg-[#238f68] active:scale-[0.98] border-[#66e8b8] text-[#f0fff9] cursor-pointer'
-                            : 'bg-[#202428] border-[#36332d] text-[#7f786d] cursor-not-allowed'
+                            ? 'bg-[#FFC461] hover:bg-[#FFD07A] active:scale-[0.98] border-[#FFE0A3] text-[#15191E] cursor-pointer'
+                            : 'bg-[#15191E] border-[#F4EFE6]/10 text-[#B6B0A4]/60 cursor-not-allowed'
                         }`}
                       >
                         {atMax
@@ -892,10 +892,10 @@ export function MarketModal({
               })()}
 
               {/* Quick Navigation Banner to Weapons & Outfits */}
-              <div className="md:col-span-2 rounded-lg bg-[#15181b] border border-[#343028] p-3.5 flex flex-wrap items-center justify-between gap-3">
+              <div className="md:col-span-2 rounded-xl bg-[#20262D] border border-[#F4EFE6]/12 p-3.5 flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <Sparkles className="w-4 h-4 text-[#f2b35e] shrink-0" />
-                  <p className="text-xs text-[#bfb5a3] leading-snug">
+                  <Sparkles className="w-4 h-4 text-[#FFC461] shrink-0" />
+                  <p className="text-xs text-[#B6B0A4] leading-snug">
                     {isTr
                       ? 'Silahlar ve Kıyafetler sekmelerinden her ekipmanı TL ile kalıcı olarak ayrı ayrı geliştirebilirsin.'
                       : 'Upgrade every weapon and outfit permanently using TL in the Weapons and Outfits tabs.'}
@@ -908,7 +908,7 @@ export function MarketModal({
                       setTab('weapons');
                       setFeedback(null);
                     }}
-                    className="min-h-[34px] px-3 rounded bg-[#261f16] hover:bg-[#342a1d] border border-[#8a6536] text-[#ffdca8] font-display text-xs font-bold tracking-wider uppercase cursor-pointer"
+                    className="min-h-[44px] px-3.5 rounded-lg bg-[#15191E] hover:bg-[#2B333D] border border-[#FFC461]/45 text-[#FFC461] font-display text-xs sm:text-sm font-bold tracking-wider uppercase cursor-pointer transition-colors"
                   >
                     {isTr ? 'Silah Geliştir' : 'Weapons'}
                   </button>
@@ -918,7 +918,7 @@ export function MarketModal({
                       setTab('outfits');
                       setFeedback(null);
                     }}
-                    className="min-h-[34px] px-3 rounded bg-[#18232b] hover:bg-[#20303b] border border-[#427094] text-[#c2e7ff] font-display text-xs font-bold tracking-wider uppercase cursor-pointer"
+                    className="min-h-[44px] px-3.5 rounded-lg bg-[#15191E] hover:bg-[#2B333D] border border-[#66D9C3]/45 text-[#66D9C3] font-display text-xs sm:text-sm font-bold tracking-wider uppercase cursor-pointer transition-colors"
                   >
                     {isTr ? 'Kıyafet Geliştir' : 'Outfits'}
                   </button>
@@ -929,7 +929,7 @@ export function MarketModal({
 
           {tab === 'weapons' && (
             <div className="flex flex-col gap-3">
-              <div className="text-xs text-[#bfb5a3] bg-[#171a1d] border border-[#2f2b24] rounded-md px-3 py-2">
+              <div className="text-xs text-[#B6B0A4] bg-[#20262D] border border-[#F4EFE6]/12 rounded-lg px-3.5 py-2.5">
                 {isTr
                   ? 'Marketten alınan silah geliştirmeleri kalıcıdır — her yeni oyuna yükselttiğin seviyeyle başlarsın.'
                   : 'Weapon upgrades purchased in the Market are permanent and carry into every new run.'}
@@ -952,12 +952,12 @@ export function MarketModal({
                     <div
                       key={spec.id}
                       data-testid={`market-weapon-card-${spec.id}`}
-                      className={`rounded-lg bg-[#181c20] border p-3 flex flex-col justify-between gap-2.5 ${
-                        unlocked ? 'border-[#574934]' : 'border-[#33363b]'
+                      className={`rounded-xl bg-[#20262D] border p-3.5 flex flex-col justify-between gap-3 ${
+                        unlocked ? 'border-[#FFC461]/35' : 'border-[#F4EFE6]/12'
                       }`}
                     >
                       <div className="flex items-center gap-3">
-                        <div className="w-14 h-14 rounded-md bg-[#101316] border border-[#3a342a] flex items-center justify-center p-1.5 shrink-0">
+                        <div className="w-14 h-14 rounded-lg bg-[#15191E] border border-[#F4EFE6]/12 flex items-center justify-center p-1.5 shrink-0">
                           <img
                             src={spec.imageUrl}
                             alt={name}
@@ -967,15 +967,15 @@ export function MarketModal({
                         </div>
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center justify-between gap-1.5">
-                            <h3 className="font-display text-base sm:text-lg font-bold text-[#f6eedb] leading-tight truncate">
+                            <h3 className="font-display text-base sm:text-lg font-bold text-[#F4EFE6] leading-tight truncate">
                               {name}
                             </h3>
                             <span
                               data-testid={`market-weapon-level-${spec.id}`}
-                              className={`font-mono-num text-[11px] font-bold px-1.5 py-0.5 rounded shrink-0 ${
+                              className={`font-mono-num text-xs font-bold px-2 py-0.5 rounded shrink-0 ${
                                 unlocked
-                                  ? 'bg-[#2a2115] border border-[#8a6534] text-[#ffd48a]'
-                                  : 'bg-[#1e2126] border border-[#3c4047] text-[#9b968c]'
+                                  ? 'bg-[#15191E] border border-[#FFC461]/45 text-[#FFC461]'
+                                  : 'bg-[#15191E] border border-[#F4EFE6]/12 text-[#B6B0A4]'
                               }`}
                             >
                               {unlocked
@@ -985,14 +985,14 @@ export function MarketModal({
                                   : 'Locked'}
                             </span>
                           </div>
-                          <p className="text-[11px] text-[#aea493] leading-snug mt-0.5 line-clamp-1">
+                          <p className="text-xs text-[#B6B0A4] leading-snug mt-0.5 line-clamp-1">
                             {isTr ? spec.descTr : spec.descEn}
                           </p>
-                          <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-mono-num text-[#dfd4c0]">
+                          <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs font-mono-num text-[#F4EFE6]/85">
                             <span>
                               {isTr ? 'Hasar' : 'DMG'}: <strong>{stats.damage}</strong>
                               {nextStats && unlocked && nextStats.damage > stats.damage && (
-                                <span className="text-[#62f0b8]"> → {nextStats.damage}</span>
+                                <span className="text-[#66D9C3]"> → {nextStats.damage}</span>
                               )}
                             </span>
                             <span>·</span>
@@ -1004,7 +1004,7 @@ export function MarketModal({
                             {stats.pierce > 1 && (
                               <>
                                 <span>·</span>
-                                <span className="text-[#8be9fd]">
+                                <span className="text-[#66D9C3]">
                                   {isTr ? 'Delme' : 'Pierce'} {stats.pierce}
                                 </span>
                               </>
@@ -1013,8 +1013,8 @@ export function MarketModal({
                         </div>
                       </div>
 
-                      <div className="pt-2 border-t border-[#292722] flex items-center justify-between gap-2">
-                        <span className="text-[11px] font-mono-num font-bold text-[#62f0b8]">
+                      <div className="pt-2.5 border-t border-[#F4EFE6]/12 flex items-center justify-between gap-2">
+                        <span className="text-xs font-mono-num font-bold text-[#66D9C3]">
                           {atMax ? (isTr ? 'MAKSİMUM' : 'MAXED') : formatTl(priceTl)}
                         </span>
                         <HoldRepeatButton
@@ -1022,12 +1022,10 @@ export function MarketModal({
                           data-testid={`buy-market-weapon-${spec.id}`}
                           disabled={!canAfford}
                           onTrigger={() => handleBuyWeaponClick(spec.id, name)}
-                          className={`min-h-[36px] px-3 py-1 rounded-md font-display text-xs sm:text-sm font-bold tracking-wider uppercase border inline-flex items-center gap-1.5 whitespace-nowrap transition-all ${
+                          className={`min-h-[44px] px-3.5 py-1.5 rounded-lg font-display text-xs sm:text-sm font-bold tracking-wider uppercase border inline-flex items-center gap-1.5 whitespace-nowrap transition-all ${
                             canAfford
-                              ? unlocked
-                                ? 'bg-[#b85a24] hover:bg-[#cf672b] active:scale-[0.98] border-[#f5b461] text-[#fff8ed] cursor-pointer'
-                                : 'bg-[#1c7555] hover:bg-[#238f68] active:scale-[0.98] border-[#66e8b8] text-[#f0fff9] cursor-pointer'
-                              : 'bg-[#202428] border-[#36332d] text-[#7f786d] cursor-not-allowed'
+                              ? 'bg-[#FFC461] hover:bg-[#FFD07A] active:scale-[0.98] border-[#FFE0A3] text-[#15191E] cursor-pointer'
+                              : 'bg-[#15191E] border-[#F4EFE6]/10 text-[#B6B0A4]/60 cursor-not-allowed'
                           }`}
                         >
                           {atMax ? (
@@ -1065,7 +1063,7 @@ export function MarketModal({
 
           {tab === 'outfits' && (
             <div className="flex flex-col gap-3">
-              <div className="text-xs text-[#bfb5a3] bg-[#171a1d] border border-[#2f2b24] rounded-md px-3 py-2">
+              <div className="text-xs text-[#B6B0A4] bg-[#20262D] border border-[#F4EFE6]/12 rounded-lg px-3.5 py-2.5">
                 {isTr
                   ? 'Marketten geliştirilen kıyafetler kalıcı olarak güçlenir ve tüm yeni oyunlara daha yüksek Can, Kalkan ve Zırhla başlarsın.'
                   : 'Outfits upgraded in the Market permanently keep their enhanced HP, Shield, Armor, and Speed across all runs.'}
@@ -1085,11 +1083,11 @@ export function MarketModal({
                     <div
                       key={spec.id}
                       data-testid={`market-outfit-card-${spec.id}`}
-                      className="rounded-lg bg-[#181c20] border border-[#384959] p-3 flex flex-col justify-between gap-2.5"
+                      className="rounded-xl bg-[#20262D] border border-[#F4EFE6]/14 p-3.5 flex flex-col justify-between gap-3"
                     >
                       <div className="flex items-center gap-3">
                         <div
-                          className="w-14 h-14 rounded-md bg-[#101316] border flex items-center justify-center p-1 shrink-0"
+                          className="w-14 h-14 rounded-lg bg-[#15191E] border flex items-center justify-center p-1 shrink-0"
                           style={{ borderColor: spec.trimHex }}
                         >
                           <img
@@ -1101,21 +1099,21 @@ export function MarketModal({
                         </div>
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center justify-between gap-1.5">
-                            <h3 className="font-display text-base sm:text-lg font-bold text-[#f6eedb] leading-tight truncate">
+                            <h3 className="font-display text-base sm:text-lg font-bold text-[#F4EFE6] leading-tight truncate">
                               {name}
                             </h3>
                             <span
                               data-testid={`market-outfit-level-${spec.id}`}
-                              className="font-mono-num text-[11px] font-bold px-1.5 py-0.5 rounded bg-[#182530] border border-[#4a7da3] text-[#a8e2ff] shrink-0"
+                              className="font-mono-num text-xs font-bold px-2 py-0.5 rounded bg-[#15191E] border border-[#66D9C3]/40 text-[#66D9C3] shrink-0"
                             >
                               Sv.{lv}/{MAX_OUTFIT_UPGRADE_LEVEL}
                             </span>
                           </div>
-                          <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-mono-num text-[#d8e6f0]">
+                          <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs font-mono-num text-[#F4EFE6]/85">
                             <span>
                               +{stats.bonusHp}
                               {nextStats && (
-                                <span className="text-[#62f0b8]">→{nextStats.bonusHp}</span>
+                                <span className="text-[#66D9C3]">→{nextStats.bonusHp}</span>
                               )}{' '}
                               HP
                             </span>
@@ -1123,7 +1121,7 @@ export function MarketModal({
                             <span>
                               +{stats.bonusShield}
                               {nextStats && (
-                                <span className="text-[#62f0b8]">→{nextStats.bonusShield}</span>
+                                <span className="text-[#66D9C3]">→{nextStats.bonusShield}</span>
                               )}{' '}
                               {isTr ? 'Klk' : 'Shd'}
                             </span>
@@ -1131,17 +1129,17 @@ export function MarketModal({
                             <span>
                               +%{Math.round(stats.bonusArmor * 100)}
                               {nextStats && (
-                                <span className="text-[#62f0b8]">
+                                <span className="text-[#66D9C3]">
                                   →{Math.round(nextStats.bonusArmor * 100)}%
                                 </span>
                               )}{' '}
                               {isTr ? 'Zırh' : 'Arm'}
                             </span>
                           </div>
-                          <div className="mt-0.5 text-[10px] text-[#9eb2c2]">
+                          <div className="mt-0.5 text-xs text-[#B6B0A4]">
                             {isTr ? 'Hız' : 'Speed'}: +%{stats.bonusSpeedPct}
                             {lv > 1 && (
-                              <span className="ml-1.5 text-[#62f0b8] font-semibold">
+                              <span className="ml-1.5 text-[#66D9C3] font-semibold">
                                 · {isTr ? 'Kalıcı Açık' : 'Unlocked'}
                               </span>
                             )}
@@ -1149,8 +1147,8 @@ export function MarketModal({
                         </div>
                       </div>
 
-                      <div className="pt-2 border-t border-[#262d34] flex items-center justify-between gap-2">
-                        <span className="text-[11px] font-mono-num font-bold text-[#62f0b8]">
+                      <div className="pt-2.5 border-t border-[#F4EFE6]/12 flex items-center justify-between gap-2">
+                        <span className="text-xs font-mono-num font-bold text-[#66D9C3]">
                           {atMax ? (isTr ? 'MAKSİMUM' : 'MAXED') : formatTl(priceTl)}
                         </span>
                         <HoldRepeatButton
@@ -1158,10 +1156,10 @@ export function MarketModal({
                           data-testid={`buy-market-outfit-${spec.id}`}
                           disabled={!canAfford}
                           onTrigger={() => handleBuyOutfitClick(spec.id, name)}
-                          className={`min-h-[36px] px-3 py-1 rounded-md font-display text-xs sm:text-sm font-bold tracking-wider uppercase border inline-flex items-center gap-1.5 whitespace-nowrap transition-all ${
+                          className={`min-h-[44px] px-3.5 py-1.5 rounded-lg font-display text-xs sm:text-sm font-bold tracking-wider uppercase border inline-flex items-center gap-1.5 whitespace-nowrap transition-all ${
                             canAfford
-                              ? 'bg-[#21648f] hover:bg-[#2a79ab] active:scale-[0.98] border-[#78ccff] text-[#f0faff] cursor-pointer'
-                              : 'bg-[#202428] border-[#36332d] text-[#7f786d] cursor-not-allowed'
+                              ? 'bg-[#FFC461] hover:bg-[#FFD07A] active:scale-[0.98] border-[#FFE0A3] text-[#15191E] cursor-pointer'
+                              : 'bg-[#15191E] border-[#F4EFE6]/10 text-[#B6B0A4]/60 cursor-not-allowed'
                           }`}
                         >
                           {atMax ? (
@@ -1190,7 +1188,7 @@ export function MarketModal({
 
           {tab === 'maps' && (
             <div className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2 pb-1 border-b border-[#292620]">
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#F4EFE6]/12">
                 <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label={isTr ? 'Harita Kategorisi' : 'Map Category'}>
                   <button
                     type="button"
@@ -1198,10 +1196,10 @@ export function MarketModal({
                     aria-selected={mapRealmFilter === 'all'}
                     data-testid="market-maps-filter-all"
                     onClick={() => setMapRealmFilter('all')}
-                    className={`min-h-[34px] px-3 py-1 rounded-md font-display text-xs sm:text-sm font-bold tracking-wider uppercase border cursor-pointer transition-colors ${
+                    className={`min-h-[44px] px-3.5 py-1.5 rounded-lg font-display text-xs sm:text-sm font-bold tracking-wider uppercase border cursor-pointer transition-colors ${
                       mapRealmFilter === 'all'
-                        ? 'bg-[#2a2319] border-[#e8b454] text-[#fff3d6]'
-                        : 'bg-[#171b1f] border-[#343029] text-[#b5aa98] hover:border-[#695c48]'
+                        ? 'bg-[#20262D] border-[#FFC461] text-[#FFC461]'
+                        : 'bg-transparent border-[#F4EFE6]/12 text-[#B6B0A4] hover:text-[#F4EFE6] hover:border-[#F4EFE6]/30'
                     }`}
                   >
                     {isTr ? `Tümü (${paidMaps.length})` : `All (${paidMaps.length})`}
@@ -1212,13 +1210,13 @@ export function MarketModal({
                     aria-selected={mapRealmFilter === 'wilderness'}
                     data-testid="market-maps-filter-wilderness"
                     onClick={() => setMapRealmFilter('wilderness')}
-                    className={`min-h-[34px] px-3 py-1 rounded-md font-display text-xs sm:text-sm font-bold tracking-wider uppercase border inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                    className={`min-h-[44px] px-3.5 py-1.5 rounded-lg font-display text-xs sm:text-sm font-bold tracking-wider uppercase border inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
                       mapRealmFilter === 'wilderness'
-                        ? 'bg-[#122925] border-[#5ee0b2] text-[#e4fff5]'
-                        : 'bg-[#171b1f] border-[#343029] text-[#b5aa98] hover:border-[#4c967a]'
+                        ? 'bg-[#20262D] border-[#66D9C3] text-[#66D9C3]'
+                        : 'bg-transparent border-[#F4EFE6]/12 text-[#B6B0A4] hover:text-[#F4EFE6] hover:border-[#66D9C3]/40'
                     }`}
                   >
-                    <Sparkles className="w-3.5 h-3.5 text-[#62f0b8] shrink-0" />
+                    <Sparkles className="w-3.5 h-3.5 text-[#66D9C3] shrink-0" />
                     <span>
                       {isTr ? `Yeni Vahşi Dünyalar (${wildernessPaidCount})` : `New Wilderness Worlds (${wildernessPaidCount})`}
                     </span>
@@ -1229,16 +1227,16 @@ export function MarketModal({
                     aria-selected={mapRealmFilter === 'urban'}
                     data-testid="market-maps-filter-urban"
                     onClick={() => setMapRealmFilter('urban')}
-                    className={`min-h-[34px] px-3 py-1 rounded-md font-display text-xs sm:text-sm font-bold tracking-wider uppercase border cursor-pointer transition-colors ${
+                    className={`min-h-[44px] px-3.5 py-1.5 rounded-lg font-display text-xs sm:text-sm font-bold tracking-wider uppercase border cursor-pointer transition-colors ${
                       mapRealmFilter === 'urban'
-                        ? 'bg-[#26201a] border-[#d69752] text-[#fff1de]'
-                        : 'bg-[#171b1f] border-[#343029] text-[#b5aa98] hover:border-[#695c48]'
+                        ? 'bg-[#20262D] border-[#FFC461] text-[#FFC461]'
+                        : 'bg-transparent border-[#F4EFE6]/12 text-[#B6B0A4] hover:text-[#F4EFE6] hover:border-[#F4EFE6]/30'
                     }`}
                   >
                     {isTr ? `Şehir (${urbanPaidCount})` : `Urban (${urbanPaidCount})`}
                   </button>
                 </div>
-                <span className="text-[11px] text-[#b5aa98]">
+                <span className="text-xs text-[#B6B0A4]">
                   {isTr
                     ? 'Her dünya kalıcı olarak açılır ve kendine özgü sistemler sunar.'
                     : 'Every world unlocks permanently with its own combat mechanics.'}
@@ -1257,12 +1255,12 @@ export function MarketModal({
                     <div
                       key={m.id}
                       data-testid={`market-map-card-${m.id}`}
-                      className={`rounded-lg overflow-hidden border flex flex-col justify-between bg-[#181c20] ${
+                      className={`rounded-xl overflow-hidden border flex flex-col justify-between bg-[#20262D] ${
                         unlocked
-                          ? 'border-[#3d8f70]'
+                          ? 'border-[#66D9C3]/60'
                           : isWilderness
-                            ? 'border-[#335356]'
-                            : 'border-[#453d32]'
+                            ? 'border-[#66D9C3]/30'
+                            : 'border-[#F4EFE6]/14'
                       }`}
                     >
                       <div>
@@ -1283,48 +1281,48 @@ export function MarketModal({
                               draggable={false}
                             />
                           )}
-                          <div className="absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-[#121518] via-[#121518]/75 to-transparent" />
+                          <div className="absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-[#15191E] via-[#15191E]/75 to-transparent" />
                           <div className="absolute bottom-2.5 left-3 right-3 flex items-end justify-between gap-2">
                             <div className="min-w-0">
                               <div
-                                className="text-[10px] font-bold uppercase tracking-widest"
-                                style={{ color: isWilderness ? m.palette.ambientSparkColor : '#f2b35e' }}
+                                className="text-xs font-bold uppercase tracking-widest"
+                                style={{ color: isWilderness ? m.palette.ambientSparkColor : '#FFC461' }}
                               >
                                 {isTr ? m.difficultyLabelTr : m.difficultyLabelEn}
                               </div>
-                              <h3 className="font-display text-xl font-bold text-[#f7efe0] leading-tight truncate">
+                              <h3 className="font-display text-xl font-bold text-[#F4EFE6] leading-tight truncate">
                                 {name}
                               </h3>
                             </div>
-                            <span className="font-mono-num text-sm font-bold text-[#62f0b8] shrink-0">
+                            <span className="font-mono-num text-sm font-bold text-[#66D9C3] shrink-0">
                               {unlocked ? (isTr ? 'AÇIK' : 'OWNED') : formatTl(m.priceTl)}
                             </span>
                           </div>
                         </div>
 
                         <div className="p-3.5">
-                          <p className="text-xs text-[#c7beae] leading-snug">
+                          <p className="text-xs text-[#B6B0A4] leading-snug">
                             {isTr ? m.subtitleTr : m.subtitleEn}
                           </p>
                           {isWilderness && (
                             <div
-                              className="mt-2.5 pl-2.5 py-1.5 pr-2 bg-[#10161b]/90 border-l-2 rounded-r"
+                              className="mt-2.5 pl-2.5 py-1.5 pr-2 bg-[#15191E]/90 border-l-2 rounded-r"
                               style={{ borderLeftColor: m.palette.ambientSparkColor }}
                             >
                               <div
-                                className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide"
+                                className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide"
                                 style={{ color: m.palette.ambientSparkColor }}
                               >
-                                <Sparkles className="w-3 h-3 shrink-0" />
+                                <Sparkles className="w-3.5 h-3.5 shrink-0" />
                                 <span className="truncate">{isTr ? m.systemNameTr : m.systemNameEn}</span>
                               </div>
-                              <p className="mt-0.5 text-[11px] text-[#d9d2c4] leading-snug">
+                              <p className="mt-0.5 text-xs text-[#F4EFE6]/85 leading-snug">
                                 {isTr ? m.systemDescTr : m.systemDescEn}
                               </p>
                             </div>
                           )}
-                          <div className="mt-2.5 text-[11px] font-mono-num text-[#e6d7bd] flex flex-wrap items-center gap-x-2 gap-y-1">
-                            <span className="text-[#ffae66]">
+                          <div className="mt-2.5 text-xs font-mono-num text-[#F4EFE6]/85 flex flex-wrap items-center gap-x-2 gap-y-1">
+                            <span className="text-[#FFC461]">
                               {isTr ? 'Doğma' : 'Spawn'}{' '}
                               {m.spawnRateMult <= 1 ? 'Normal' : `×${m.spawnRateMult.toFixed(2)}`}
                             </span>
@@ -1337,20 +1335,20 @@ export function MarketModal({
                               {isTr ? 'Can' : 'HP'} ×{m.zombieHpMult.toFixed(2)}
                             </span>
                             <span aria-hidden="true">·</span>
-                            <span className="text-[#f5c851]">
+                            <span className="text-[#66D9C3]">
                               {isTr ? 'Ödül' : 'Bonus'} +%{m.rewardBonusPct}
                             </span>
                           </div>
                         </div>
                       </div>
 
-                      <div className="px-3.5 pb-3.5 pt-2 border-t border-[#292620] flex items-center justify-between gap-2">
+                      <div className="px-3.5 pb-3.5 pt-2.5 border-t border-[#F4EFE6]/12 flex items-center justify-between gap-2">
                         {unlocked ? (
                           <button
                             type="button"
                             data-testid={`market-select-map-${m.id}`}
                             onClick={() => onSelectMapAndClose(m.id)}
-                            className="w-full min-h-[40px] px-4 py-1.5 rounded-md bg-[#1f6b51] hover:bg-[#278263] border border-[#62e6b0] text-[#ebfff7] font-display text-base font-bold tracking-wider uppercase inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
+                            className="w-full min-h-[44px] px-4 py-2 rounded-lg bg-[#15191E] hover:bg-[#2B333D] border border-[#66D9C3]/65 text-[#66D9C3] font-display text-base font-bold tracking-wider uppercase inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors"
                           >
                             <Check className="w-4 h-4 shrink-0" />
                             <span>
@@ -1369,10 +1367,10 @@ export function MarketModal({
                             data-testid={`buy-map-${m.id}`}
                             disabled={!canAfford}
                             onTrigger={() => handleBuyMapClick(m.id, name)}
-                            className={`w-full min-h-[40px] px-4 py-1.5 rounded-md font-display text-base font-bold tracking-wider uppercase border inline-flex items-center justify-center gap-2 whitespace-nowrap transition-all ${
+                            className={`w-full min-h-[44px] px-4 py-2 rounded-lg font-display text-base font-bold tracking-wider uppercase border inline-flex items-center justify-center gap-2 whitespace-nowrap transition-all ${
                               canAfford
-                                ? 'bg-[#c95628] hover:bg-[#db6432] active:scale-[0.98] border-[#f09e54] text-[#fff6ea] cursor-pointer'
-                                : 'bg-[#202428] border-[#36332d] text-[#847c70] cursor-not-allowed'
+                                ? 'bg-[#FFC461] hover:bg-[#FFD07A] active:scale-[0.98] border-[#FFE0A3] text-[#15191E] cursor-pointer'
+                                : 'bg-[#15191E] border-[#F4EFE6]/10 text-[#B6B0A4]/60 cursor-not-allowed'
                             }`}
                           >
                             <Lock className="w-3.5 h-3.5 shrink-0" />
@@ -1394,24 +1392,24 @@ export function MarketModal({
           {tab === 'vehicles' && (
             <div className="space-y-4" data-testid="market-vehicles-panel">
               {/* Fleet Bonus Summary Bar */}
-              <div className="rounded-md p-3 sm:p-4 bg-[#101316] border border-[#3a3328] flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div className="rounded-xl p-3.5 sm:p-4 bg-[#20262D] border border-[#F4EFE6]/14 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div>
-                  <div className="font-display text-base sm:text-lg font-bold text-[#f7eedc] flex items-center gap-2">
-                    <Wrench className="w-4 h-4 text-[#f2a854] shrink-0" />
+                  <div className="font-display text-base sm:text-lg font-bold text-[#F4EFE6] flex items-center gap-2">
+                    <Wrench className="w-4 h-4 text-[#FFC461] shrink-0" />
                     <span>
                       {isTr
                         ? 'Araç Garajı · Kalıcı TL Geliştirmeleri'
                         : 'Vehicle Garage · Permanent TL Upgrades'}
                     </span>
                   </div>
-                  <p className="text-xs text-[#a89e8c] mt-0.5">
+                  <p className="text-xs text-[#B6B0A4] mt-0.5">
                     {isTr
                       ? 'Burada yaptığın geliştirmeler haritada bulduğun tüm 15 sürülebilir araca kalıcı olarak uygulanır.'
                       : 'Upgrades purchased here permanently enhance all 15 drivable vehicles you find on the map.'}
                   </p>
                 </div>
-                <div className="font-mono-num tabular-nums text-xs text-[#d6cbb8] flex flex-wrap items-center gap-x-2 gap-y-0.5 shrink-0">
-                  <span className="text-[#70f2bc] font-bold">
+                <div className="font-mono-num tabular-nums text-xs text-[#F4EFE6]/85 flex flex-wrap items-center gap-x-2 gap-y-0.5 shrink-0">
+                  <span className="text-[#66D9C3] font-bold">
                     {isTr
                       ? `Sv.${totalVehicleUpgradeLv}/${MAX_VEHICLE_UPGRADE_LEVEL * 5}`
                       : `Lv.${totalVehicleUpgradeLv}/${MAX_VEHICLE_UPGRADE_LEVEL * 5}`}
@@ -1425,7 +1423,7 @@ export function MarketModal({
                     {isTr ? 'Yakıt' : 'Fuel'} +%{Math.round((vehicleBonus.maxFuelMult - 1) * 100)}
                   </span>
                   <span aria-hidden="true">·</span>
-                  <span className={vehicleBonus.unlockTurretAll ? 'text-[#66f0ff] font-semibold' : ''}>
+                  <span className={vehicleBonus.unlockTurretAll ? 'text-[#66D9C3] font-semibold' : ''}>
                     {vehicleBonus.unlockTurretAll
                       ? isTr
                         ? 'Taret: Tüm Araçlar'
@@ -1486,42 +1484,42 @@ export function MarketModal({
                     <div
                       key={spec.key}
                       data-testid={`vehicle-upgrade-card-${spec.key}`}
-                      className="rounded-md p-3.5 bg-[#12161a] border border-[#343028] flex flex-col justify-between gap-3"
+                      className="rounded-xl p-3.5 bg-[#20262D] border border-[#F4EFE6]/12 flex flex-col justify-between gap-3"
                     >
                       <div>
                         <div className="flex items-start justify-between gap-2">
-                          <div className="flex items-center gap-2 min-w-0">
-                            <div className="w-9 h-9 rounded bg-[#1d2228] border border-[#4a4134] flex items-center justify-center text-[#f2a854] shrink-0">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <div className="w-9 h-9 rounded-lg bg-[#15191E] border border-[#FFC461]/35 flex items-center justify-center text-[#FFC461] shrink-0">
                               <IconComp className="w-4 h-4" />
                             </div>
                             <div className="min-w-0">
-                              <h3 className="font-display text-base sm:text-lg font-bold text-[#f6eedb] leading-tight truncate">
+                              <h3 className="font-display text-base sm:text-lg font-bold text-[#F4EFE6] leading-tight truncate">
                                 {name}
                               </h3>
-                              <div className="text-[11px] font-medium text-[#d6a95c] truncate">
+                              <div className="text-xs font-medium text-[#FFC461] truncate">
                                 {isTr ? spec.perLevelSummaryTr : spec.perLevelSummaryEn}
                               </div>
                             </div>
                           </div>
 
-                          <span className="font-mono-num tabular-nums text-xs font-bold text-[#70f2bc] shrink-0">
+                          <span className="font-mono-num tabular-nums text-xs font-bold text-[#66D9C3] shrink-0">
                             {isTr
                               ? `Sv.${lv}/${MAX_VEHICLE_UPGRADE_LEVEL}`
                               : `Lv.${lv}/${MAX_VEHICLE_UPGRADE_LEVEL}`}
                           </span>
                         </div>
 
-                        <p className="mt-2 text-xs text-[#b8ae9c] leading-relaxed">
+                        <p className="mt-2 text-xs text-[#B6B0A4] leading-relaxed">
                           {isTr ? spec.shortDescTr : spec.shortDescEn}
                         </p>
 
-                        <div className="mt-2.5 text-[11px] font-mono-num tabular-nums text-[#e8decb]">
+                        <div className="mt-2.5 text-xs font-mono-num tabular-nums text-[#F4EFE6]">
                           {currentStatText}
                         </div>
 
-                        <div className="mt-1.5 h-1.5 w-full bg-[#24282d] rounded-[1px] overflow-hidden">
+                        <div className="mt-1.5 h-1.5 w-full bg-[#15191E] rounded-full overflow-hidden">
                           <div
-                            className="h-full origin-left bg-[#f2a854] transition-transform"
+                            className="h-full origin-left bg-[#FFC461] transition-transform"
                             style={{
                               transform: `scaleX(${Math.max(0.05, lv / MAX_VEHICLE_UPGRADE_LEVEL).toFixed(3)})`,
                             }}
@@ -1534,12 +1532,12 @@ export function MarketModal({
                         data-testid={`buy-vehicle-upgrade-${spec.key}`}
                         disabled={isMax || !canAfford}
                         onTrigger={() => handleBuyVehicleUpgradeClick(spec.key, name)}
-                        className={`w-full min-h-[40px] px-4 py-1.5 rounded-md font-display text-sm sm:text-base font-bold tracking-wider uppercase border inline-flex items-center justify-center gap-2 whitespace-nowrap transition-all ${
+                        className={`w-full min-h-[44px] px-4 py-2 rounded-lg font-display text-sm sm:text-base font-bold tracking-wider uppercase border inline-flex items-center justify-center gap-2 whitespace-nowrap transition-all ${
                           isMax
-                            ? 'bg-[#172821] border-[#387c62] text-[#7be8be] cursor-default'
+                            ? 'bg-[#66D9C3]/15 border-[#66D9C3]/50 text-[#66D9C3] cursor-default'
                             : canAfford
-                              ? 'bg-[#1a523e] hover:bg-[#226950] active:scale-[0.98] border-[#5be0af] text-[#ecfff8] cursor-pointer'
-                              : 'bg-[#202428] border-[#36332d] text-[#847c70] cursor-not-allowed'
+                              ? 'bg-[#FFC461] hover:bg-[#FFD07A] active:scale-[0.98] border-[#FFE0A3] text-[#15191E] cursor-pointer'
+                              : 'bg-[#15191E] border-[#F4EFE6]/10 text-[#B6B0A4]/60 cursor-not-allowed'
                         }`}
                       >
                         <ArrowUpCircle className="w-4 h-4 shrink-0" />
@@ -1559,14 +1557,14 @@ export function MarketModal({
               </div>
 
               {/* Live In-Game Fleet Preview (All 15 Drivable Vehicles) */}
-              <div className="pt-3 border-t border-[#292620]">
+              <div className="pt-3 border-t border-[#F4EFE6]/12">
                 <div className="flex items-center justify-between gap-2 mb-2.5">
-                  <h4 className="font-display text-base font-bold text-[#f2e8d8]">
+                  <h4 className="font-display text-base font-bold text-[#F4EFE6]">
                     {isTr
                       ? `Oyun İçi Araç Filosu (${VEHICLES_CATALOG.length} Araç)`
                       : `In-Game Vehicle Fleet (${VEHICLES_CATALOG.length} Vehicles)`}
                   </h4>
-                  <span className="text-[11px] text-[#9e9483]">
+                  <span className="text-xs text-[#B6B0A4]">
                     {isTr
                       ? 'Canlı geliştirilmiş değerler'
                       : 'Live upgraded specs'}
@@ -1584,9 +1582,9 @@ export function MarketModal({
                     return (
                       <div
                         key={veh.id}
-                        className="rounded-md p-2 bg-[#101316] border border-[#2b2822] flex flex-col justify-between gap-1.5"
+                        className="rounded-lg p-2 bg-[#20262D] border border-[#F4EFE6]/12 flex flex-col justify-between gap-1.5"
                       >
-                        <div className="h-14 rounded bg-[#0a0d10] border border-[#23262b] flex items-center justify-center overflow-hidden p-1">
+                        <div className="h-14 rounded-md bg-[#15191E] border border-[#F4EFE6]/10 flex items-center justify-center overflow-hidden p-1">
                           {!vehicleImgFailed[veh.id] ? (
                             <img
                               src={veh.imageUrl}
@@ -1599,14 +1597,14 @@ export function MarketModal({
                               draggable={false}
                             />
                           ) : (
-                            <Car className="w-6 h-6 text-[#b5aa98]" />
+                            <Car className="w-6 h-6 text-[#B6B0A4]" />
                           )}
                         </div>
                         <div className="min-w-0">
-                          <div className="text-xs font-bold text-[#f4ecdd] truncate">
+                          <div className="text-xs font-bold text-[#F4EFE6] truncate">
                             {isTr ? veh.nameTr : veh.nameEn}
                           </div>
-                          <div className="mt-0.5 text-[10px] font-mono-num tabular-nums text-[#a89e8c] flex flex-wrap items-center gap-x-1">
+                          <div className="mt-0.5 text-xs font-mono-num tabular-nums text-[#B6B0A4] flex flex-wrap items-center gap-x-1">
                             <span>{topKmh} km/s</span>
                             <span aria-hidden="true">·</span>
                             <span>
@@ -1615,7 +1613,7 @@ export function MarketModal({
                             {hasTurretNow && (
                               <>
                                 <span aria-hidden="true">·</span>
-                                <span className="text-[#66f0ff] font-semibold">
+                                <span className="text-[#66D9C3] font-semibold">
                                   {isTr ? 'Taret' : 'Turret'}
                                 </span>
                               </>

@@ -125,16 +125,23 @@ jobs:
         run: |
           BASE_VERSION=$(node -p "require('./package.json').version")
           APP_VERSION="${BASE_VERSION}.${GITHUB_RUN_NUMBER}"
+          VERSION_CODE="${GITHUB_RUN_NUMBER}"
           echo "APP_VERSION=${APP_VERSION}" >> "$GITHUB_ENV"
-          echo "VERSION_CODE=${GITHUB_RUN_NUMBER}" >> "$GITHUB_ENV"
-          node -e '
+          echo "VERSION_CODE=${VERSION_CODE}" >> "$GITHUB_ENV"
+          APP_VERSION="${APP_VERSION}" VERSION_CODE="${VERSION_CODE}" node -e '
             const fs = require("fs");
             const p = "android/app/build.gradle";
+            const vc = process.env.VERSION_CODE;
+            const vn = process.env.APP_VERSION;
+            if (!vc || !/^\d+$/.test(vc) || !vn) {
+              throw new Error("Invalid Android version metadata: VERSION_CODE=" + vc + " APP_VERSION=" + vn);
+            }
             let src = fs.readFileSync(p, "utf8");
-            src = src.replace(/versionCode\s+\d+/, "versionCode " + process.env.VERSION_CODE);
-            src = src.replace(/versionName\s+"[^"]*"/, "versionName \"" + process.env.APP_VERSION + "\"");
+            src = src.replace(/versionCode\s+\d+/, "versionCode " + vc);
+            src = src.replace(/versionName\s+"[^"]*"/, "versionName \"" + vn + "\"");
             fs.writeFileSync(p, src, "utf8");
           '
+          grep -nE "versionCode|versionName" android/app/build.gradle
       - name: Fix kotlin duplicate class exclusion
         run: |
           printf 'allprojects {\n    configurations.all {\n        exclude group: '\''org.jetbrains.kotlin'\'', module: '\''kotlin-stdlib-jdk7'\''\n        exclude group: '\''org.jetbrains.kotlin'\'', module: '\''kotlin-stdlib-jdk8'\''\n    }\n}\n' > android/init-excludes.gradle

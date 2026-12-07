@@ -36,10 +36,10 @@ interface ShopModalProps {
 const UPGRADE_ORDER: UpgradeKey[] = ['weapon', 'health', 'speed', 'shield'];
 
 const ACCENT_BY_KEY: Record<UpgradeKey, { bar: string; border: string; text: string }> = {
-  weapon: { bar: 'bg-[#e87f35]', border: 'border-[#6e4526]', text: 'text-[#f2a663]' },
-  health: { bar: 'bg-[#d94848]', border: 'border-[#662c2c]', text: 'text-[#f07a7a]' },
-  speed: { bar: 'bg-[#3fb37f]', border: 'border-[#275942]', text: 'text-[#6ee0ac]' },
-  shield: { bar: 'bg-[#4c94d8]', border: 'border-[#2c4e6e]', text: 'text-[#7ec0fa]' },
+  weapon: { bar: 'bg-[#FFC461]', border: 'border-[#FFC461]/30', text: 'text-[#FFC461]' },
+  health: { bar: 'bg-[#FF7465]', border: 'border-[#FF7465]/30', text: 'text-[#FF7465]' },
+  speed: { bar: 'bg-[#66D9C3]', border: 'border-[#66D9C3]/30', text: 'text-[#66D9C3]' },
+  shield: { bar: 'bg-[#66D9C3]', border: 'border-[#66D9C3]/30', text: 'text-[#8ECDF8]' },
 };
 
 export function ShopModal({
@@ -67,22 +67,22 @@ export function ShopModal({
 
   return (
     <div
-      className="fixed inset-0 z-40 flex items-center justify-center p-3 sm:p-5 bg-[#0b0d0f]/86 overflow-y-auto pointer-events-auto"
+      className="fixed inset-0 z-40 flex items-center justify-center p-3 sm:p-5 bg-[#15191E]/88 overflow-y-auto pointer-events-auto"
       role="dialog"
       aria-modal="true"
       aria-labelledby="shop-heading"
       data-testid="shop-modal"
     >
-      <div className="w-full max-w-2xl bg-[#171a1c] border-2 border-[#4d4437] rounded-lg shadow-[0_18px_48px_rgba(0,0,0,0.85)] overflow-hidden my-auto">
+      <div className="w-full max-w-2xl bg-[#15191E] border border-[#F4EFE6]/16 rounded-lg shadow-[0_24px_60px_rgba(0,0,0,0.88)] overflow-hidden my-auto">
         {/* Header Bar */}
-        <div className="px-4 py-3 sm:px-6 sm:py-3.5 bg-[#1f2326] border-b border-[#34302a] flex flex-wrap items-center justify-between gap-3">
+        <div className="px-4 py-3 sm:px-6 sm:py-3.5 bg-[#20262D] border-b border-[#F4EFE6]/12 flex flex-wrap items-center justify-between gap-3">
           <div>
-            <div className="text-xs font-semibold uppercase tracking-widest text-[#d4a34a]">
+            <div className="text-xs font-semibold uppercase tracking-widest text-[#FFC461]">
               {t.roundLabel} {hud.round} {t.roundCompleteHeader} · {t.livesLabel} {hud.lives}/{hud.maxLives}
             </div>
             <h2
               id="shop-heading"
-              className="font-display text-2xl sm:text-3xl font-bold tracking-wide text-[#f5edd8] leading-tight"
+              className="font-display text-2xl sm:text-3xl font-bold tracking-wide text-[#F4EFE6] leading-tight"
             >
               {t.shopHeading}
             </h2>
@@ -93,17 +93,17 @@ export function ShopModal({
               type="button"
               data-testid="shop-open-market-btn"
               onClick={onOpenMarket}
-              className="min-h-[38px] px-2.5 sm:px-3 py-1 rounded-md bg-[#152922] hover:bg-[#1d3b31] border border-[#45b88f] text-[#e6fff5] font-display text-xs sm:text-sm font-bold tracking-wider uppercase inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors"
+              className="min-h-[44px] px-3 py-1.5 rounded-md bg-[#15191E] hover:bg-[#2A323B] border border-[#66D9C3]/40 text-[#F4EFE6] font-display text-xs sm:text-sm font-bold tracking-wider uppercase inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors"
             >
-              <ShoppingBag className="w-3.5 h-3.5 text-[#62f0b8] shrink-0" />
+              <ShoppingBag className="w-4 h-4 text-[#66D9C3] shrink-0" />
               <span>{isTr ? 'TL Al (Market)' : 'Buy TL (Market)'}</span>
             </button>
             <div className="text-right">
-              <div className="text-[11px] uppercase tracking-wider text-[#9c9282]">{t.goldLabel}</div>
+              <div className="text-xs uppercase tracking-wider text-[#B6B0A4]">{t.goldLabel}</div>
               <div className="flex items-center justify-end gap-1.5">
                 <CoinIcon className="w-5 h-5" />
                 <span
-                  className="font-mono-num text-xl sm:text-2xl font-bold text-[#f5c851]"
+                  className="font-mono-num text-xl sm:text-2xl font-bold text-[#FFC461]"
                   data-testid="shop-coins"
                 >
                   {hud.coins}
@@ -114,22 +114,22 @@ export function ShopModal({
         </div>
 
         {/* Round Summary Strip */}
-        <div className="px-4 py-2 sm:px-6 bg-[#131618] border-b border-[#292622] flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-xs sm:text-sm text-[#bfb5a3]">
+        <div className="px-4 py-2 sm:px-6 bg-[#15191E] border-b border-[#F4EFE6]/10 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-xs sm:text-sm text-[#B6B0A4]">
           <span>
-            {t.roundZombies}: <strong className="font-mono-num text-[#ede6d8]">{hud.roundKills}</strong>
+            {t.roundZombies}: <strong className="font-mono-num text-[#F4EFE6]">{hud.roundKills}</strong>
           </span>
           <span>
-            {t.totalScore}: <strong className="font-mono-num text-[#ede6d8]">{hud.score}</strong>
+            {t.totalScore}: <strong className="font-mono-num text-[#F4EFE6]">{hud.score}</strong>
           </span>
           <span>
             {t.hpLabel}:{' '}
-            <strong className="font-mono-num text-[#f07a7a]">
+            <strong className="font-mono-num text-[#FF7465]">
               {hud.hp}/{hud.maxHp}
             </strong>
           </span>
           <span>
             {t.shieldLabel}:{' '}
-            <strong className="font-mono-num text-[#7ec0fa]">
+            <strong className="font-mono-num text-[#66D9C3]">
               {hud.shield}/{hud.maxShield}
             </strong>
           </span>
@@ -138,51 +138,51 @@ export function ShopModal({
         {/* Continuous Mission Progress Strip */}
         <div
           data-testid="shop-continuous-mission"
-          className="px-4 py-2 sm:px-6 border-b border-[#284a3e] bg-[#101c18] flex flex-wrap items-center justify-between gap-2 text-xs"
+          className="px-4 py-2 sm:px-6 border-b border-[#66D9C3]/25 bg-[#1B2326] flex flex-wrap items-center justify-between gap-2 text-xs"
         >
           <div className="flex items-center gap-2 min-w-0">
-            <span className="text-[10px] font-bold uppercase tracking-widest shrink-0 text-[#6ce8b7]">
+            <span className="text-xs font-bold uppercase tracking-widest shrink-0 text-[#66D9C3]">
               {isTr
                 ? `DEVAMLI GÖREV #${hud.continuousMission.missionIndex + 1}`
                 : `MISSION #${hud.continuousMission.missionIndex + 1}`}
             </span>
-            <span className="text-[#e6dfd1] font-medium truncate">
+            <span className="text-[#F4EFE6] font-medium truncate">
               {isTr ? hud.continuousMission.title : hud.continuousMission.titleEn}
             </span>
           </div>
           <div className="flex items-center gap-2.5 shrink-0 font-mono-num">
-            <span className="font-bold text-[#f5edd8]">
+            <span className="font-bold text-[#F4EFE6]">
               {hud.continuousMission.progress}/{hud.continuousMission.target}
             </span>
-            <span className="font-bold text-[#62f0b8]">+{hud.continuousMission.rewardTl} ₺</span>
+            <span className="font-bold text-[#66D9C3]">+{hud.continuousMission.rewardTl} ₺</span>
           </div>
         </div>
 
         {/* Pre-Round Character Selection Entry + Arsenal (Weapons & Outfits) Quick Access */}
-        <div className="px-4 py-2.5 sm:px-6 bg-[#15181a] border-b border-[#2a2723]">
+        <div className="px-4 py-2.5 sm:px-6 bg-[#15191E] border-b border-[#F4EFE6]/10">
           <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
             <div className="flex items-center gap-2 min-w-0">
-              <span className="text-[11px] font-semibold uppercase tracking-widest text-[#b5aa98] shrink-0">
+              <span className="text-xs font-semibold uppercase tracking-widest text-[#B6B0A4] shrink-0">
                 {t.chooseNextHunter} ({t.roundLabel} {nextRound})
               </span>
-              <span className="text-[#5e564a] text-[10px]" aria-hidden="true">
+              <span className="text-[#B6B0A4]/50 text-xs" aria-hidden="true">
                 ·
               </span>
               <span
                 data-testid="shop-upcoming-hunters-note"
-                className="text-[11px] font-medium text-[#f09e54] truncate"
+                className="text-xs font-medium text-[#FFC461] truncate"
               >
                 {isTr ? 'Yeni karakterler yakında' : 'New characters coming soon'}
               </span>
             </div>
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-2">
               <button
                 type="button"
                 data-testid="shop-open-arsenal-btn"
                 onClick={() => onOpenArsenal('weapons')}
-                className="px-2.5 py-1 rounded bg-[#6b3a1b] hover:bg-[#824722] border border-[#f09e54] text-[11px] font-bold uppercase tracking-wider text-[#fff5e6] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                className="min-h-[44px] px-3 py-1.5 rounded-md bg-[#20262D] hover:bg-[#2A323B] border border-[#FFC461]/40 text-xs font-bold uppercase tracking-wider text-[#F4EFE6] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
               >
-                <Crosshair className="w-3.5 h-3.5 shrink-0" />
+                <Crosshair className="w-3.5 h-3.5 text-[#FFC461] shrink-0" />
                 <span>
                   {isTr ? 'Silahlar' : 'Weapons'} · {isTr ? activeWeapon.nameTr : activeWeapon.nameEn}
                 </span>
@@ -191,9 +191,9 @@ export function ShopModal({
                 type="button"
                 data-testid="shop-open-outfits-btn"
                 onClick={() => onOpenArsenal('outfits')}
-                className="px-2.5 py-1 rounded bg-[#1b453b] hover:bg-[#23594c] border border-[#5be0bd] text-[11px] font-bold uppercase tracking-wider text-[#e8fff8] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                className="min-h-[44px] px-3 py-1.5 rounded-md bg-[#20262D] hover:bg-[#2A323B] border border-[#66D9C3]/40 text-xs font-bold uppercase tracking-wider text-[#F4EFE6] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
               >
-                <Shield className="w-3.5 h-3.5 shrink-0" />
+                <Shield className="w-3.5 h-3.5 text-[#66D9C3] shrink-0" />
                 <span>
                   {isTr ? 'Kıyafetler' : 'Outfits'} · {isTr ? activeOutfit.nameTr : activeOutfit.nameEn}
                 </span>
@@ -205,9 +205,9 @@ export function ShopModal({
             type="button"
             data-testid="shop-open-character-select-btn"
             onClick={onOpenCharacterSelect}
-            className="group w-full min-h-[56px] px-3 py-2 rounded-md border border-[#e8a948]/80 hover:border-[#ffc46b] bg-[#211e19] hover:bg-[#2a251d] text-left flex items-center gap-3 transition-colors cursor-pointer"
+            className="group w-full min-h-[56px] px-3 py-2 rounded-md border border-[#F4EFE6]/16 hover:border-[#FFC461]/60 bg-[#20262D] hover:bg-[#272F38] text-left flex items-center gap-3 transition-colors cursor-pointer"
           >
-            <div className="w-10 h-12 rounded bg-[#111315] border border-[#6e522c] flex items-center justify-center overflow-hidden shrink-0">
+            <div className="w-10 h-12 rounded bg-[#15191E] border border-[#F4EFE6]/16 flex items-center justify-center overflow-hidden shrink-0">
               {!showcaseFailed[hud.hunterId] ? (
                 <img
                   src={activeShowcase}
@@ -227,25 +227,25 @@ export function ShopModal({
                   style={{ imageRendering: 'pixelated' }}
                 />
               ) : (
-                <Users className="w-5 h-5 text-[#c7beae]" />
+                <Users className="w-5 h-5 text-[#B6B0A4]" />
               )}
             </div>
             <div className="min-w-0 flex-1">
               <div className="flex items-baseline gap-2 min-w-0">
-                <span className="font-display text-lg font-bold tracking-wide text-[#f5edd8] leading-none truncate">
+                <span className="font-display text-lg font-bold tracking-wide text-[#F4EFE6] leading-none truncate">
                   {activeDossier.name}
                 </span>
-                <span className="text-xs text-[#b5aa98] truncate">
+                <span className="text-xs text-[#B6B0A4] truncate">
                   {isTr ? activeDossier.roleTr : activeDossier.roleEn}
                 </span>
               </div>
-              <div className="text-xs text-[#e0b05e] truncate mt-0.5">
+              <div className="text-xs text-[#FFC461] truncate mt-0.5">
                 {t.hunterWeapon[hud.hunterId]} · {t.hunterPerk[hud.hunterId]}
               </div>
             </div>
-            <div className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-[#2d2417] group-hover:bg-[#3d301e] border border-[#7a5b32] text-xs font-bold uppercase tracking-wider text-[#ffe1a8] transition-colors">
+            <div className="shrink-0 inline-flex items-center gap-1 px-3 py-2 rounded bg-[#15191E] group-hover:bg-[#1B222A] border border-[#F4EFE6]/16 text-xs font-bold uppercase tracking-wider text-[#F4EFE6] transition-colors">
               <span>{isTr ? 'Karakter Seç & Detay' : 'Change & Inspect'}</span>
-              <ChevronRight className="w-3.5 h-3.5 shrink-0 transition-transform group-hover:translate-x-0.5" />
+              <ChevronRight className="w-3.5 h-3.5 text-[#FFC461] shrink-0 transition-transform group-hover:translate-x-0.5" />
             </div>
           </button>
         </div>
@@ -265,20 +265,20 @@ export function ShopModal({
 
             const barFillClass =
               mastery.tier === 'orb'
-                ? 'bg-gradient-to-r from-[#ff4d8d] via-[#ffd166] via-[#56e39f] to-[#4cc9f0]'
+                ? 'bg-gradient-to-r from-[#FF7465] via-[#FFC461] to-[#66D9C3]'
                 : mastery.tier === 'diamond'
-                  ? 'bg-[#4cc9f0]'
+                  ? 'bg-[#66D9C3]'
                   : mastery.tier === 'star'
-                    ? 'bg-[#f5c851]'
+                    ? 'bg-[#FFC461]'
                     : accent.bar;
 
             const cardBorderClass =
               mastery.tier === 'orb'
-                ? 'border-[#b97aff]'
+                ? 'border-[#FFC461]/55'
                 : mastery.tier === 'diamond'
-                  ? 'border-[#3d98c4]'
+                  ? 'border-[#66D9C3]/45'
                   : mastery.tier === 'star'
-                    ? 'border-[#9e7d34]'
+                    ? 'border-[#FFC461]/40'
                     : accent.border;
 
             let actionLabel = t.upgradeAction(localizedName);
@@ -295,36 +295,36 @@ export function ShopModal({
 
             const promoBtnTone =
               mastery.nextPromotionKind === 'orb'
-                ? 'bg-gradient-to-r from-[#b83280] via-[#7c3aed] to-[#0ea5e9] hover:brightness-110 text-white border-[#e2c2ff]'
+                ? 'bg-[#FFC461] hover:bg-[#FFD07A] text-[#15191E] border-[#FFE0A3]'
                 : mastery.nextPromotionKind === 'diamond'
-                  ? 'bg-[#1c6b9c] hover:bg-[#2381bd] text-[#eef9ff] border-[#76d4ff]'
+                  ? 'bg-[#66D9C3] hover:bg-[#7BE3D0] text-[#15191E] border-[#99ECE0]'
                   : mastery.nextPromotionKind === 'star'
-                    ? 'bg-[#a67617] hover:bg-[#bf8a1f] text-[#fff8e1] border-[#ffd86b]'
-                    : 'bg-[#b85a25] hover:bg-[#cf692e] text-[#fff6ea] border-[#eba059]';
+                    ? 'bg-[#FFC461] hover:bg-[#FFD07A] text-[#15191E] border-[#FFE0A3]'
+                    : 'bg-[#2A323B] hover:bg-[#35404B] text-[#F4EFE6] border-[#FFC461]/55';
 
             return (
               <div
                 key={key}
                 data-testid={`upgrade-card-${key}`}
-                className={`bg-[#1d2124] border ${cardBorderClass} rounded-md p-3.5 flex flex-col justify-between gap-2.5`}
+                className={`bg-[#20262D] border ${cardBorderClass} rounded-md p-3.5 flex flex-col justify-between gap-2.5`}
               >
                 <div>
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex items-center gap-2.5 min-w-0">
-                      <div className="w-10 h-10 rounded bg-[#131618] border border-[#34302a] flex items-center justify-center shrink-0">
+                      <div className="w-10 h-10 rounded bg-[#15191E] border border-[#F4EFE6]/12 flex items-center justify-center shrink-0">
                         <UpgradeIcon type={key} className="w-6 h-6" />
                       </div>
                       <div className="min-w-0">
-                        <h3 className="font-display text-xl font-bold tracking-wide text-[#f2eadb] leading-none">
+                        <h3 className="font-display text-xl font-bold tracking-wide text-[#F4EFE6] leading-none">
                           {localizedName}
                         </h3>
                         <div className="mt-1 flex items-center gap-1.5 flex-wrap">
                           {mastery.tier === 'orb' ? (
-                            <span className="text-[11px] font-bold uppercase tracking-wider bg-gradient-to-r from-[#ff7ab6] via-[#ffe066] to-[#6ef2ff] bg-clip-text text-transparent">
+                            <span className="text-xs font-bold uppercase tracking-wider text-[#FFC461]">
                               {t.superOrb}
                             </span>
                           ) : mastery.tier === 'diamond' ? (
-                            <span className="text-xs font-mono-num font-bold text-[#66d9ff]">
+                            <span className="text-xs font-mono-num font-bold text-[#66D9C3]">
                               {'◆'.repeat(mastery.marks)}
                               <span className="text-[#355466]">
                                 {'◆'.repeat(MAX_DIAMONDS - mastery.marks)}
@@ -332,7 +332,7 @@ export function ShopModal({
                               {mastery.subLevel}/{MAX_UPGRADE_LEVEL}
                             </span>
                           ) : mastery.tier === 'star' ? (
-                            <span className="text-xs font-mono-num font-bold text-[#f7cb52]">
+                            <span className="text-xs font-mono-num font-bold text-[#FFC461]">
                               {'★'.repeat(mastery.marks)}
                               <span className="text-[#594c2c]">
                                 {'★'.repeat(MAX_STARS - mastery.marks)}
@@ -349,24 +349,24 @@ export function ShopModal({
                     </div>
                   </div>
 
-                  <p className="mt-1.5 text-xs text-[#aba190] leading-snug">{localizedDesc}</p>
+                  <p className="mt-1.5 text-xs text-[#B6B0A4] leading-snug">{localizedDesc}</p>
 
                   <div className="mt-2 grid grid-cols-8 gap-1" aria-hidden="true">
                     {Array.from({ length: MAX_UPGRADE_LEVEL }).map((_, idx) => (
                       <div
                         key={idx}
                         className={`h-1.5 rounded-[1px] ${
-                          idx < mastery.subLevel ? barFillClass : 'bg-[#2c3033]'
+                          idx < mastery.subLevel ? barFillClass : 'bg-[#15191E]'
                         }`}
                       />
                     ))}
                   </div>
 
-                  <div className="mt-2 flex items-center justify-between text-xs font-mono-num text-[#cfc6b6]">
+                  <div className="mt-2 flex items-center justify-between text-xs font-mono-num text-[#B6B0A4]">
                     <span>{preview.current}</span>
                     {!isMax && (
                       <>
-                        <span className="text-[#787064]">→</span>
+                        <span className="text-[#B6B0A4]/60">→</span>
                         <span className={accent.text}>{preview.next}</span>
                       </>
                     )}
@@ -380,10 +380,10 @@ export function ShopModal({
                   data-testid={`buy-${key}`}
                   className={`min-h-[44px] w-full px-3.5 py-2 rounded font-display text-base font-bold tracking-wider uppercase flex items-center justify-center gap-2 transition-colors whitespace-nowrap ${
                     isMax
-                      ? 'bg-[#25292c] text-[#b99cff] border border-[#524375] cursor-not-allowed'
+                      ? 'bg-[#15191E] text-[#66D9C3] border border-[#66D9C3]/35 cursor-not-allowed'
                       : affordable
                         ? `${promoBtnTone} active:scale-[0.98] border cursor-pointer`
-                        : 'bg-[#222629] text-[#7a7368] border border-[#32363a] cursor-not-allowed'
+                        : 'bg-[#15191E] text-[#B6B0A4]/50 border border-[#F4EFE6]/10 cursor-not-allowed'
                   }`}
                 >
                   {isMax ? (
@@ -408,15 +408,15 @@ export function ShopModal({
           data-testid="shop-master-gift-banner"
           className={`mx-4 sm:mx-6 mb-3 rounded-lg border px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 ${
             allFourMaxed
-              ? 'bg-gradient-to-r from-[#112a36] via-[#2b2210] to-[#1a1f26] border-[#ffd166]/80 shadow-[0_0_16px_rgba(255,209,102,0.18)]'
-              : 'bg-[#171b1f] border-[#34302a]'
+              ? 'bg-[#20262D] border-[#FFC461]/70'
+              : 'bg-[#20262D] border-[#F4EFE6]/12'
           }`}
         >
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               <span
                 className={`font-display text-sm sm:text-base font-bold tracking-wider uppercase ${
-                  allFourMaxed ? 'text-[#ffd166]' : 'text-[#84e6ff]'
+                  allFourMaxed ? 'text-[#FFC461]' : 'text-[#66D9C3]'
                 }`}
               >
                 {allFourMaxed
@@ -428,7 +428,7 @@ export function ShopModal({
                     : `4/4 Mastery Gift (${maxedCount}/4)`}
               </span>
             </div>
-            <p className="text-[11px] sm:text-xs text-[#cfc6b6] leading-snug mt-0.5">
+            <p className="text-xs text-[#B6B0A4] leading-snug mt-0.5">
               {isTr
                 ? 'Tüm 4 gelişimi tamamla: Nesnelerin arkasındaki zombileri vur · En uzaktaki altınları bile çek · Üst taramada ekrandaki tüm zombilerin hediyelerini anında toplayıp onları alt et ve coin düşür.'
                 : 'Max all 4 upgrades: Shoot zombies behind any cover · Pull coins from unlimited range · Auto-sweep all visible zombies for gifts, eliminate them & drop coins.'}
@@ -437,8 +437,8 @@ export function ShopModal({
           <span
             className={`shrink-0 self-start sm:self-center px-2.5 py-1 rounded font-mono-num text-xs font-bold border ${
               allFourMaxed
-                ? 'bg-[#2a210d] border-[#ffd166] text-[#ffe58f]'
-                : 'bg-[#121619] border-[#3d3932] text-[#a8a092]'
+                ? 'bg-[#15191E] border-[#FFC461] text-[#FFC461]'
+                : 'bg-[#15191E] border-[#F4EFE6]/14 text-[#B6B0A4]'
             }`}
           >
             {maxedCount}/4
@@ -446,12 +446,12 @@ export function ShopModal({
         </div>
 
         {/* Continue CTA Footer */}
-        <div className="px-4 py-3.5 sm:px-6 sm:py-4 bg-[#141719] border-t border-[#34302a] flex flex-col sm:flex-row items-center justify-between gap-3">
+        <div className="px-4 py-3.5 sm:px-6 sm:py-4 bg-[#20262D] border-t border-[#F4EFE6]/12 flex flex-col sm:flex-row items-center justify-between gap-3">
           <div className="text-center sm:text-left">
             {nextIsBoss ? (
-              <p className="text-xs sm:text-sm font-bold text-[#ff5c9f]">{t.bossNextWarning}</p>
+              <p className="text-xs sm:text-sm font-bold text-[#FF7465]">{t.bossNextWarning}</p>
             ) : (
-              <p className="text-xs text-[#9c9282]">{t.continueHint}</p>
+              <p className="text-xs text-[#B6B0A4]">{t.continueHint}</p>
             )}
           </div>
           <button
@@ -463,8 +463,8 @@ export function ShopModal({
             }}
             className={`w-full sm:w-auto min-h-[48px] px-7 py-2.5 rounded-md active:scale-[0.98] font-display text-xl font-bold tracking-wider uppercase border shadow-md transition-all cursor-pointer whitespace-nowrap ${
               nextIsBoss
-                ? 'bg-[#9c2254] hover:bg-[#b82a64] text-[#fff2f7] border-[#ff7db2]'
-                : 'bg-[#3c7a4e] hover:bg-[#49915d] text-[#f5fff7] border-[#72ba84]'
+                ? 'bg-[#FF7465] hover:bg-[#FF897C] text-[#15191E] border-[#FFA99F]'
+                : 'bg-[#FFC461] hover:bg-[#FFD07A] text-[#15191E] border-[#FFE0A3]'
             }`}
           >
             {nextIsBoss

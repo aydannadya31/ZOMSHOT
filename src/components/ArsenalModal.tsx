@@ -70,24 +70,24 @@ export function ArsenalModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-5 bg-[#090b0e]/88 backdrop-blur-[3px] overflow-y-auto pointer-events-auto"
+      className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-5 bg-[#15191E]/90 backdrop-blur-[4px] overflow-y-auto pointer-events-auto"
       role="dialog"
       aria-modal="true"
       aria-labelledby="arsenal-modal-title"
       data-testid="arsenal-modal"
     >
-      <div className="w-full max-w-4xl bg-[#15181c] border-2 border-[#594b38] rounded-lg shadow-[0_24px_64px_rgba(0,0,0,0.9)] overflow-hidden my-auto flex flex-col max-h-[92vh]">
+      <div className="w-full max-w-4xl bg-[#15191E] border border-[#F4EFE6]/16 rounded-xl shadow-[0_24px_64px_rgba(0,0,0,0.88)] overflow-hidden my-auto flex flex-col max-h-[92vh]">
         {/* Header */}
-        <div className="px-4 py-3 sm:px-6 bg-[#1d2126] border-b border-[#34302a] flex flex-wrap items-center justify-between gap-3 shrink-0">
+        <div className="px-4 py-3.5 sm:px-6 bg-[#20262D] border-b border-[#F4EFE6]/12 flex flex-wrap items-center justify-between gap-3 shrink-0">
           <div>
-            <div className="text-[11px] font-bold uppercase tracking-[0.16em] text-[#e8b454]">
+            <div className="text-xs font-bold uppercase tracking-[0.14em] text-[#FFC461]">
               {isTr
                 ? `Savaşçı Donanımı · Ulaşılan Seviye ${highestLevelReached}`
                 : `Warrior Loadout · Highest Level ${highestLevelReached}`}
             </div>
             <h2
               id="arsenal-modal-title"
-              className="font-display text-2xl sm:text-3xl font-bold tracking-wide text-[#f6eedb] leading-tight"
+              className="font-display text-2xl sm:text-3xl font-bold tracking-wide text-[#F4EFE6] leading-tight"
             >
               {isTr ? 'Silah Cephaneliği & Kıyafetler' : 'Weapon Arsenal & Outfits'}
             </h2>
@@ -95,10 +95,10 @@ export function ArsenalModal({
 
           <div className="flex items-center gap-3">
             {allowPurchasing && (
-              <div className="flex items-center gap-1.5 bg-[#121518] border border-[#473d2e] px-3 py-1.5 rounded-md">
+              <div className="flex items-center gap-1.5 bg-[#15191E] border border-[#FFC461]/30 px-3 py-1.5 rounded-lg">
                 <CoinIcon className="w-4 h-4 shrink-0" />
                 <span
-                  className="font-mono-num text-base sm:text-lg font-bold text-[#f7cf6a]"
+                  className="font-mono-num text-base sm:text-lg font-bold text-[#FFC461]"
                   data-testid="arsenal-coins"
                 >
                   {coins}
@@ -110,7 +110,7 @@ export function ArsenalModal({
               data-testid="close-arsenal-btn"
               onClick={onClose}
               aria-label={isTr ? 'Kapat' : 'Close'}
-              className="w-10 h-10 rounded-md bg-[#23282e] hover:bg-[#303740] border border-[#4a4339] text-[#e8dfd0] flex items-center justify-center cursor-pointer transition-colors"
+              className="w-11 h-11 rounded-lg bg-[#15191E] hover:bg-[#2B333D] border border-[#F4EFE6]/16 text-[#F4EFE6] flex items-center justify-center cursor-pointer transition-colors"
             >
               <X className="w-5 h-5" />
             </button>
@@ -118,17 +118,20 @@ export function ArsenalModal({
         </div>
 
         {/* Tabs */}
-        <div className="px-4 py-2.5 sm:px-6 bg-[#131619] border-b border-[#2c2924] flex items-center gap-2 shrink-0" role="tablist">
+        <div
+          className="px-4 py-2.5 sm:px-6 bg-[#15191E] border-b border-[#F4EFE6]/12 flex items-center gap-2 shrink-0"
+          role="tablist"
+        >
           <button
             type="button"
             role="tab"
             aria-selected={tab === 'weapons'}
             data-testid="arsenal-tab-weapons"
             onClick={() => setTab('weapons')}
-            className={`min-h-[40px] px-4 py-1.5 rounded-md font-display text-base sm:text-lg font-bold tracking-wider uppercase border flex items-center gap-2 transition-all cursor-pointer ${
+            className={`min-h-[44px] px-4 py-2 rounded-lg font-display text-base sm:text-lg font-bold tracking-wider uppercase border flex items-center gap-2 transition-colors cursor-pointer ${
               tab === 'weapons'
-                ? 'bg-[#6e3d1d] border-[#f09e54] text-[#fff6ea] shadow-md'
-                : 'bg-[#1b1f24] border-[#34302a] text-[#b3a896] hover:text-white hover:border-[#63594a]'
+                ? 'bg-[#20262D] border-[#FFC461] text-[#FFC461]'
+                : 'bg-transparent border-[#F4EFE6]/12 text-[#B6B0A4] hover:text-[#F4EFE6] hover:border-[#F4EFE6]/30'
             }`}
           >
             <Crosshair className="w-4 h-4 shrink-0" />
@@ -143,10 +146,10 @@ export function ArsenalModal({
             aria-selected={tab === 'outfits'}
             data-testid="arsenal-tab-outfits"
             onClick={() => setTab('outfits')}
-            className={`min-h-[40px] px-4 py-1.5 rounded-md font-display text-base sm:text-lg font-bold tracking-wider uppercase border flex items-center gap-2 transition-all cursor-pointer ${
+            className={`min-h-[44px] px-4 py-2 rounded-lg font-display text-base sm:text-lg font-bold tracking-wider uppercase border flex items-center gap-2 transition-colors cursor-pointer ${
               tab === 'outfits'
-                ? 'bg-[#1f4d43] border-[#5be0bd] text-[#ecfff9] shadow-md'
-                : 'bg-[#1b1f24] border-[#34302a] text-[#b3a896] hover:text-white hover:border-[#63594a]'
+                ? 'bg-[#20262D] border-[#66D9C3] text-[#66D9C3]'
+                : 'bg-transparent border-[#F4EFE6]/12 text-[#B6B0A4] hover:text-[#F4EFE6] hover:border-[#F4EFE6]/30'
             }`}
           >
             <Shield className="w-4 h-4 shrink-0" />
@@ -180,72 +183,72 @@ export function ArsenalModal({
                   <div
                     key={spec.id}
                     data-testid={`weapon-card-${spec.id}`}
-                    className={`rounded-md border p-3 flex flex-col justify-between gap-2.5 transition-colors ${
+                    className={`rounded-lg border p-3.5 flex flex-col justify-between gap-3 transition-colors ${
                       equipped
-                        ? 'bg-[#23201b] border-[#f09e54] shadow-[0_0_0_1px_rgba(240,158,84,0.35)]'
+                        ? 'bg-[#20262D] border-[#FFC461]/75 shadow-[0_0_0_1px_rgba(255,196,97,0.28)]'
                         : unlocked
-                          ? 'bg-[#1a1e22] border-[#3b362e]'
-                          : 'bg-[#14171a] border-[#2a2824]'
+                          ? 'bg-[#20262D] border-[#F4EFE6]/12'
+                          : 'bg-[#15191E] border-[#F4EFE6]/10'
                     }`}
                   >
                     <div className="flex items-start gap-3">
-                      <div className="relative w-20 h-20 sm:w-22 sm:h-22 rounded-md bg-[#0b0d10] border border-[#34302a] flex items-center justify-center overflow-hidden shrink-0">
+                      <div className="relative w-20 h-20 sm:w-22 sm:h-22 rounded-lg bg-[#15191E] border border-[#F4EFE6]/12 flex items-center justify-center overflow-hidden shrink-0">
                         <img
                           src={spec.imageUrl}
                           alt={isTr ? spec.nameTr : spec.nameEn}
                           className={`w-full h-full object-contain p-1 ${!unlocked ? 'opacity-65 grayscale-[35%]' : ''}`}
                           draggable={false}
                         />
-                        <span className="absolute top-1 left-1 px-1.5 py-0.5 rounded bg-[#0c0e11]/90 border border-[#3e372e] font-mono-num text-[10px] font-bold text-[#d4a359]">
+                        <span className="absolute top-1 left-1 px-1.5 py-0.5 rounded bg-[#15191E]/95 border border-[#F4EFE6]/16 font-mono-num text-xs font-bold text-[#FFC461]">
                           {spec.index === 9 ? '0' : spec.index + 1}
                         </span>
                         {!unlocked && (
-                          <span className="absolute bottom-1 right-1 w-5 h-5 rounded bg-[#14171b]/90 border border-[#4d4437] flex items-center justify-center text-[#b5aa98]">
-                            <Lock className="w-3 h-3" />
+                          <span className="absolute bottom-1 right-1 w-6 h-6 rounded bg-[#15191E]/90 border border-[#F4EFE6]/16 flex items-center justify-center text-[#B6B0A4]">
+                            <Lock className="w-3.5 h-3.5" />
                           </span>
                         )}
                       </div>
 
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center justify-between gap-2">
-                          <h3 className="font-display text-lg sm:text-xl font-bold tracking-wide text-[#f6eedb] leading-tight truncate">
+                          <h3 className="font-display text-lg sm:text-xl font-bold tracking-wide text-[#F4EFE6] leading-tight truncate">
                             {isTr ? spec.nameTr : spec.nameEn}
                           </h3>
                           {unlocked ? (
-                            <span className="font-mono-num text-xs font-bold text-[#f2b35e] shrink-0">
+                            <span className="font-mono-num text-xs font-bold text-[#FFC461] shrink-0">
                               Lv {lv}/{MAX_WEAPON_UPGRADE_LEVEL}
                             </span>
                           ) : (
-                            <span className="text-[11px] font-bold uppercase tracking-wider text-[#9c9282] shrink-0">
+                            <span className="text-xs font-bold uppercase tracking-wider text-[#B6B0A4] shrink-0">
                               {isTr ? 'Kilitli' : 'Locked'}
                             </span>
                           )}
                         </div>
 
-                        <p className="mt-0.5 text-xs text-[#aba190] leading-snug">
+                        <p className="mt-0.5 text-xs text-[#B6B0A4] leading-snug">
                           {isTr ? spec.descTr : spec.descEn}
                         </p>
 
                         {/* Compact Stat Strip */}
-                        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-mono-num text-[#d8cfbf]">
+                        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-mono-num text-[#F4EFE6]/85">
                           <span>
                             {isTr ? 'Hasar' : 'DMG'}:{' '}
-                            <strong className="text-[#ffad66]">
+                            <strong className="text-[#FFC461]">
                               {computed.damage}
                               {computed.pellets > 1 ? `×${computed.pellets}` : ''}
                             </strong>
                           </span>
                           <span>
-                            {isTr ? 'Hız' : 'ROF'}: <strong className="text-[#7ae8ba]">{shotsPerSec}/s</strong>
+                            {isTr ? 'Hız' : 'ROF'}: <strong className="text-[#66D9C3]">{shotsPerSec}/s</strong>
                           </span>
                           {computed.pierce > 1 && (
                             <span>
-                              {isTr ? 'Delme' : 'Pierce'}: <strong className="text-[#72d8ff]">{computed.pierce}</strong>
+                              {isTr ? 'Delme' : 'Pierce'}: <strong className="text-[#66D9C3]">{computed.pierce}</strong>
                             </span>
                           )}
                           {computed.splashRadius > 0 && (
-                            <span className="inline-flex items-center gap-0.5 text-[#ff766b] font-bold">
-                              <Flame className="w-3 h-3" />
+                            <span className="inline-flex items-center gap-0.5 text-[#FF7465] font-bold">
+                              <Flame className="w-3.5 h-3.5" />
                               AoE
                             </span>
                           )}
@@ -258,8 +261,8 @@ export function ArsenalModal({
                       {Array.from({ length: MAX_WEAPON_UPGRADE_LEVEL }).map((_, idx) => (
                         <div
                           key={idx}
-                          className={`h-1 rounded-[1px] ${
-                            idx < lv ? 'bg-[#e8913a]' : 'bg-[#2a2d31]'
+                          className={`h-1.5 rounded-[1px] ${
+                            idx < lv ? 'bg-[#FFC461]' : 'bg-[#F4EFE6]/10'
                           }`}
                         />
                       ))}
@@ -273,10 +276,10 @@ export function ArsenalModal({
                           disabled={equipped}
                           data-testid={`equip-weapon-${spec.id}`}
                           onClick={() => onEquipWeapon(spec.id)}
-                          className={`min-h-[40px] flex-1 px-3 py-1.5 rounded font-display text-sm sm:text-base font-bold tracking-wider uppercase flex items-center justify-center gap-1.5 border transition-colors ${
+                          className={`min-h-[44px] flex-1 px-3 py-2 rounded-lg font-display text-sm sm:text-base font-bold tracking-wider uppercase flex items-center justify-center gap-1.5 border transition-colors ${
                             equipped
-                              ? 'bg-[#233a2f] border-[#4ec792] text-[#9bf5cc] cursor-default'
-                              : 'bg-[#22272d] hover:bg-[#2d343c] border-[#595043] text-[#f2eadb] cursor-pointer'
+                              ? 'bg-[#66D9C3]/15 border-[#66D9C3]/65 text-[#66D9C3] cursor-default'
+                              : 'bg-[#15191E] hover:bg-[#2B333D] border-[#F4EFE6]/20 text-[#F4EFE6] cursor-pointer'
                           }`}
                         >
                           {equipped ? (
@@ -296,14 +299,12 @@ export function ArsenalModal({
                           disabled={!affordable || isMax}
                           data-testid={`upgrade-weapon-${spec.id}`}
                           onTrigger={() => onBuyOrUpgradeWeapon(spec.id)}
-                          className={`min-h-[40px] flex-1 px-3 py-1.5 rounded font-display text-sm sm:text-base font-bold tracking-wider uppercase flex items-center justify-center gap-1.5 border transition-colors ${
+                          className={`min-h-[44px] flex-1 px-3 py-2 rounded-lg font-display text-sm sm:text-base font-bold tracking-wider uppercase flex items-center justify-center gap-1.5 border transition-colors ${
                             isMax
-                              ? 'bg-[#23262b] border-[#4b4363] text-[#bba3ff] cursor-not-allowed'
+                              ? 'bg-[#15191E] border-[#66D9C3]/40 text-[#66D9C3] cursor-not-allowed'
                               : affordable
-                                ? unlocked
-                                  ? 'bg-[#b85a25] hover:bg-[#cf692e] border-[#f0a55e] text-[#fff6ea] cursor-pointer active:scale-[0.98]'
-                                  : 'bg-[#2d6d48] hover:bg-[#378256] border-[#6ee0a4] text-[#f2fff7] cursor-pointer active:scale-[0.98]'
-                                : 'bg-[#1e2226] border-[#32363a] text-[#7a7368] cursor-not-allowed'
+                                ? 'bg-[#FFC461] hover:bg-[#FFD07A] border-[#FFE0A3] text-[#15191E] cursor-pointer active:scale-[0.98]'
+                                : 'bg-[#15191E] border-[#F4EFE6]/10 text-[#B6B0A4]/60 cursor-not-allowed'
                           }`}
                         >
                           {isMax ? (
@@ -334,13 +335,13 @@ export function ArsenalModal({
             </div>
           ) : (
             <div>
-              <div className="mb-3 px-3 py-2 rounded-md bg-[#131a1d] border border-[#2d4a46] text-xs text-[#b7ded4] flex flex-wrap items-center justify-between gap-2">
+              <div className="mb-3.5 px-3.5 py-2.5 rounded-lg bg-[#20262D] border border-[#66D9C3]/30 text-xs text-[#F4EFE6]/90 flex flex-wrap items-center justify-between gap-2">
                 <span>
                   {isTr
                     ? 'Açılan tüm kıyafetleri tıpkı silahlar gibi altınla Seviye 12’ye kadar geliştirip Can, Zırh, Kalkan ve Hız değerlerini artırabilirsin!'
                     : 'Upgrade every unlocked outfit with coins up to Level 12 just like weapons to boost HP, Armor, Shield, and Speed!'}
                 </span>
-                <span className="font-mono-num font-bold text-[#6ef2c4]">
+                <span className="font-mono-num font-bold text-[#66D9C3]">
                   {isTr ? `Seviye ${highestLevelReached}` : `Level ${highestLevelReached}`}
                 </span>
               </div>
@@ -359,16 +360,16 @@ export function ArsenalModal({
                     <div
                       key={outfit.id}
                       data-testid={`outfit-card-${outfit.id}`}
-                      className={`rounded-md border p-3 flex flex-col justify-between gap-2.5 transition-all ${
+                      className={`rounded-lg border p-3.5 flex flex-col justify-between gap-3 transition-all ${
                         equipped
-                          ? 'bg-[#192824] border-[#5be0bd] shadow-[0_0_0_1px_rgba(91,224,189,0.45)]'
+                          ? 'bg-[#20262D] border-[#66D9C3]/80 shadow-[0_0_0_1px_rgba(102,217,195,0.3)]'
                           : unlocked
-                            ? 'bg-[#1a1e22] border-[#3d372e]'
-                            : 'bg-[#131619] border-[#292724]'
+                            ? 'bg-[#20262D] border-[#F4EFE6]/12'
+                            : 'bg-[#15191E] border-[#F4EFE6]/10'
                       }`}
                     >
                       <div className="flex items-start gap-3">
-                        <div className="relative w-20 h-24 rounded bg-[#090b0e] border border-[#2b2d30] shrink-0 overflow-hidden flex items-center justify-center">
+                        <div className="relative w-20 h-24 rounded-lg bg-[#15191E] border border-[#F4EFE6]/12 shrink-0 overflow-hidden flex items-center justify-center">
                           <img
                             src={outfit.imageUrl}
                             alt={isTr ? outfit.nameTr : outfit.nameEn}
@@ -378,63 +379,63 @@ export function ArsenalModal({
                             draggable={false}
                           />
                           {!unlocked && (
-                            <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#090b0e]/50">
-                              <Lock className="w-5 h-5 text-[#d4a359] drop-shadow" />
-                              <span className="mt-0.5 px-1.5 py-0.5 rounded bg-[#14171c]/92 border border-[#594b38] text-[9px] font-bold text-[#f2d299]">
+                            <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#15191E]/60">
+                              <Lock className="w-5 h-5 text-[#FFC461] drop-shadow" />
+                              <span className="mt-1 px-1.5 py-0.5 rounded bg-[#15191E]/95 border border-[#FFC461]/40 text-xs font-bold text-[#FFC461]">
                                 {isTr ? `Sv ${outfit.unlockLevel}` : `Lv ${outfit.unlockLevel}`}
                               </span>
                             </div>
                           )}
                           {equipped && (
-                            <span className="absolute top-1 right-1 w-4 h-4 rounded-full bg-[#246b56] border border-[#72f5cd] flex items-center justify-center text-[#e8fff7]">
-                              <Check className="w-2.5 h-2.5" />
+                            <span className="absolute top-1 right-1 w-5 h-5 rounded-full bg-[#15191E] border border-[#66D9C3] flex items-center justify-center text-[#66D9C3]">
+                              <Check className="w-3 h-3" />
                             </span>
                           )}
                         </div>
 
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center justify-between gap-1.5">
-                            <h3 className="font-display text-base font-bold text-[#f6eedb] leading-tight truncate">
+                            <h3 className="font-display text-base font-bold text-[#F4EFE6] leading-tight truncate">
                               {isTr ? outfit.nameTr : outfit.nameEn}
                             </h3>
                             <span
                               data-testid={`outfit-level-${outfit.id}`}
-                              className={`px-1.5 py-0.5 rounded text-[10px] font-mono-num font-bold shrink-0 ${
+                              className={`px-1.5 py-0.5 rounded text-xs font-mono-num font-bold shrink-0 ${
                                 unlocked
                                   ? isMax
-                                    ? 'bg-[#2a2240] text-[#d0b6ff] border border-[#7259b8]'
-                                    : 'bg-[#17302a] text-[#7ef5d0] border border-[#3a7a68]'
-                                  : 'bg-[#222529] text-[#8a8377] border border-[#32363b]'
+                                    ? 'bg-[#15191E] text-[#FFC461] border border-[#FFC461]/45'
+                                    : 'bg-[#15191E] text-[#66D9C3] border border-[#66D9C3]/40'
+                                  : 'bg-[#15191E] text-[#B6B0A4] border border-[#F4EFE6]/12'
                               }`}
                             >
                               {unlocked
                                 ? `Lv ${lv}/${MAX_OUTFIT_UPGRADE_LEVEL}`
                                 : isTr
-                                  ? `Kilitli (Sv ${outfit.unlockLevel})`
-                                  : `Locked (Lv ${outfit.unlockLevel})`}
+                                  ? `Kilitli`
+                                  : `Locked`}
                             </span>
                           </div>
 
-                          <div className="mt-1.5 grid grid-cols-2 gap-1 text-[11px] font-mono-num tabular-nums">
-                            <span className="px-1.5 py-0.5 rounded bg-[#23191b] text-[#f58c8c]">
+                          <div className="mt-1.5 grid grid-cols-2 gap-1 text-xs font-mono-num tabular-nums">
+                            <span className="px-1.5 py-0.5 rounded bg-[#15191E] border border-[#F4EFE6]/10 text-[#FF7465]">
                               +{stats.bonusHp} HP
                             </span>
-                            <span className="px-1.5 py-0.5 rounded bg-[#18222c] text-[#7ec8ff]">
+                            <span className="px-1.5 py-0.5 rounded bg-[#15191E] border border-[#F4EFE6]/10 text-[#66D9C3]">
                               +%{Math.round(stats.bonusArmor * 100)} {isTr ? 'Zırh' : 'Armor'}
                             </span>
-                            <span className="px-1.5 py-0.5 rounded bg-[#17261f] text-[#6ce8ad] inline-flex items-center gap-0.5">
-                              <Zap className="w-2.5 h-2.5 shrink-0" />+{stats.bonusSpeedPct}%
+                            <span className="px-1.5 py-0.5 rounded bg-[#15191E] border border-[#F4EFE6]/10 text-[#66D9C3] inline-flex items-center gap-0.5">
+                              <Zap className="w-3 h-3 shrink-0" />+{stats.bonusSpeedPct}%
                             </span>
-                            <span className="px-1.5 py-0.5 rounded bg-[#1c2330] text-[#9bd6ff]">
+                            <span className="px-1.5 py-0.5 rounded bg-[#15191E] border border-[#F4EFE6]/10 text-[#F4EFE6]">
                               +{stats.bonusShield} SH
                             </span>
                           </div>
 
                           {unlocked && !isMax && (
-                            <p className="mt-1 text-[10px] text-[#9ec4b8] font-mono-num tabular-nums">
+                            <p className="mt-1.5 text-xs text-[#B6B0A4] font-mono-num tabular-nums leading-snug">
                               {isTr
-                                ? `Sonraki Lv: +${outfit.hpPerLevel} HP · +${outfit.shieldPerLevel} SH · +%${(outfit.armorPerLevel * 100).toFixed(1)} Zırh`
-                                : `Next Lv: +${outfit.hpPerLevel} HP · +${outfit.shieldPerLevel} SH · +${(outfit.armorPerLevel * 100).toFixed(1)}% Armor`}
+                                ? `+${outfit.hpPerLevel} HP · +${outfit.shieldPerLevel} SH · +%${(outfit.armorPerLevel * 100).toFixed(1)} Zırh`
+                                : `+${outfit.hpPerLevel} HP · +${outfit.shieldPerLevel} SH · +${(outfit.armorPerLevel * 100).toFixed(1)}% Armor`}
                             </p>
                           )}
                         </div>
@@ -446,7 +447,7 @@ export function ArsenalModal({
                           <span
                             key={idx}
                             className={`h-1.5 rounded-[1px] ${
-                              unlocked && idx < lv ? 'bg-[#4ee0b5]' : 'bg-[#2a2d31]'
+                              unlocked && idx < lv ? 'bg-[#66D9C3]' : 'bg-[#F4EFE6]/10'
                             }`}
                           />
                         ))}
@@ -459,12 +460,12 @@ export function ArsenalModal({
                           disabled={!unlocked || equipped}
                           data-testid={`equip-outfit-${outfit.id}`}
                           onClick={() => onEquipOutfit(outfit.id)}
-                          className={`min-h-[38px] flex-1 px-2.5 py-1.5 rounded font-display text-xs sm:text-sm font-bold tracking-wider uppercase border transition-colors flex items-center justify-center gap-1 ${
+                          className={`min-h-[44px] flex-1 px-2.5 py-1.5 rounded-lg font-display text-xs sm:text-sm font-bold tracking-wider uppercase border transition-colors flex items-center justify-center gap-1 ${
                             equipped
-                              ? 'bg-[#214f41] border-[#62e6bc] text-[#d6fff2] cursor-default'
+                              ? 'bg-[#66D9C3]/15 border-[#66D9C3]/65 text-[#66D9C3] cursor-default'
                               : unlocked
-                                ? 'bg-[#273138] hover:bg-[#32404a] border-[#5f7885] text-[#f2f8fc] cursor-pointer'
-                                : 'bg-[#1a1d21] border-[#2e3136] text-[#787166] cursor-not-allowed'
+                                ? 'bg-[#15191E] hover:bg-[#2B333D] border-[#F4EFE6]/20 text-[#F4EFE6] cursor-pointer'
+                                : 'bg-[#15191E] border-[#F4EFE6]/10 text-[#B6B0A4]/60 cursor-not-allowed'
                           }`}
                         >
                           {equipped ? (
@@ -485,12 +486,12 @@ export function ArsenalModal({
                             disabled={!affordable || isMax}
                             data-testid={`upgrade-outfit-${outfit.id}`}
                             onTrigger={() => onUpgradeOutfit(outfit.id)}
-                            className={`min-h-[38px] flex-1 px-2.5 py-1.5 rounded font-display text-xs sm:text-sm font-bold tracking-wider uppercase flex items-center justify-center gap-1.5 border transition-colors ${
+                            className={`min-h-[44px] flex-1 px-2.5 py-1.5 rounded-lg font-display text-xs sm:text-sm font-bold tracking-wider uppercase flex items-center justify-center gap-1.5 border transition-colors ${
                               isMax
-                                ? 'bg-[#23262b] border-[#4b4363] text-[#bba3ff] cursor-not-allowed'
+                                ? 'bg-[#15191E] border-[#66D9C3]/40 text-[#66D9C3] cursor-not-allowed'
                                 : affordable
-                                  ? 'bg-[#1e755c] hover:bg-[#269173] border-[#6be8c3] text-[#f2fffb] cursor-pointer active:scale-[0.98]'
-                                  : 'bg-[#1e2226] border-[#32363a] text-[#7a7368] cursor-not-allowed'
+                                  ? 'bg-[#FFC461] hover:bg-[#FFD07A] border-[#FFE0A3] text-[#15191E] cursor-pointer active:scale-[0.98]'
+                                  : 'bg-[#15191E] border-[#F4EFE6]/10 text-[#B6B0A4]/60 cursor-not-allowed'
                             }`}
                           >
                             {isMax ? (

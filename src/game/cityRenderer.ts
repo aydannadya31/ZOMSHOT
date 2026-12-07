@@ -208,25 +208,18 @@ export class CityRenderer {
     actx.fillStyle = pal.asphaltBase;
     actx.fillRect(0, 0, 256, 256);
 
-    // Subtle damp mineral/oil patches across road surface (calmer contrast on standard city asphalt)
-    const isStandardCity = this.mapId === 'standard';
+    // Subtle damp mineral/oil patches across road surface (calm contrast on all maps so actors pop)
     const randPatch = seededRandom(109);
-    const patchCount = isStandardCity ? 8 : 14;
+    const patchCount = 8;
     for (let i = 0; i < patchCount; i++) {
       const px = randPatch() * 256;
       const py = randPatch() * 256;
-      const r = 18 + randPatch() * 36;
+      const r = 18 + randPatch() * 34;
       const grad = actx.createRadialGradient(px, py, 2, px, py, r);
       const isDark = i % 3 !== 0;
       grad.addColorStop(
         0,
-        isStandardCity
-          ? isDark
-            ? 'rgba(10, 13, 17, 0.22)'
-            : 'rgba(42, 50, 60, 0.10)'
-          : isDark
-            ? 'rgba(12, 15, 19, 0.34)'
-            : 'rgba(54, 60, 68, 0.14)'
+        isDark ? 'rgba(10, 13, 17, 0.22)' : 'rgba(42, 50, 60, 0.10)'
       );
       grad.addColorStop(1, 'rgba(12, 15, 19, 0)');
       actx.fillStyle = grad;
@@ -235,37 +228,31 @@ export class CityRenderer {
       actx.fill();
     }
 
-    // Fine aggregate gravel & mineral flecks (restrained on standard city so actors pop)
+    // Fine aggregate gravel & mineral flecks (restrained across all maps so combat stays readable)
     const randA = seededRandom(101);
-    const grainStep = isStandardCity ? 3 : 2;
+    const grainStep = 3;
     for (let y = 0; y < 256; y += grainStep) {
       for (let x = 0; x < 256; x += grainStep) {
         const n = randA();
-        if (n < (isStandardCity ? 0.10 : 0.17)) {
+        if (n < 0.10) {
           actx.fillStyle = pal.asphaltDark;
           actx.fillRect(x, y, 2, 2);
-        } else if (n > (isStandardCity ? 0.92 : 0.87)) {
+        } else if (n > 0.92) {
           actx.fillStyle = pal.asphaltLight;
           actx.fillRect(x, y, 2, 2);
-        } else if (!isStandardCity && n > 0.83 && n <= 0.855) {
-          actx.fillStyle = pal.sidewalkDark;
-          actx.fillRect(x, y, 2, 2);
-        } else if (!isStandardCity && n > 0.81 && n <= 0.822) {
-          actx.fillStyle = pal.asphaltLight;
-          actx.fillRect(x, y, 1.5, 1.5);
         }
       }
     }
 
     // Organic tar-sealed pavement cracks with subtle dry-edge catchlight
     const drawCrack = (pts: Array<[number, number]>) => {
-      actx.strokeStyle = isStandardCity ? 'rgba(92, 98, 106, 0.09)' : 'rgba(92, 98, 106, 0.16)';
-      actx.lineWidth = isStandardCity ? 1.6 : 2.2;
+      actx.strokeStyle = 'rgba(92, 98, 106, 0.09)';
+      actx.lineWidth = 1.5;
       actx.beginPath();
       pts.forEach(([x, y], idx) => (idx === 0 ? actx.moveTo(x + 1, y + 1) : actx.lineTo(x + 1, y + 1)));
       actx.stroke();
 
-      actx.strokeStyle = isStandardCity ? 'rgba(13, 16, 20, 0.72)' : '#0f1114';
+      actx.strokeStyle = 'rgba(13, 16, 20, 0.70)';
       actx.lineWidth = 1.2;
       actx.beginPath();
       pts.forEach(([x, y], idx) => (idx === 0 ? actx.moveTo(x, y) : actx.lineTo(x, y)));
@@ -307,17 +294,14 @@ export class CityRenderer {
     sctx.fillRect(0, 0, 96, 96);
 
     const randS = seededRandom(202);
-    for (let y = 0; y < 96; y += 2) {
-      for (let x = 0; x < 96; x += 2) {
+    for (let y = 0; y < 96; y += 3) {
+      for (let x = 0; x < 96; x += 3) {
         const n = randS();
-        if (n < 0.16) {
+        if (n < 0.11) {
           sctx.fillStyle = pal.sidewalkDark;
           sctx.fillRect(x, y, 2, 2);
-        } else if (n > 0.87) {
+        } else if (n > 0.91) {
           sctx.fillStyle = pal.asphaltLight;
-          sctx.fillRect(x, y, 2, 2);
-        } else if (n > 0.84 && n <= 0.86) {
-          sctx.fillStyle = pal.courtyardBase;
           sctx.fillRect(x, y, 2, 2);
         }
       }
@@ -325,10 +309,10 @@ export class CityRenderer {
     // Expansion joints with subtle bevel highlight
     for (let sy = 0; sy < 96; sy += 32) {
       for (let sx = 0; sx < 96; sx += 32) {
-        sctx.strokeStyle = 'rgba(20, 19, 17, 0.72)';
-        sctx.lineWidth = 1.2;
+        sctx.strokeStyle = 'rgba(18, 19, 21, 0.56)';
+        sctx.lineWidth = 1.1;
         sctx.strokeRect(sx + 0.5, sy + 0.5, 31, 31);
-        sctx.strokeStyle = 'rgba(130, 125, 114, 0.11)';
+        sctx.strokeStyle = 'rgba(130, 125, 114, 0.08)';
         sctx.lineWidth = 1;
         sctx.beginPath();
         sctx.moveTo(sx + 2, sy + 1.5);
@@ -337,7 +321,7 @@ export class CityRenderer {
       }
     }
     // Hairline concrete crack & crevice tint
-    sctx.strokeStyle = 'rgba(18, 17, 15, 0.58)';
+    sctx.strokeStyle = 'rgba(18, 17, 15, 0.44)';
     sctx.lineWidth = 1;
     sctx.beginPath();
     sctx.moveTo(10, 32);
@@ -357,17 +341,14 @@ export class CityRenderer {
     yctx.fillStyle = pal.courtyardBase;
     yctx.fillRect(0, 0, 96, 96);
     const randY = seededRandom(303);
-    for (let y = 0; y < 96; y += 2) {
-      for (let x = 0; x < 96; x += 2) {
+    for (let y = 0; y < 96; y += 3) {
+      for (let x = 0; x < 96; x += 3) {
         const n = randY();
-        if (n < 0.24) {
+        if (n < 0.14) {
           yctx.fillStyle = pal.sidewalkDark;
           yctx.fillRect(x, y, 2, 2);
-        } else if (n > 0.84) {
+        } else if (n > 0.89) {
           yctx.fillStyle = pal.sidewalkBase;
-          yctx.fillRect(x, y, 2, 2);
-        } else if (n > 0.8 && n <= 0.82) {
-          yctx.fillStyle = pal.asphaltLight;
           yctx.fillRect(x, y, 2, 2);
         }
       }
@@ -503,18 +484,18 @@ export class CityRenderer {
     const mid = blockSize + ROAD_WIDTH * 0.5;
 
     if (this.mapId === 'industrial_foundry') {
-      // INDUSTRIAL FOUNDRY: Riveted dark steel deck, yellow/black hazard lanes, glowing slag grates
-      gctx.fillStyle = '#1b1411';
+      // INDUSTRIAL FOUNDRY: Calm riveted dark steel deck, amber/black hazard shoulders, restrained slag grates
+      gctx.fillStyle = '#181311';
       gctx.fillRect(0, 0, CHUNK_SIZE, CHUNK_SIZE);
 
-      // Corner concrete/iron foundry pads with heavy bolted plate seams
+      // Corner concrete/iron foundry pads with subdued plate seams
       for (const c of corners) {
-        gctx.fillStyle = '#362720';
+        gctx.fillStyle = '#2E231D';
         gctx.fillRect(c.x, c.y, blockSize, blockSize);
-        gctx.fillStyle = '#261c17';
+        gctx.fillStyle = '#221A16';
         gctx.fillRect(c.x + 5, c.y + 5, blockSize - 10, blockSize - 10);
-        gctx.strokeStyle = 'rgba(255, 138, 60, 0.14)';
-        gctx.lineWidth = 1.5;
+        gctx.strokeStyle = 'rgba(255, 196, 97, 0.08)';
+        gctx.lineWidth = 1.2;
         for (let gx = c.x + 32; gx < c.x + blockSize; gx += 32) {
           gctx.beginPath();
           gctx.moveTo(gx, c.y + 6);
@@ -527,20 +508,20 @@ export class CityRenderer {
           gctx.lineTo(c.x + blockSize - 6, gy);
           gctx.stroke();
         }
-        // Corner molten slag vent grates glowing orange
-        gctx.fillStyle = '#140c08';
+        // Corner molten slag vent grates glowing amber-orange
+        gctx.fillStyle = '#140D0A';
         gctx.fillRect(c.x + 14, c.y + 14, 24, 10);
-        gctx.fillStyle = 'rgba(255, 118, 38, 0.72)';
+        gctx.fillStyle = 'rgba(255, 134, 58, 0.54)';
         for (let s = 2; s < 22; s += 4) {
           gctx.fillRect(c.x + 14 + s, c.y + 16, 2, 6);
         }
       }
 
       // Riveted iron conveyor corridors (avenues)
-      gctx.fillStyle = '#1d1815';
+      gctx.fillStyle = '#1A1614';
       gctx.fillRect(0, blockSize, CHUNK_SIZE, ROAD_WIDTH);
       gctx.fillRect(blockSize, 0, ROAD_WIDTH, CHUNK_SIZE);
-      gctx.strokeStyle = 'rgba(84, 68, 58, 0.45)';
+      gctx.strokeStyle = 'rgba(84, 68, 58, 0.28)';
       gctx.lineWidth = 1;
       for (let x = 0; x < CHUNK_SIZE; x += 32) {
         gctx.beginPath();
@@ -555,13 +536,13 @@ export class CityRenderer {
         gctx.stroke();
       }
 
-      // Bold yellow/black diagonal hazard stripes along road shoulders
+      // Muted amber/black diagonal hazard stripes along road shoulders
       const drawHazardStrip = (x: number, y: number, w: number, h: number) => {
         gctx.save();
         gctx.beginPath();
         gctx.rect(x, y, w, h);
         gctx.clip();
-        gctx.fillStyle = '#c98e22';
+        gctx.fillStyle = '#AD7E2A';
         gctx.fillRect(x, y, w, h);
         gctx.fillStyle = '#161210';
         const span = w + h;
@@ -576,58 +557,57 @@ export class CityRenderer {
         }
         gctx.restore();
       };
-      drawHazardStrip(0, blockSize, blockSize, 9);
-      drawHazardStrip(blockSize + ROAD_WIDTH, blockSize, blockSize, 9);
-      drawHazardStrip(0, blockSize + ROAD_WIDTH - 9, blockSize, 9);
-      drawHazardStrip(blockSize + ROAD_WIDTH, blockSize + ROAD_WIDTH - 9, blockSize, 9);
-      drawHazardStrip(blockSize, 0, 9, blockSize);
-      drawHazardStrip(blockSize, blockSize + ROAD_WIDTH, 9, blockSize);
-      drawHazardStrip(blockSize + ROAD_WIDTH - 9, 0, 9, blockSize);
-      drawHazardStrip(blockSize + ROAD_WIDTH - 9, blockSize + ROAD_WIDTH, 9, blockSize);
+      drawHazardStrip(0, blockSize, blockSize, 8);
+      drawHazardStrip(blockSize + ROAD_WIDTH, blockSize, blockSize, 8);
+      drawHazardStrip(0, blockSize + ROAD_WIDTH - 8, blockSize, 8);
+      drawHazardStrip(blockSize + ROAD_WIDTH, blockSize + ROAD_WIDTH - 8, blockSize, 8);
+      drawHazardStrip(blockSize, 0, 8, blockSize);
+      drawHazardStrip(blockSize, blockSize + ROAD_WIDTH, 8, blockSize);
+      drawHazardStrip(blockSize + ROAD_WIDTH - 8, 0, 8, blockSize);
+      drawHazardStrip(blockSize + ROAD_WIDTH - 8, blockSize + ROAD_WIDTH, 8, blockSize);
 
       // Central glowing molten conveyor trench bars
-      gctx.fillStyle = 'rgba(255, 110, 32, 0.34)';
+      gctx.fillStyle = 'rgba(255, 118, 42, 0.22)';
       gctx.fillRect(0, mid - 5, CHUNK_SIZE, 10);
       gctx.fillRect(mid - 5, 0, 10, CHUNK_SIZE);
-      gctx.fillStyle = '#241d19';
+      gctx.fillStyle = '#201916';
       for (let t = 4; t < CHUNK_SIZE; t += 14) {
         gctx.fillRect(t, mid - 6, 8, 12);
         gctx.fillRect(mid - 6, t, 12, 8);
       }
     } else if (this.mapId === 'toxic_harbor') {
-      // TOXIC HARBOR: Weathered concrete shipping quay, wooden pier decking & painted container bay lines
-      gctx.fillStyle = '#13211e';
+      // TOXIC HARBOR: Weathered dark shipping quay, wooden pier decking & restrained turquoise bay lines
+      gctx.fillStyle = '#121E1C';
       gctx.fillRect(0, 0, CHUNK_SIZE, CHUNK_SIZE);
 
-      // Corner shipping terminal bays with painted yellow container outlines
+      // Corner shipping terminal bays with calm dashed outlines
       for (let i = 0; i < corners.length; i++) {
         const c = corners[i];
-        gctx.fillStyle = '#1f322d';
+        gctx.fillStyle = '#1B2B27';
         gctx.fillRect(c.x, c.y, blockSize, blockSize);
-        gctx.fillStyle = this.sidewalkPattern || '#192a25';
+        gctx.fillStyle = this.sidewalkPattern || '#172622';
         gctx.fillRect(c.x + 4, c.y + 4, blockSize - 8, blockSize - 8);
-        // Painted cargo bay border & corner L-brackets
-        gctx.strokeStyle = 'rgba(130, 232, 146, 0.38)';
-        gctx.lineWidth = 2;
+        gctx.strokeStyle = 'rgba(102, 217, 195, 0.24)';
+        gctx.lineWidth = 1.8;
         gctx.setLineDash([12, 8]);
         gctx.strokeRect(c.x + 16, c.y + 16, blockSize - 32, blockSize - 32);
         gctx.setLineDash([]);
         gctx.font = '700 11px "Barlow Condensed", sans-serif';
-        gctx.fillStyle = 'rgba(136, 238, 152, 0.44)';
+        gctx.fillStyle = 'rgba(102, 217, 195, 0.34)';
         gctx.textAlign = 'left';
         gctx.fillText(`RİHTIM-0${i + 1}`, c.x + 22, c.y + 30);
       }
 
       // Main dock haul-road with weathered wooden pier plank strips along both edges
-      gctx.fillStyle = '#131d1b';
+      gctx.fillStyle = '#121B1A';
       gctx.fillRect(0, blockSize, CHUNK_SIZE, ROAD_WIDTH);
       gctx.fillRect(blockSize, 0, ROAD_WIDTH, CHUNK_SIZE);
 
       // Wooden pier plank borders
       const drawPierEdge = (x: number, y: number, w: number, h: number, horiz: boolean) => {
-        gctx.fillStyle = '#332b20';
+        gctx.fillStyle = '#2E271E';
         gctx.fillRect(x, y, w, h);
-        gctx.strokeStyle = '#1a150f';
+        gctx.strokeStyle = '#17130E';
         gctx.lineWidth = 1.2;
         if (horiz) {
           for (let px = x; px < x + w; px += 12) {
@@ -651,7 +631,7 @@ export class CityRenderer {
       drawPierEdge(blockSize + ROAD_WIDTH - 16, 0, 16, CHUNK_SIZE, false);
 
       // Quarantine bio-hazard dashed centerlines
-      gctx.fillStyle = 'rgba(116, 240, 134, 0.42)';
+      gctx.fillStyle = 'rgba(102, 217, 195, 0.30)';
       for (let x = 14; x < CHUNK_SIZE - 14; x += 42) {
         gctx.fillRect(x, mid - 2, 20, 4);
       }
@@ -659,24 +639,24 @@ export class CityRenderer {
         gctx.fillRect(mid - 2, y, 4, 20);
       }
     } else if (this.mapId === 'frozen_outpost') {
-      // FROZEN OUTPOST: Bright wind-swept snowfields + glossy fractured blue ice runways + red polar markers
-      gctx.fillStyle = '#9db5cc';
+      // FROZEN OUTPOST: Atmospheric arctic-twilight snowfields + dark glacier ice runways + coral/off-white polar markers
+      gctx.fillStyle = '#44586C';
       gctx.fillRect(0, 0, CHUNK_SIZE, CHUNK_SIZE);
 
-      // Soft snowdrifts & wind ripples across corners
+      // Soft twilight snowdrifts & wind ripples across corners (calibrated so off-white & amber cues pop!)
       for (const c of corners) {
-        gctx.fillStyle = '#b4c9dc';
+        gctx.fillStyle = '#4E657B';
         gctx.fillRect(c.x, c.y, blockSize, blockSize);
-        gctx.fillStyle = '#cce0f0';
+        gctx.fillStyle = '#5B748C';
         gctx.beginPath();
         gctx.ellipse(c.x + blockSize * 0.42, c.y + blockSize * 0.42, blockSize * 0.44, blockSize * 0.34, 0.3, 0, Math.PI * 2);
         gctx.fill();
-        // Snow wind streaks
-        gctx.strokeStyle = 'rgba(255, 255, 255, 0.42)';
-        gctx.lineWidth = 2;
-        for (let s = 0; s < 5; s++) {
+        // Subtle wind-blown snow streaks
+        gctx.strokeStyle = 'rgba(218, 238, 255, 0.18)';
+        gctx.lineWidth = 1.6;
+        for (let s = 0; s < 4; s++) {
           const sx = c.x + 18 + rand() * (blockSize - 60);
-          const sy = c.y + 18 + s * 38;
+          const sy = c.y + 22 + s * 42;
           gctx.beginPath();
           gctx.moveTo(sx, sy);
           gctx.quadraticCurveTo(sx + 26, sy - 6, sx + 52, sy + 2);
@@ -684,20 +664,20 @@ export class CityRenderer {
         }
       }
 
-      // Glossy frozen glacier-ice convoy avenues
-      gctx.fillStyle = '#3c556e';
+      // Deep frozen glacier-ice convoy avenues (dark arctic blue for clear actor silhouettes)
+      gctx.fillStyle = '#223344';
       gctx.fillRect(0, blockSize, CHUNK_SIZE, ROAD_WIDTH);
       gctx.fillRect(blockSize, 0, ROAD_WIDTH, CHUNK_SIZE);
 
-      // Ice sheen highlights
-      gctx.fillStyle = 'rgba(186, 232, 255, 0.14)';
+      // Subtle ice sheen highlights
+      gctx.fillStyle = 'rgba(176, 224, 255, 0.08)';
       gctx.fillRect(0, blockSize + 18, CHUNK_SIZE, 36);
       gctx.fillRect(blockSize + 18, 0, 36, CHUNK_SIZE);
 
-      // Jagged white frost fracture cracks across the ice road
-      gctx.strokeStyle = 'rgba(218, 244, 255, 0.42)';
-      gctx.lineWidth = 1.4;
-      for (let f = 0; f < 8; f++) {
+      // Restrained frost fracture cracks across the ice road
+      gctx.strokeStyle = 'rgba(204, 236, 255, 0.24)';
+      gctx.lineWidth = 1.2;
+      for (let f = 0; f < 6; f++) {
         const fx = blockSize + 20 + rand() * (ROAD_WIDTH - 40);
         const fy = 24 + rand() * (CHUNK_SIZE - 48);
         gctx.beginPath();
@@ -707,35 +687,35 @@ export class CityRenderer {
         gctx.stroke();
       }
 
-      // Snowbank edges softening the road border
-      gctx.fillStyle = 'rgba(220, 236, 248, 0.72)';
+      // Soft twilight snowbank edges along road border
+      gctx.fillStyle = 'rgba(156, 188, 214, 0.44)';
       gctx.fillRect(0, blockSize - 4, CHUNK_SIZE, 8);
       gctx.fillRect(0, blockSize + ROAD_WIDTH - 4, CHUNK_SIZE, 8);
       gctx.fillRect(blockSize - 4, 0, 8, CHUNK_SIZE);
       gctx.fillRect(blockSize + ROAD_WIDTH - 4, 0, 8, CHUNK_SIZE);
 
-      // Red-white polar expedition runway markers (distinct from city stripes)
+      // Coral & off-white polar expedition runway markers
       for (let x = 28; x < CHUNK_SIZE - 28; x += 64) {
-        gctx.fillStyle = '#e04f4f';
+        gctx.fillStyle = 'rgba(255, 116, 101, 0.78)';
         gctx.fillRect(x, mid - 3, 14, 6);
-        gctx.fillStyle = '#eef8ff';
+        gctx.fillStyle = 'rgba(244, 239, 230, 0.72)';
         gctx.fillRect(x + 14, mid - 3, 14, 6);
       }
       for (let y = 28; y < CHUNK_SIZE - 28; y += 64) {
-        gctx.fillStyle = '#e04f4f';
+        gctx.fillStyle = 'rgba(255, 116, 101, 0.78)';
         gctx.fillRect(mid - 3, y, 6, 14);
-        gctx.fillStyle = '#eef8ff';
+        gctx.fillStyle = 'rgba(244, 239, 230, 0.72)';
         gctx.fillRect(mid - 3, y + 14, 6, 14);
       }
     } else if (this.mapId === 'crimson_desert') {
-      // CRIMSON DESERT: Sun-baked terracotta sand dunes, dry clay cracks & dusty convoy tire tracks
-      gctx.fillStyle = '#784a2f';
+      // CRIMSON DESERT: Dusk terracotta sand dunes, dry clay cracks & dusty convoy tire tracks
+      gctx.fillStyle = '#4B2E1E';
       gctx.fillRect(0, 0, CHUNK_SIZE, CHUNK_SIZE);
 
       // Sweeping curved wind-blown sand dunes across entire chunk
-      for (let r = 0; r < 14; r++) {
-        const y0 = r * 48;
-        gctx.fillStyle = r % 2 === 0 ? 'rgba(166, 102, 58, 0.28)' : 'rgba(66, 36, 20, 0.24)';
+      for (let r = 0; r < 12; r++) {
+        const y0 = r * 56;
+        gctx.fillStyle = r % 2 === 0 ? 'rgba(132, 80, 46, 0.22)' : 'rgba(42, 22, 12, 0.22)';
         gctx.beginPath();
         gctx.moveTo(0, y0);
         gctx.bezierCurveTo(CHUNK_SIZE * 0.33, y0 - 18, CHUNK_SIZE * 0.66, y0 + 20, CHUNK_SIZE, y0 - 6);
@@ -747,11 +727,11 @@ export class CityRenderer {
 
       // Corner sandstone outcrop pads with dry mud fissures
       for (const c of corners) {
-        gctx.fillStyle = 'rgba(104, 61, 36, 0.65)';
+        gctx.fillStyle = 'rgba(68, 39, 23, 0.58)';
         gctx.fillRect(c.x + 10, c.y + 10, blockSize - 20, blockSize - 20);
-        gctx.strokeStyle = 'rgba(54, 28, 14, 0.55)';
-        gctx.lineWidth = 1.4;
-        for (let k = 0; k < 4; k++) {
+        gctx.strokeStyle = 'rgba(38, 19, 10, 0.44)';
+        gctx.lineWidth = 1.3;
+        for (let k = 0; k < 3; k++) {
           const cx0 = c.x + 28 + rand() * (blockSize - 64);
           const cy0 = c.y + 28 + rand() * (blockSize - 64);
           gctx.beginPath();
@@ -762,62 +742,62 @@ export class CityRenderer {
         }
       }
 
-      // Packed-dirt desert convoy avenues (warm ochre dust, no curbs or asphalt!)
-      gctx.fillStyle = 'rgba(92, 56, 35, 0.72)';
+      // Packed-dirt desert convoy avenues (deep dusk ochre, zero curbs)
+      gctx.fillStyle = 'rgba(56, 33, 21, 0.72)';
       gctx.fillRect(0, blockSize + 8, CHUNK_SIZE, ROAD_WIDTH - 16);
       gctx.fillRect(blockSize + 8, 0, ROAD_WIDTH - 16, CHUNK_SIZE);
 
-      // Dual deep dusty tire ruts & scattered pebbles
-      gctx.fillStyle = 'rgba(52, 28, 15, 0.44)';
+      // Dual dusty tire ruts & restrained scattered pebbles
+      gctx.fillStyle = 'rgba(34, 18, 10, 0.36)';
       for (const off of [ROAD_WIDTH * 0.28, ROAD_WIDTH * 0.42, ROAD_WIDTH * 0.58, ROAD_WIDTH * 0.72]) {
         gctx.fillRect(0, blockSize + off - 3, CHUNK_SIZE, 6);
         gctx.fillRect(blockSize + off - 3, 0, 6, CHUNK_SIZE);
       }
-      for (let p = 0; p < 48; p++) {
-        gctx.fillStyle = p % 2 === 0 ? 'rgba(218, 158, 102, 0.35)' : 'rgba(56, 30, 16, 0.42)';
-        gctx.fillRect(rand() * CHUNK_SIZE, rand() * CHUNK_SIZE, 3 + rand() * 4, 2 + rand() * 3);
+      for (let p = 0; p < 24; p++) {
+        gctx.fillStyle = p % 2 === 0 ? 'rgba(184, 128, 82, 0.22)' : 'rgba(36, 19, 10, 0.32)';
+        gctx.fillRect(rand() * CHUNK_SIZE, rand() * CHUNK_SIZE, 3 + rand() * 3, 2 + rand() * 2.5);
       }
     } else if (this.mapId === 'obsidian_citadel') {
-      // OBSIDIAN CITADEL: Carved volcanic basalt flagstones, glowing crimson magma cracks & iron trim
-      gctx.fillStyle = '#120b0d';
+      // OBSIDIAN CITADEL: Carved volcanic basalt flagstones, restrained glowing magma seams & iron trim
+      gctx.fillStyle = '#120C0F';
       gctx.fillRect(0, 0, CHUNK_SIZE, CHUNK_SIZE);
 
-      // Corner volcanic ash & hexagonal basalt courtyards
+      // Corner volcanic ash & basalt courtyards
       for (const c of corners) {
-        gctx.fillStyle = '#1c1216';
+        gctx.fillStyle = '#1B1317';
         gctx.fillRect(c.x, c.y, blockSize, blockSize);
-        gctx.strokeStyle = '#332028';
-        gctx.lineWidth = 2;
+        gctx.strokeStyle = '#2E1E26';
+        gctx.lineWidth = 1.8;
         gctx.strokeRect(c.x + 2, c.y + 2, blockSize - 4, blockSize - 4);
-        // Carved basalt stone blocks
-        gctx.strokeStyle = 'rgba(8, 4, 6, 0.7)';
-        gctx.lineWidth = 1.5;
-        for (let gy = c.y; gy < c.y + blockSize; gy += 28) {
+        // Subdued carved basalt stone blocks
+        gctx.strokeStyle = 'rgba(8, 4, 6, 0.50)';
+        gctx.lineWidth = 1.2;
+        for (let gy = c.y; gy < c.y + blockSize; gy += 32) {
           for (let gx = c.x; gx < c.x + blockSize; gx += 32) {
-            gctx.strokeRect(gx, gy, 32, 28);
+            gctx.strokeRect(gx, gy, 32, 32);
           }
         }
-        // Glowing magma fissure weaving through each corner courtyard
-        gctx.strokeStyle = 'rgba(255, 76, 40, 0.58)';
-        gctx.lineWidth = 3;
+        // Restrained glowing magma fissure weaving through each corner courtyard
+        gctx.strokeStyle = 'rgba(255, 86, 52, 0.38)';
+        gctx.lineWidth = 2.6;
         gctx.beginPath();
         gctx.moveTo(c.x + 14, c.y + blockSize - 24);
         gctx.lineTo(c.x + blockSize * 0.45, c.y + blockSize * 0.55);
         gctx.lineTo(c.x + blockSize - 18, c.y + 22);
         gctx.stroke();
-        gctx.strokeStyle = 'rgba(255, 198, 92, 0.75)';
-        gctx.lineWidth = 1.2;
+        gctx.strokeStyle = 'rgba(255, 196, 97, 0.48)';
+        gctx.lineWidth = 1;
         gctx.stroke();
       }
 
       // Carved obsidian fortress causeways
-      gctx.fillStyle = '#171014';
+      gctx.fillStyle = '#161015';
       gctx.fillRect(0, blockSize, CHUNK_SIZE, ROAD_WIDTH);
       gctx.fillRect(blockSize, 0, ROAD_WIDTH, CHUNK_SIZE);
 
-      // Large monumental flagstone pavers along avenues
-      gctx.strokeStyle = 'rgba(58, 36, 46, 0.52)';
-      gctx.lineWidth = 1.5;
+      // Monumental flagstone pavers along avenues (calm contrast)
+      gctx.strokeStyle = 'rgba(58, 38, 48, 0.32)';
+      gctx.lineWidth = 1.2;
       for (let x = 0; x < CHUNK_SIZE; x += 32) {
         for (let y = blockSize; y < blockSize + ROAD_WIDTH; y += 32) {
           gctx.strokeRect(x + 1, y + 1, 30, 30);
@@ -831,21 +811,21 @@ export class CityRenderer {
 
       // Twin glowing magma channels bordering the fortress causeways
       const drawLavaChannel = (x: number, y: number, w: number, h: number) => {
-        gctx.fillStyle = 'rgba(255, 62, 34, 0.28)';
+        gctx.fillStyle = 'rgba(255, 76, 46, 0.18)';
         gctx.fillRect(x - 3, y - 3, w + 6, h + 6);
-        gctx.fillStyle = '#e03e22';
+        gctx.fillStyle = '#BF3D27';
         gctx.fillRect(x, y, w, h);
-        gctx.fillStyle = '#ffbc52';
-        gctx.fillRect(x + (w > h ? 0 : 1.5), y + (h > w ? 0 : 1.5), w > h ? w : 2, h > w ? h : 2);
+        gctx.fillStyle = '#FFC461';
+        gctx.fillRect(x + (w > h ? 0 : 1.5), y + (h > w ? 0 : 1.5), w > h ? w : 1.8, h > w ? h : 1.8);
       };
-      drawLavaChannel(0, blockSize + 8, CHUNK_SIZE, 5);
-      drawLavaChannel(0, blockSize + ROAD_WIDTH - 13, CHUNK_SIZE, 5);
-      drawLavaChannel(blockSize + 8, 0, 5, CHUNK_SIZE);
-      drawLavaChannel(blockSize + ROAD_WIDTH - 13, 0, 5, CHUNK_SIZE);
+      drawLavaChannel(0, blockSize + 8, CHUNK_SIZE, 4.5);
+      drawLavaChannel(0, blockSize + ROAD_WIDTH - 12.5, CHUNK_SIZE, 4.5);
+      drawLavaChannel(blockSize + 8, 0, 4.5, CHUNK_SIZE);
+      drawLavaChannel(blockSize + ROAD_WIDTH - 12.5, 0, 4.5, CHUNK_SIZE);
 
       // Center obsidian rune medallion at intersection
-      gctx.strokeStyle = 'rgba(255, 86, 52, 0.52)';
-      gctx.lineWidth = 2.5;
+      gctx.strokeStyle = 'rgba(255, 116, 101, 0.34)';
+      gctx.lineWidth = 2;
       gctx.beginPath();
       gctx.arc(mid, mid, 34, 0, Math.PI * 2);
       gctx.stroke();
@@ -853,17 +833,17 @@ export class CityRenderer {
       gctx.arc(mid, mid, 18, 0, Math.PI * 2);
       gctx.stroke();
     } else if (this.mapId === 'ancient_jungle') {
-      // ANCIENT JUNGLE: Deep mossy rainforest floor, meandering mud trails, ferns & turquoise jungle brook (ZERO roads/asphalt!)
-      gctx.fillStyle = '#19301c';
+      // ANCIENT JUNGLE: Deep mossy rainforest floor, meandering mud trails & subdued stepping stones
+      gctx.fillStyle = '#162919';
       gctx.fillRect(0, 0, CHUNK_SIZE, CHUNK_SIZE);
 
       // Organic dappled moss & undergrowth patches
-      for (let i = 0; i < 24; i++) {
+      for (let i = 0; i < 18; i++) {
         const px = rand() * CHUNK_SIZE;
         const py = rand() * CHUNK_SIZE;
         const rx = 34 + rand() * 68;
         const ry = 24 + rand() * 52;
-        gctx.fillStyle = i % 3 === 0 ? 'rgba(42, 86, 44, 0.44)' : i % 3 === 1 ? 'rgba(17, 38, 22, 0.45)' : 'rgba(62, 114, 52, 0.24)';
+        gctx.fillStyle = i % 3 === 0 ? 'rgba(38, 76, 40, 0.34)' : i % 3 === 1 ? 'rgba(14, 32, 18, 0.38)' : 'rgba(54, 102, 46, 0.18)';
         gctx.beginPath();
         gctx.ellipse(px, py, rx, ry, rand() * Math.PI, 0, Math.PI * 2);
         gctx.fill();
@@ -871,7 +851,7 @@ export class CityRenderer {
 
       // Winding organic jungle dirt footpaths (curved bezier trails connecting N/S/E/W clearings)
       gctx.lineCap = 'round';
-      gctx.strokeStyle = '#3b2b1d';
+      gctx.strokeStyle = '#312418';
       gctx.lineWidth = 96;
       gctx.beginPath();
       gctx.moveTo(0, mid);
@@ -880,34 +860,34 @@ export class CityRenderer {
       gctx.bezierCurveTo(mid + 34, CHUNK_SIZE * 0.3, mid - 34, CHUNK_SIZE * 0.7, mid, CHUNK_SIZE);
       gctx.stroke();
 
-      // Lighter packed clay center trail + scattered ancient mossy flagstones
-      gctx.strokeStyle = '#4f3b28';
+      // Packed clay center trail
+      gctx.strokeStyle = '#403020';
       gctx.lineWidth = 58;
       gctx.stroke();
 
       // Central circular forest clearing glade
       const gladeGrad = gctx.createRadialGradient(mid, mid, 18, mid, mid, 134);
-      gladeGrad.addColorStop(0, '#54402b');
-      gladeGrad.addColorStop(0.65, '#3b2c1e');
-      gladeGrad.addColorStop(1, 'rgba(25, 48, 28, 0)');
+      gladeGrad.addColorStop(0, '#453423');
+      gladeGrad.addColorStop(0.65, '#312418');
+      gladeGrad.addColorStop(1, 'rgba(22, 41, 25, 0)');
       gctx.fillStyle = gladeGrad;
       gctx.beginPath();
       gctx.arc(mid, mid, 134, 0, Math.PI * 2);
       gctx.fill();
 
-      // Ancient mossy temple stepping stones along trails
-      for (let s = 0; s < 26; s++) {
+      // Restrained ancient mossy temple stepping stones along trails
+      for (let s = 0; s < 16; s++) {
         const sx = 32 + rand() * (CHUNK_SIZE - 64);
         const sy = 32 + rand() * (CHUNK_SIZE - 64);
-        gctx.fillStyle = s % 2 === 0 ? 'rgba(116, 130, 102, 0.36)' : 'rgba(72, 140, 74, 0.34)';
+        gctx.fillStyle = s % 2 === 0 ? 'rgba(104, 118, 92, 0.24)' : 'rgba(62, 124, 66, 0.22)';
         gctx.beginPath();
-        gctx.ellipse(sx, sy, 8 + rand() * 8, 5 + rand() * 5, rand() * Math.PI, 0, Math.PI * 2);
+        gctx.ellipse(sx, sy, 8 + rand() * 7, 5 + rand() * 4, rand() * Math.PI, 0, Math.PI * 2);
         gctx.fill();
       }
       // Subtle vine & root tendrils creeping across the jungle floor
-      gctx.strokeStyle = 'rgba(32, 68, 34, 0.65)';
-      gctx.lineWidth = 3;
-      for (let v = 0; v < 10; v++) {
+      gctx.strokeStyle = 'rgba(28, 60, 30, 0.48)';
+      gctx.lineWidth = 2.4;
+      for (let v = 0; v < 7; v++) {
         const vx = rand() * CHUNK_SIZE;
         const vy = rand() * CHUNK_SIZE;
         gctx.beginPath();
@@ -916,18 +896,18 @@ export class CityRenderer {
         gctx.stroke();
       }
     } else if (this.mapId === 'cursed_swamp') {
-      // CURSED SWAMP: Deep murky bayou water, mud islets, lily pads & curved raised wooden boardwalk bridges!
-      gctx.fillStyle = '#0d2326';
+      // CURSED SWAMP: Deep murky bayou water, mud islets, calm lily pads & curved raised wooden boardwalk bridges!
+      gctx.fillStyle = '#0D2124';
       gctx.fillRect(0, 0, CHUNK_SIZE, CHUNK_SIZE);
 
       // Murky teal-emerald swamp depth currents & algae swirls
-      for (let i = 0; i < 20; i++) {
+      for (let i = 0; i < 16; i++) {
         const wx = rand() * CHUNK_SIZE;
         const wy = rand() * CHUNK_SIZE;
         const r = 45 + rand() * 75;
         const wg = gctx.createRadialGradient(wx, wy, 4, wx, wy, r);
-        wg.addColorStop(0, i % 2 === 0 ? 'rgba(26, 78, 76, 0.34)' : 'rgba(8, 22, 26, 0.45)');
-        wg.addColorStop(1, 'rgba(13, 35, 38, 0)');
+        wg.addColorStop(0, i % 2 === 0 ? 'rgba(24, 72, 70, 0.26)' : 'rgba(8, 20, 24, 0.40)');
+        wg.addColorStop(1, 'rgba(13, 33, 36, 0)');
         gctx.fillStyle = wg;
         gctx.beginPath();
         gctx.arc(wx, wy, r, 0, Math.PI * 2);
@@ -942,23 +922,23 @@ export class CityRenderer {
         { x: 520, y: 516, rx: 94, ry: 82 },
       ];
       for (const isl of islets) {
-        gctx.fillStyle = 'rgba(28, 68, 64, 0.52)';
+        gctx.fillStyle = 'rgba(26, 62, 58, 0.44)';
         gctx.beginPath();
         gctx.ellipse(isl.x, isl.y, isl.rx + 14, isl.ry + 12, 0.2, 0, Math.PI * 2);
         gctx.fill();
-        gctx.fillStyle = '#243025';
+        gctx.fillStyle = '#202B22';
         gctx.beginPath();
         gctx.ellipse(isl.x, isl.y, isl.rx, isl.ry, 0.2, 0, Math.PI * 2);
         gctx.fill();
       }
 
-      // Floating lily pads across the bog water
-      for (let l = 0; l < 28; l++) {
+      // Restrained floating lily pads across the bog water
+      for (let l = 0; l < 18; l++) {
         const lx = 24 + rand() * (CHUNK_SIZE - 48);
         const ly = 24 + rand() * (CHUNK_SIZE - 48);
-        const lr = 6 + rand() * 7;
+        const lr = 6 + rand() * 6;
         const gap = rand() * Math.PI * 2;
-        gctx.fillStyle = l % 3 === 0 ? '#2b6e4a' : '#1e523a';
+        gctx.fillStyle = l % 3 === 0 ? '#245E40' : '#1A4733';
         gctx.beginPath();
         gctx.moveTo(lx, ly);
         gctx.arc(lx, ly, lr, gap + 0.3, gap + Math.PI * 2 - 0.3);
@@ -972,20 +952,20 @@ export class CityRenderer {
         for (let t = 0; t <= CHUNK_SIZE; t += step) {
           if (horizontal) {
             const cy = mid + Math.sin((t / CHUNK_SIZE) * Math.PI * 2) * 34;
-            gctx.fillStyle = '#1a120b';
+            gctx.fillStyle = '#18110B';
             gctx.fillRect(t - 1, cy - 54, step + 1, 108);
-            gctx.fillStyle = (Math.floor(t / step) % 2 === 0) ? '#523c28' : '#453120';
+            gctx.fillStyle = (Math.floor(t / step) % 2 === 0) ? '#483523' : '#3C2B1C';
             gctx.fillRect(t + 1, cy - 50, step - 2, 100);
-            gctx.fillStyle = '#2d1f14';
+            gctx.fillStyle = '#291D12';
             gctx.fillRect(t + 1, cy - 49, step - 2, 4);
             gctx.fillRect(t + 1, cy + 45, step - 2, 4);
           } else {
             const cx = mid + Math.cos((t / CHUNK_SIZE) * Math.PI * 2) * 34;
-            gctx.fillStyle = '#1a120b';
+            gctx.fillStyle = '#18110B';
             gctx.fillRect(cx - 54, t - 1, 108, step + 1);
-            gctx.fillStyle = (Math.floor(t / step) % 2 === 0) ? '#523c28' : '#453120';
+            gctx.fillStyle = (Math.floor(t / step) % 2 === 0) ? '#483523' : '#3C2B1C';
             gctx.fillRect(cx - 50, t + 1, 100, step - 2);
-            gctx.fillStyle = '#2d1f14';
+            gctx.fillStyle = '#291D12';
             gctx.fillRect(cx - 49, t + 1, 4, step - 2);
             gctx.fillRect(cx + 45, t + 1, 4, step - 2);
           }
@@ -995,36 +975,36 @@ export class CityRenderer {
       drawBoardwalkCurve(false);
 
       // Central octagonal wooden bayou pier hub
-      gctx.fillStyle = '#1b120b';
+      gctx.fillStyle = '#18110B';
       gctx.beginPath();
       gctx.arc(mid, mid, 92, 0, Math.PI * 2);
       gctx.fill();
-      gctx.fillStyle = '#5c442d';
+      gctx.fillStyle = '#4F3B27';
       gctx.beginPath();
       gctx.arc(mid, mid, 86, 0, Math.PI * 2);
       gctx.fill();
-      gctx.strokeStyle = 'rgba(28, 19, 12, 0.55)';
-      gctx.lineWidth = 1.5;
+      gctx.strokeStyle = 'rgba(24, 16, 10, 0.45)';
+      gctx.lineWidth = 1.4;
       for (let py = mid - 78; py <= mid + 78; py += 12) {
         gctx.beginPath();
         gctx.moveTo(mid - 74, py);
         gctx.lineTo(mid + 74, py);
         gctx.stroke();
       }
-      gctx.strokeStyle = 'rgba(92, 245, 232, 0.34)';
+      gctx.strokeStyle = 'rgba(102, 217, 195, 0.30)';
       gctx.lineWidth = 2;
       gctx.beginPath();
       gctx.arc(mid, mid, 62, 0, Math.PI * 2);
       gctx.stroke();
     } else if (this.mapId === 'sunken_temple') {
-      // SUNKEN TEMPLE: Sunlit golden limestone courtyard mosaics, wind-rippled sand & turquoise oasis canals!
-      gctx.fillStyle = '#8b683b';
+      // SUNKEN TEMPLE: Atmospheric golden-dusk sandstone mosaics, wind-rippled sand & turquoise oasis canals!
+      gctx.fillStyle = '#563F24';
       gctx.fillRect(0, 0, CHUNK_SIZE, CHUNK_SIZE);
 
-      // Sweeping golden desert sand ripples across base
-      for (let r = 0; r < 12; r++) {
-        const y0 = r * 56;
-        gctx.fillStyle = r % 2 === 0 ? 'rgba(204, 162, 92, 0.25)' : 'rgba(94, 64, 30, 0.2)';
+      // Sweeping golden dusk desert sand ripples across base
+      for (let r = 0; r < 11; r++) {
+        const y0 = r * 60;
+        gctx.fillStyle = r % 2 === 0 ? 'rgba(148, 114, 62, 0.20)' : 'rgba(56, 38, 18, 0.20)';
         gctx.beginPath();
         gctx.moveTo(0, y0);
         gctx.bezierCurveTo(CHUNK_SIZE * 0.35, y0 - 20, CHUNK_SIZE * 0.65, y0 + 22, CHUNK_SIZE, y0 - 8);
@@ -1034,12 +1014,12 @@ export class CityRenderer {
         gctx.fill();
       }
 
-      // Monumental sandstone causeway avenues paved with carved limestone slabs
-      gctx.fillStyle = '#ab8752';
+      // Monumental dusk sandstone causeway avenues paved with carved limestone slabs
+      gctx.fillStyle = '#6B502E';
       gctx.fillRect(0, mid - 74, CHUNK_SIZE, 148);
       gctx.fillRect(mid - 74, 0, 148, CHUNK_SIZE);
-      gctx.strokeStyle = 'rgba(72, 48, 22, 0.36)';
-      gctx.lineWidth = 1.4;
+      gctx.strokeStyle = 'rgba(48, 32, 14, 0.30)';
+      gctx.lineWidth = 1.2;
       for (let x = 0; x < CHUNK_SIZE; x += 32) {
         for (let y = mid - 74; y < mid + 74; y += 32) {
           gctx.strokeRect(x + 1, y + 1, 30, 30);
@@ -1053,11 +1033,11 @@ export class CityRenderer {
 
       // Shimmering turquoise oasis water canals bordering the temple causeways
       const drawOasisCanal = (x: number, y: number, w: number, h: number) => {
-        gctx.fillStyle = '#5c4221';
+        gctx.fillStyle = '#3D2B15';
         gctx.fillRect(x - 3, y - 3, w + 6, h + 6);
-        gctx.fillStyle = '#1ba8a8';
+        gctx.fillStyle = '#1E8F8F';
         gctx.fillRect(x, y, w, h);
-        gctx.fillStyle = 'rgba(156, 255, 245, 0.42)';
+        gctx.fillStyle = 'rgba(102, 217, 195, 0.38)';
         gctx.fillRect(x + (w > h ? 0 : 2), y + (h > w ? 0 : 2), w > h ? w : 3, h > w ? h : 3);
       };
       drawOasisCanal(0, mid - 86, mid - 94, 12);
@@ -1070,17 +1050,17 @@ export class CityRenderer {
       drawOasisCanal(mid + 74, mid + 94, 12, mid - 94);
 
       // Grand gilded Sun-Disk Pharaoh Mosaic in the central sanctuary plaza!
-      gctx.fillStyle = '#c49b5c';
+      gctx.fillStyle = '#785A33';
       gctx.beginPath();
       gctx.arc(mid, mid, 92, 0, Math.PI * 2);
       gctx.fill();
-      gctx.strokeStyle = '#f5ca5c';
-      gctx.lineWidth = 4;
+      gctx.strokeStyle = 'rgba(255, 196, 97, 0.72)';
+      gctx.lineWidth = 3.5;
       gctx.beginPath();
       gctx.arc(mid, mid, 84, 0, Math.PI * 2);
       gctx.stroke();
-      gctx.strokeStyle = 'rgba(255, 224, 118, 0.72)';
-      gctx.lineWidth = 2;
+      gctx.strokeStyle = 'rgba(255, 196, 97, 0.42)';
+      gctx.lineWidth = 1.8;
       for (let ray = 0; ray < 12; ray++) {
         const a = (ray / 12) * Math.PI * 2;
         gctx.beginPath();
@@ -1088,35 +1068,35 @@ export class CityRenderer {
         gctx.lineTo(mid + Math.cos(a) * 78, mid + Math.sin(a) * 78);
         gctx.stroke();
       }
-      gctx.fillStyle = '#1b8a8f';
+      gctx.fillStyle = '#1C787C';
       gctx.beginPath();
       gctx.arc(mid, mid, 26, 0, Math.PI * 2);
       gctx.fill();
-      gctx.strokeStyle = '#ffe078';
-      gctx.lineWidth = 3;
+      gctx.strokeStyle = '#FFC461';
+      gctx.lineWidth = 2.6;
       gctx.stroke();
     } else if (this.mapId === 'crystal_cavern') {
-      // CRYSTAL CAVERN: Subterranean dark slate rock floor, terraced cavern strata & glowing cyan/amethyst mineral veins!
-      gctx.fillStyle = '#111221';
+      // CRYSTAL CAVERN: Subterranean dark slate rock floor, terraced strata & restrained mineral veins!
+      gctx.fillStyle = '#111220';
       gctx.fillRect(0, 0, CHUNK_SIZE, CHUNK_SIZE);
 
       // Organic stepped underground rock strata ledges
-      for (let i = 0; i < 16; i++) {
+      for (let i = 0; i < 14; i++) {
         const rx = rand() * CHUNK_SIZE;
         const ry = rand() * CHUNK_SIZE;
         const rad = 44 + rand() * 88;
-        gctx.fillStyle = i % 2 === 0 ? 'rgba(30, 32, 58, 0.48)' : 'rgba(14, 15, 30, 0.56)';
+        gctx.fillStyle = i % 2 === 0 ? 'rgba(28, 30, 52, 0.42)' : 'rgba(13, 14, 28, 0.50)';
         gctx.beginPath();
         gctx.ellipse(rx, ry, rad, rad * 0.72, rand() * Math.PI, 0, Math.PI * 2);
         gctx.fill();
-        gctx.strokeStyle = 'rgba(92, 108, 172, 0.16)';
-        gctx.lineWidth = 1.5;
+        gctx.strokeStyle = 'rgba(92, 108, 172, 0.12)';
+        gctx.lineWidth = 1.3;
         gctx.stroke();
       }
 
       // Naturally carved cavern floor chamber pathways
       gctx.lineCap = 'round';
-      gctx.strokeStyle = '#1c2038';
+      gctx.strokeStyle = '#1B1F35';
       gctx.lineWidth = 124;
       gctx.beginPath();
       gctx.moveTo(0, mid);
@@ -1125,8 +1105,8 @@ export class CityRenderer {
       gctx.quadraticCurveTo(mid + (chunk.cy % 2 === 0 ? 24 : -24), CHUNK_SIZE * 0.5, mid, CHUNK_SIZE);
       gctx.stroke();
 
-      // Luminous glowing amethyst & cyan crystal energy veins pulsing through the cave floor
-      for (let v = 0; v < 9; v++) {
+      // Restrained luminous amethyst & turquoise crystal veins so projectiles stay crisp
+      for (let v = 0; v < 7; v++) {
         const isCyan = v % 2 === 0;
         const sx = rand() * CHUNK_SIZE;
         const sy = rand() * CHUNK_SIZE;
@@ -1134,21 +1114,21 @@ export class CityRenderer {
         const my1 = sy + (rand() - 0.5) * 140;
         const ex = mx1 + (rand() - 0.5) * 140;
         const ey = my1 + (rand() - 0.5) * 140;
-        gctx.strokeStyle = isCyan ? 'rgba(72, 234, 255, 0.22)' : 'rgba(186, 88, 255, 0.24)';
-        gctx.lineWidth = 9;
+        gctx.strokeStyle = isCyan ? 'rgba(102, 217, 195, 0.14)' : 'rgba(186, 88, 255, 0.15)';
+        gctx.lineWidth = 8;
         gctx.beginPath();
         gctx.moveTo(sx, sy);
         gctx.lineTo(mx1, my1);
         gctx.lineTo(ex, ey);
         gctx.stroke();
-        gctx.strokeStyle = isCyan ? 'rgba(154, 248, 255, 0.78)' : 'rgba(222, 148, 255, 0.78)';
-        gctx.lineWidth = 2;
+        gctx.strokeStyle = isCyan ? 'rgba(154, 248, 255, 0.48)' : 'rgba(222, 148, 255, 0.48)';
+        gctx.lineWidth = 1.8;
         gctx.stroke();
       }
 
       // Faceted crystalline central cavern chamber floor ring
-      gctx.strokeStyle = 'rgba(116, 238, 255, 0.42)';
-      gctx.lineWidth = 2.4;
+      gctx.strokeStyle = 'rgba(102, 217, 195, 0.30)';
+      gctx.lineWidth = 2.2;
       gctx.beginPath();
       for (let k = 0; k < 6; k++) {
         const a = (k / 6) * Math.PI * 2;
@@ -1160,39 +1140,39 @@ export class CityRenderer {
       gctx.closePath();
       gctx.stroke();
     } else if (this.mapId === 'meteor_crater') {
-      // METEOR CRATER: Scorched violet alien regolith, concentric impact crater rings & glowing magenta/cyan plasma fissures!
-      gctx.fillStyle = '#140e21';
+      // METEOR CRATER: Scorched violet alien regolith, concentric impact crater rings & restrained plasma fissures!
+      gctx.fillStyle = '#130E20';
       gctx.fillRect(0, 0, CHUNK_SIZE, CHUNK_SIZE);
 
       // Textured cosmic basalt regolith & smaller secondary impact craters
-      for (let i = 0; i < 14; i++) {
+      for (let i = 0; i < 12; i++) {
         const cx0 = rand() * CHUNK_SIZE;
         const cy0 = rand() * CHUNK_SIZE;
         const r = 18 + rand() * 44;
-        gctx.fillStyle = 'rgba(10, 6, 18, 0.62)';
+        gctx.fillStyle = 'rgba(10, 6, 18, 0.54)';
         gctx.beginPath();
         gctx.arc(cx0, cy0, r, 0, Math.PI * 2);
         gctx.fill();
-        gctx.strokeStyle = 'rgba(128, 86, 178, 0.28)';
-        gctx.lineWidth = 2.2;
+        gctx.strokeStyle = 'rgba(128, 86, 178, 0.20)';
+        gctx.lineWidth = 2;
         gctx.stroke();
       }
 
       // Grand concentric meteor impact blast basin at chunk center
       const craterGrad = gctx.createRadialGradient(mid, mid, 14, mid, mid, 235);
-      craterGrad.addColorStop(0, '#2a1540');
-      craterGrad.addColorStop(0.45, '#1d1230');
-      craterGrad.addColorStop(0.82, '#271940');
-      craterGrad.addColorStop(1, 'rgba(20, 14, 33, 0)');
+      craterGrad.addColorStop(0, '#261439');
+      craterGrad.addColorStop(0.45, '#1B112D');
+      craterGrad.addColorStop(0.82, '#24183B');
+      craterGrad.addColorStop(1, 'rgba(19, 14, 32, 0)');
       gctx.fillStyle = craterGrad;
       gctx.beginPath();
       gctx.arc(mid, mid, 235, 0, Math.PI * 2);
       gctx.fill();
 
-      // Concentric shockwave rim rings
+      // Concentric shockwave rim rings (calmer alpha for combat clarity)
       for (const ringR of [78, 152, 224]) {
-        gctx.strokeStyle = ringR === 152 ? 'rgba(240, 92, 255, 0.34)' : 'rgba(92, 236, 255, 0.22)';
-        gctx.lineWidth = ringR === 152 ? 2.5 : 1.6;
+        gctx.strokeStyle = ringR === 152 ? 'rgba(240, 108, 255, 0.24)' : 'rgba(102, 217, 195, 0.18)';
+        gctx.lineWidth = ringR === 152 ? 2.2 : 1.4;
         gctx.setLineDash(ringR === 224 ? [14, 10] : []);
         gctx.beginPath();
         gctx.arc(mid, mid, ringR, 0, Math.PI * 2);
@@ -1200,9 +1180,9 @@ export class CityRenderer {
       }
       gctx.setLineDash([]);
 
-      // Radial jagged cosmic plasma fracture lines radiating from impact center
-      for (let f = 0; f < 8; f++) {
-        const a = (f / 8) * Math.PI * 2 + 0.22;
+      // Radial cosmic plasma fracture lines (restrained brightness so combat tracers stand out)
+      for (let f = 0; f < 6; f++) {
+        const a = (f / 6) * Math.PI * 2 + 0.22;
         const r1 = 36 + rand() * 24;
         const r2 = 165 + rand() * 120;
         const x1 = mid + Math.cos(a) * r1;
@@ -1211,15 +1191,15 @@ export class CityRenderer {
         const y2 = mid + Math.sin(a + 0.08) * ((r1 + r2) * 0.5);
         const x3 = mid + Math.cos(a - 0.05) * r2;
         const y3 = mid + Math.sin(a - 0.05) * r2;
-        gctx.strokeStyle = f % 2 === 0 ? 'rgba(244, 72, 224, 0.28)' : 'rgba(66, 244, 255, 0.24)';
-        gctx.lineWidth = 7;
+        gctx.strokeStyle = f % 2 === 0 ? 'rgba(244, 72, 224, 0.16)' : 'rgba(102, 217, 195, 0.15)';
+        gctx.lineWidth = 6;
         gctx.beginPath();
         gctx.moveTo(x1, y1);
         gctx.lineTo(x2, y2);
         gctx.lineTo(x3, y3);
         gctx.stroke();
-        gctx.strokeStyle = f % 2 === 0 ? 'rgba(255, 162, 252, 0.78)' : 'rgba(164, 252, 255, 0.76)';
-        gctx.lineWidth = 1.6;
+        gctx.strokeStyle = f % 2 === 0 ? 'rgba(255, 162, 252, 0.46)' : 'rgba(154, 245, 232, 0.44)';
+        gctx.lineWidth = 1.4;
         gctx.stroke();
       }
     } else {
@@ -1466,6 +1446,7 @@ export class CityRenderer {
    * and rising sewer steam wisps over manholes.
    */
   public renderAnimatedGroundProps(ctx: CanvasRenderingContext2D, chunk: CityChunk, time: number): void {
+    if (this.lowEffectsMode) return;
     for (let i = 0; i < chunk.props.length; i++) {
       const p = chunk.props[i];
       if (p.kind === 'puddle') {
@@ -1474,16 +1455,16 @@ export class CityRenderer {
         const ry = rx * 0.55;
         const rippleColor =
           this.mapId === 'toxic_harbor'
-            ? `rgba(116, 255, 136, ${(1 - phase) * 0.55})`
+            ? `rgba(102, 217, 195, ${(1 - phase) * 0.42})`
             : this.mapId === 'obsidian_citadel' || this.mapId === 'industrial_foundry'
-              ? `rgba(255, 142, 66, ${(1 - phase) * 0.52})`
+              ? `rgba(255, 196, 97, ${(1 - phase) * 0.38})`
               : this.mapId === 'frozen_outpost'
-                ? `rgba(204, 244, 255, ${(1 - phase) * 0.45})`
+                ? `rgba(204, 244, 255, ${(1 - phase) * 0.34})`
                 : this.mapId === 'ancient_jungle' || this.mapId === 'cursed_swamp' || this.mapId === 'sunken_temple'
-                  ? `rgba(92, 245, 232, ${(1 - phase) * 0.52})`
+                  ? `rgba(102, 217, 195, ${(1 - phase) * 0.40})`
                   : this.mapId === 'crystal_cavern' || this.mapId === 'meteor_crater'
-                    ? `rgba(232, 128, 255, ${(1 - phase) * 0.55})`
-                    : `rgba(148, 190, 206, ${(1 - phase) * 0.36})`;
+                    ? `rgba(220, 148, 255, ${(1 - phase) * 0.40})`
+                    : `rgba(148, 190, 206, ${(1 - phase) * 0.30})`;
         ctx.strokeStyle = rippleColor;
         ctx.lineWidth = 1.2;
         ctx.beginPath();
@@ -1493,10 +1474,10 @@ export class CityRenderer {
         const puff = (time * 0.55 + p.seed * 0.23) % 1;
         const steamColor =
           this.mapId === 'toxic_harbor'
-            ? `rgba(104, 232, 130, ${(1 - puff) * 0.22})`
+            ? `rgba(102, 217, 195, ${(1 - puff) * 0.18})`
             : this.mapId === 'industrial_foundry' || this.mapId === 'obsidian_citadel'
-              ? `rgba(255, 152, 86, ${(1 - puff) * 0.22})`
-              : `rgba(175, 186, 192, ${(1 - puff) * 0.14})`;
+              ? `rgba(255, 196, 97, ${(1 - puff) * 0.16})`
+              : `rgba(175, 186, 192, ${(1 - puff) * 0.12})`;
         ctx.fillStyle = steamColor;
         ctx.beginPath();
         ctx.ellipse(p.x + Math.sin(time * 1.4 + p.seed) * 4, p.y - puff * 10, 7 + puff * 9, 4 + puff * 5, 0, 0, Math.PI * 2);
@@ -1523,7 +1504,7 @@ export class CityRenderer {
       const z = zones[i];
       const zx = z.x;
       const zy = z.y * S;
-      const pulse = 0.5 + 0.5 * Math.sin(time * 3.6 + z.pulsePhase);
+      const pulse = this.lowEffectsMode ? 0.5 : 0.5 + 0.5 * Math.sin(time * 3.6 + z.pulsePhase);
       const ready = z.cooldown <= 0;
 
       ctx.save();
@@ -1532,29 +1513,31 @@ export class CityRenderer {
         const rx = z.radius;
         const ry = z.radius * S;
         const grad = ctx.createRadialGradient(zx, zy, 6, zx, zy, rx);
-        grad.addColorStop(0, `rgba(124, 255, 236, ${0.52 + pulse * 0.16})`);
-        grad.addColorStop(0.55, `rgba(34, 196, 196, ${0.34 + pulse * 0.1})`);
+        grad.addColorStop(0, `rgba(102, 217, 195, ${0.46 + pulse * 0.14})`);
+        grad.addColorStop(0.55, `rgba(34, 186, 178, ${0.28 + pulse * 0.08})`);
         grad.addColorStop(1, 'rgba(20, 148, 138, 0)');
         ctx.fillStyle = grad;
         ctx.beginPath();
         ctx.ellipse(zx, zy, rx, ry, 0, 0, Math.PI * 2);
         ctx.fill();
 
-        // Concentric rippling water rings + mossy rim stones
-        ctx.strokeStyle = `rgba(164, 255, 240, ${0.5 + pulse * 0.35})`;
+        // Concentric rippling water rings
+        ctx.strokeStyle = `rgba(102, 217, 195, ${0.52 + pulse * 0.28})`;
         ctx.lineWidth = 2;
         ctx.beginPath();
-        ctx.ellipse(zx, zy, rx * (0.48 + pulse * 0.18), ry * (0.48 + pulse * 0.18), 0, 0, Math.PI * 2);
+        ctx.ellipse(zx, zy, rx * (0.5 + pulse * 0.14), ry * (0.5 + pulse * 0.14), 0, 0, Math.PI * 2);
         ctx.stroke();
 
-        // Floating emerald-cyan healing pluses
-        for (let k = 0; k < 3; k++) {
-          const hp = (time * 0.7 + k * 0.33 + z.pulsePhase) % 1;
-          const hx = zx + Math.cos(k * 2.1 + z.pulsePhase) * 26;
-          const hy = zy - 4 - hp * 28;
-          ctx.fillStyle = `rgba(178, 255, 224, ${(1 - hp) * 0.85})`;
-          ctx.fillRect(hx - 4, hy - 1.2, 8, 2.4);
-          ctx.fillRect(hx - 1.2, hy - 4, 2.4, 8);
+        // Floating emerald-cyan healing pluses (skipped in lowEffectsMode)
+        if (!this.lowEffectsMode) {
+          for (let k = 0; k < 3; k++) {
+            const hp = (time * 0.7 + k * 0.33 + z.pulsePhase) % 1;
+            const hx = zx + Math.cos(k * 2.1 + z.pulsePhase) * 26;
+            const hy = zy - 4 - hp * 28;
+            ctx.fillStyle = `rgba(178, 255, 224, ${(1 - hp) * 0.85})`;
+            ctx.fillRect(hx - 4, hy - 1.2, 8, 2.4);
+            ctx.fillRect(hx - 1.2, hy - 4, 2.4, 8);
+          }
         }
 
         ctx.font = '700 10px "Barlow Condensed", sans-serif';

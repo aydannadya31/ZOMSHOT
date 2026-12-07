@@ -223,24 +223,24 @@ export function ZombieInspectModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-5 bg-[#040d14]/94 overflow-y-auto pointer-events-auto"
+      className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-5 bg-[#15191E]/92 backdrop-blur-[4px] overflow-y-auto pointer-events-auto"
       role="dialog"
       aria-modal="true"
       aria-labelledby="zombie-inspect-heading"
       data-testid="zombie-inspect-modal"
     >
-      <div className="w-full max-w-5xl bg-[#0b1620] border-2 border-[#3fd9ff]/75 rounded-lg shadow-[0_24px_70px_rgba(0,0,0,0.92),0_0_40px_rgba(56,214,255,0.22)] overflow-hidden my-auto flex flex-col max-h-[94vh]">
+      <div className="w-full max-w-5xl bg-[#15191E] border border-[#66D9C3]/45 rounded-xl shadow-[0_24px_70px_rgba(0,0,0,0.92)] overflow-hidden my-auto flex flex-col max-h-[94vh]">
         {/* Header */}
-        <div className="px-4 py-3 sm:px-6 bg-gradient-to-r from-[#0e2030] via-[#10283b] to-[#0e1e2b] border-b border-[#2b6a85] flex flex-wrap items-center justify-between gap-3 shrink-0">
+        <div className="px-4 py-3.5 sm:px-6 bg-[#20262D] border-b border-[#F4EFE6]/12 flex flex-wrap items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-3">
             <img
               src={CHRONO_WATCH_IMAGE}
               alt="Zaman Saati"
-              className="w-10 h-10 rounded-full border border-[#5be6ff]/70 bg-[#07121b] object-contain p-0.5 shrink-0"
+              className="w-10 h-10 rounded-full border border-[#66D9C3]/65 bg-[#15191E] object-contain p-0.5 shrink-0"
               draggable={false}
             />
             <div>
-              <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.16em] text-[#6cecff]">
+              <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-[0.14em] text-[#66D9C3]">
                 <Clock className="w-3.5 h-3.5" />
                 <span>
                   {isTr
@@ -250,10 +250,10 @@ export function ZombieInspectModal({
               </div>
               <h2
                 id="zombie-inspect-heading"
-                className="font-display text-xl sm:text-2xl font-bold tracking-wide text-[#f2fbff] leading-tight"
+                className="font-display text-xl sm:text-2xl font-bold tracking-wide text-[#F4EFE6] leading-tight"
               >
                 {session.zombieName} ·{' '}
-                <span className="text-[#ffd466]">
+                <span className="text-[#FFC461]">
                   {isTr ? '5 Süper + 2 Mega Sürpriz' : '5 Super + 2 Mega Surprises'}
                 </span>
               </h2>
@@ -261,10 +261,10 @@ export function ZombieInspectModal({
           </div>
 
           <div className="flex items-center gap-2.5">
-            <div className="flex items-center gap-1.5 bg-[#08131d] border border-[#2f6f8a] px-3 py-1.5 rounded-md">
+            <div className="flex items-center gap-1.5 bg-[#15191E] border border-[#FFC461]/30 px-3 py-1.5 rounded-lg">
               <CoinIcon className="w-4 h-4 shrink-0" />
               <span
-                className="font-mono-num text-base sm:text-lg font-bold text-[#ffd466]"
+                className="font-mono-num text-base sm:text-lg font-bold text-[#FFC461]"
                 data-testid="inspect-player-coins"
               >
                 {coins}
@@ -274,10 +274,10 @@ export function ZombieInspectModal({
               type="button"
               data-testid="resume-time-freeze-btn"
               onClick={onResumeTime}
-              className={`min-h-[42px] px-4 py-1.5 rounded-md font-display text-base sm:text-lg font-bold tracking-wider uppercase border inline-flex items-center gap-2 transition-all cursor-pointer whitespace-nowrap ${
+              className={`min-h-[44px] px-4 py-2 rounded-lg font-display text-base sm:text-lg font-bold tracking-wider uppercase border inline-flex items-center gap-2 transition-all cursor-pointer whitespace-nowrap ${
                 allFound
-                  ? 'bg-[#2a8a63] hover:bg-[#33a375] border-[#78ffd0] text-[#f2fff9] shadow-[0_0_18px_rgba(92,255,196,0.35)]'
-                  : 'bg-[#194f6e] hover:bg-[#22668c] border-[#66dcff] text-[#eefbff]'
+                  ? 'bg-[#FFC461] hover:bg-[#FFD07A] border-[#FFE0A3] text-[#15191E] shadow-[0_6px_18px_rgba(0,0,0,0.4)]'
+                  : 'bg-[#15191E] hover:bg-[#2B333D] border-[#66D9C3]/65 text-[#F4EFE6]'
               }`}
             >
               <Play className="w-4 h-4 fill-current" />
@@ -289,10 +289,10 @@ export function ZombieInspectModal({
         {/* Body: Left Frozen Zombie X-Ray Stage + Right Discovery Ledger */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-0 flex-1 overflow-y-auto">
           {/* Frozen Zombie Interactive X-Ray Stage */}
-          <div className="lg:col-span-7 p-3.5 sm:p-5 flex flex-col justify-between bg-[radial-gradient(circle_at_50%_40%,#143147_0%,#091520_65%,#060d14_100%)] border-b lg:border-b-0 lg:border-r border-[#1f4d63]">
-            <div className="flex items-center justify-between gap-2 mb-2 text-xs text-[#9de6ff]">
+          <div className="lg:col-span-7 p-3.5 sm:p-5 flex flex-col justify-between bg-[#15191E] border-b lg:border-b-0 lg:border-r border-[#F4EFE6]/12">
+            <div className="flex items-center justify-between gap-2 mb-2 text-xs text-[#66D9C3]">
               <span className="inline-flex items-center gap-1.5 font-semibold">
-                <ScanEye className="w-4 h-4 text-[#5eeaff]" />
+                <ScanEye className="w-4 h-4 text-[#66D9C3]" />
                 {isTr
                   ? 'Büyüteci donmuş zombinin üzerinde gezdirip kıyafetlerinin içindeki sürprizlere tıkla!'
                   : 'Move the magnifier over the frozen zombie and click surprises hidden inside its clothes!'}
@@ -304,7 +304,7 @@ export function ZombieInspectModal({
               data-testid="xray-inspect-stage"
               onPointerMove={(e) => updateLensFromClient(e.clientX, e.clientY)}
               onPointerDown={(e) => updateLensFromClient(e.clientX, e.clientY)}
-              className="relative w-full h-[380px] sm:h-[460px] rounded-lg border border-[#3283a6]/75 overflow-hidden select-none touch-none cursor-none bg-[radial-gradient(circle_at_50%_48%,rgba(54,194,255,0.22)_0%,rgba(10,27,42,0.92)_68%,rgba(5,12,20,0.98)_100%)] shadow-inner"
+              className="relative w-full h-[380px] sm:h-[460px] rounded-xl border border-[#66D9C3]/40 overflow-hidden select-none touch-none cursor-none bg-[radial-gradient(circle_at_50%_48%,rgba(54,194,255,0.20)_0%,rgba(14,28,38,0.94)_68%,rgba(12,18,24,0.98)_100%)] shadow-inner"
             >
               {/* Stasis frost grid lines */}
               <div
@@ -312,7 +312,7 @@ export function ZombieInspectModal({
                 className="pointer-events-none absolute inset-0 opacity-20"
                 style={{
                   backgroundImage:
-                    'linear-gradient(to right, rgba(114,234,255,0.22) 1px, transparent 1px), linear-gradient(to bottom, rgba(114,234,255,0.22) 1px, transparent 1px)',
+                    'linear-gradient(to right, rgba(102,217,195,0.22) 1px, transparent 1px), linear-gradient(to bottom, rgba(102,217,195,0.22) 1px, transparent 1px)',
                   backgroundSize: '28px 28px',
                 }}
               />
@@ -320,7 +320,7 @@ export function ZombieInspectModal({
               {/* Frozen Stasis Pedestal Ring */}
               <div
                 aria-hidden="true"
-                className="pointer-events-none absolute bottom-5 left-1/2 -translate-x-1/2 w-[56%] h-10 rounded-full border border-[#6beaff]/50 bg-[#2cc8ff]/15 blur-[1px]"
+                className="pointer-events-none absolute bottom-5 left-1/2 -translate-x-1/2 w-[56%] h-10 rounded-full border border-[#66D9C3]/50 bg-[#66D9C3]/14 blur-[1px]"
               />
 
               {/* Layer 1: Normal Frozen Zombie (Outer Clothes) */}
@@ -399,16 +399,16 @@ export function ZombieInspectModal({
                     }}
                     className={`absolute -translate-x-1/2 -translate-y-1/2 rounded-full flex items-center justify-center transition-all duration-150 ${
                       spot.found
-                        ? 'w-7 h-7 bg-[#154538]/90 border border-[#68f5c7] text-[#8effd8] cursor-default opacity-85 z-10'
+                        ? 'w-7 h-7 bg-[#15191E]/90 border border-[#66D9C3] text-[#66D9C3] cursor-default opacity-85 z-10'
                         : insideLens
                           ? isMega
-                            ? 'w-11 h-11 bg-gradient-to-br from-[#ffcf48] via-[#ff6a95] to-[#b24dff] border-2 border-[#fff7cf] text-white shadow-[0_0_24px_rgba(255,196,72,0.95)] scale-110 cursor-pointer z-30'
-                            : 'w-9 h-9 bg-[#109ec9]/95 border-2 border-[#99f7ff] text-white shadow-[0_0_18px_rgba(92,238,255,0.9)] scale-105 cursor-pointer z-30'
+                            ? 'w-11 h-11 bg-[#FFC461] border-2 border-[#F4EFE6] text-[#15191E] shadow-[0_0_24px_rgba(255,196,97,0.9)] scale-110 cursor-pointer z-30'
+                            : 'w-9 h-9 bg-[#66D9C3] border-2 border-[#F4EFE6] text-[#15191E] shadow-[0_0_18px_rgba(102,217,195,0.85)] scale-105 cursor-pointer z-30'
                           : revealed
                             ? isMega
-                              ? 'w-8 h-8 bg-[#b84d27]/85 border-2 border-[#ffd466] text-[#fff2c2] shadow-[0_0_12px_rgba(255,204,77,0.65)] cursor-pointer z-20'
-                              : 'w-7 h-7 bg-[#156485]/85 border border-[#74ecff] text-[#dffbff] cursor-pointer z-20'
-                            : 'w-6 h-6 bg-[#59e0ff]/18 border border-[#6beaff]/45 text-transparent hover:border-[#9ef5ff] cursor-pointer z-20'
+                              ? 'w-8 h-8 bg-[#20262D]/90 border-2 border-[#FFC461] text-[#FFC461] shadow-[0_0_12px_rgba(255,196,97,0.55)] cursor-pointer z-20'
+                              : 'w-7 h-7 bg-[#20262D]/90 border border-[#66D9C3] text-[#66D9C3] cursor-pointer z-20'
+                            : 'w-6 h-6 bg-[#66D9C3]/18 border border-[#66D9C3]/45 text-transparent hover:border-[#66D9C3] cursor-pointer z-20'
                     }`}
                   >
                     {spot.found ? (
@@ -420,7 +420,7 @@ export function ZombieInspectModal({
                         <Sparkles className="w-4 h-4" />
                       )
                     ) : (
-                      <span className="w-2 h-2 rounded-full bg-[#72eeff]/65" />
+                      <span className="w-2 h-2 rounded-full bg-[#66D9C3]/75" />
                     )}
                   </button>
                 );
@@ -438,13 +438,13 @@ export function ZombieInspectModal({
               >
                 {/* Crisp glowing circular X-ray lens rim */}
                 <div
-                  className="rounded-full border-[3px] border-[#d8a24a] shadow-[0_0_22px_rgba(88,232,255,0.7),inset_0_0_18px_rgba(102,240,255,0.45)] flex items-center justify-center"
+                  className="rounded-full border-[3px] border-[#FFC461] shadow-[0_0_22px_rgba(102,217,195,0.6),inset_0_0_18px_rgba(102,217,195,0.4)] flex items-center justify-center"
                   style={{ width: `${lensRadiusPx * 2}px`, height: `${lensRadiusPx * 2}px` }}
                 >
-                  <div className="w-full h-full rounded-full border border-[#8cf6ff]/70 relative">
-                    <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-5 h-5 rounded-full border border-[#8cf6ff]/80" />
-                    <div className="absolute left-1/2 top-2 bottom-2 w-px bg-[#7cf0ff]/25" />
-                    <div className="absolute top-1/2 left-2 right-2 h-px bg-[#7cf0ff]/25" />
+                  <div className="w-full h-full rounded-full border border-[#66D9C3]/70 relative">
+                    <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-5 h-5 rounded-full border border-[#66D9C3]/80" />
+                    <div className="absolute left-1/2 top-2 bottom-2 w-px bg-[#66D9C3]/25" />
+                    <div className="absolute top-1/2 left-2 right-2 h-px bg-[#66D9C3]/25" />
                   </div>
                 </div>
                 {/* Steampunk Chrono Magnifier badge/handle anchored beside the rim */}
@@ -461,10 +461,10 @@ export function ZombieInspectModal({
                 <div
                   key={b.id}
                   style={{ left: `${b.xPct}%`, top: `${Math.max(12, b.yPct - 8)}%` }}
-                  className={`pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 z-40 px-3 py-1.5 rounded-md font-display text-xs sm:text-sm font-bold tracking-wide whitespace-nowrap shadow-xl border ${
+                  className={`pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 z-40 px-3 py-1.5 rounded-lg font-display text-xs sm:text-sm font-bold tracking-wide whitespace-nowrap shadow-xl border ${
                     b.kind === 'mega'
-                      ? 'bg-gradient-to-r from-[#b8326a] via-[#d97706] to-[#b8326a] border-[#ffe380] text-[#fffbe6]'
-                      : 'bg-[#0e445e]/95 border-[#7af4ff] text-[#e6fcff]'
+                      ? 'bg-[#FFC461] border-[#FFE0A3] text-[#15191E]'
+                      : 'bg-[#20262D]/95 border-[#66D9C3] text-[#F4EFE6]'
                   }`}
                 >
                   {b.text}
@@ -475,10 +475,10 @@ export function ZombieInspectModal({
             {session.lastDiscoveryText && (
               <div
                 data-testid="inspect-last-discovery"
-                className={`mt-2.5 px-3 py-2 rounded-md border text-xs sm:text-sm font-bold flex items-center justify-between gap-2 ${
+                className={`mt-2.5 px-3 py-2 rounded-lg border text-xs sm:text-sm font-bold flex items-center justify-between gap-2 ${
                   session.lastDiscoveryKind === 'mega'
-                    ? 'bg-gradient-to-r from-[#3a1628] via-[#4a2e10] to-[#3a1628] border-[#ffd466] text-[#fff2c2]'
-                    : 'bg-[#0f2c3d] border-[#5ee4ff] text-[#dffbff]'
+                    ? 'bg-[#20262D] border-[#FFC461]/70 text-[#FFC461]'
+                    : 'bg-[#20262D] border-[#66D9C3]/60 text-[#F4EFE6]'
                 }`}
               >
                 <span>{session.lastDiscoveryText}</span>
@@ -487,27 +487,27 @@ export function ZombieInspectModal({
           </div>
 
           {/* Right Panel: Live Counters, Mega Bonus Summary & 7-Spot Checklist */}
-          <div className="lg:col-span-5 p-3.5 sm:p-5 bg-[#0d1924] flex flex-col justify-between gap-3.5">
+          <div className="lg:col-span-5 p-3.5 sm:p-5 bg-[#15191E] flex flex-col justify-between gap-3.5">
             <div className="space-y-3">
               {/* Counters Row */}
               <div className="grid grid-cols-2 gap-2.5">
-                <div className="rounded-md p-2.5 bg-[#0a2130] border border-[#2f7d9e]">
-                  <div className="text-[10px] font-bold uppercase tracking-wider text-[#7de8ff]">
+                <div className="rounded-lg p-3 bg-[#20262D] border border-[#66D9C3]/40">
+                  <div className="text-xs font-bold uppercase tracking-wider text-[#66D9C3]">
                     {isTr ? 'Süper Sürpriz' : 'Super Surprises'}
                   </div>
                   <div
-                    className="mt-0.5 font-mono-num text-2xl font-bold text-[#e6fcff]"
+                    className="mt-0.5 font-mono-num text-2xl font-bold text-[#F4EFE6]"
                     data-testid="inspect-super-count"
                   >
                     {session.superFound}/5
                   </div>
                 </div>
-                <div className="rounded-md p-2.5 bg-[#291828] border border-[#d9933b]">
-                  <div className="text-[10px] font-bold uppercase tracking-wider text-[#ffd466]">
+                <div className="rounded-lg p-3 bg-[#20262D] border border-[#FFC461]/50">
+                  <div className="text-xs font-bold uppercase tracking-wider text-[#FFC461]">
                     {isTr ? 'Mega Sürpriz' : 'Mega Surprises'}
                   </div>
                   <div
-                    className="mt-0.5 font-mono-num text-2xl font-bold text-[#ffe599]"
+                    className="mt-0.5 font-mono-num text-2xl font-bold text-[#FFC461]"
                     data-testid="inspect-mega-count"
                   >
                     {session.megaFound}/2
@@ -516,13 +516,13 @@ export function ZombieInspectModal({
               </div>
 
               {/* Cumulative Rewards Box */}
-              <div className="rounded-md p-3 bg-[#102230] border border-[#285a73] flex items-center justify-between gap-2 text-xs sm:text-sm">
+              <div className="rounded-lg p-3 bg-[#20262D] border border-[#F4EFE6]/12 flex items-center justify-between gap-2 text-xs sm:text-sm">
                 <div>
-                  <div className="text-[10px] uppercase tracking-wider text-[#8fc4db] font-bold">
+                  <div className="text-xs uppercase tracking-wider text-[#B6B0A4] font-bold">
                     {isTr ? 'Kazanılan Güç Artışı' : 'Power Boost Earned'}
                   </div>
                   <div
-                    className="font-display text-lg font-bold text-[#78ffd0]"
+                    className="font-display text-lg font-bold text-[#66D9C3]"
                     data-testid="inspect-power-steps"
                   >
                     {isTr
@@ -531,11 +531,11 @@ export function ZombieInspectModal({
                   </div>
                 </div>
                 <div className="text-right">
-                  <div className="text-[10px] uppercase tracking-wider text-[#d9bc7a] font-bold">
+                  <div className="text-xs uppercase tracking-wider text-[#B6B0A4] font-bold">
                     {isTr ? 'Mağaza Altını' : 'Shop Coins'}
                   </div>
                   <div
-                    className="font-mono-num text-lg font-bold text-[#ffd466] inline-flex items-center gap-1"
+                    className="font-mono-num text-lg font-bold text-[#FFC461] inline-flex items-center gap-1"
                     data-testid="inspect-coins-earned"
                   >
                     <CoinIcon className="w-4 h-4" />+{session.totalCoinsEarned}
@@ -545,7 +545,7 @@ export function ZombieInspectModal({
 
               {/* 7 Body Points List */}
               <div>
-                <div className="text-[11px] font-bold uppercase tracking-widest text-[#8fc4db] mb-1.5">
+                <div className="text-xs font-bold uppercase tracking-widest text-[#B6B0A4] mb-1.5">
                   {isTr
                     ? 'Vücut Noktaları (5 Süper · 2 Mega)'
                     : 'Body Scan Points (5 Super · 2 Mega)'}
@@ -560,28 +560,28 @@ export function ZombieInspectModal({
                         disabled={spot.found}
                         data-testid={`inspect-list-${spot.id}`}
                         onClick={() => handleSpotClick(spot)}
-                        className={`w-full text-left px-3 py-2 rounded-md border flex items-center justify-between gap-2 transition-colors ${
+                        className={`min-h-[44px] w-full text-left px-3 py-2 rounded-lg border flex items-center justify-between gap-2 transition-colors ${
                           spot.found
-                            ? 'bg-[#102924] border-[#389977] text-[#b8f7df] cursor-default'
+                            ? 'bg-[#66D9C3]/12 border-[#66D9C3]/50 text-[#66D9C3] cursor-default'
                             : isMega
-                              ? 'bg-[#261724] hover:bg-[#331d30] border-[#cf8938] text-[#fff0cc] cursor-pointer'
-                              : 'bg-[#10202d] hover:bg-[#162d40] border-[#2d5f78] text-[#d6f3ff] cursor-pointer'
+                              ? 'bg-[#20262D] hover:bg-[#2B333D] border-[#FFC461]/55 text-[#F4EFE6] cursor-pointer'
+                              : 'bg-[#20262D] hover:bg-[#2B333D] border-[#F4EFE6]/16 text-[#F4EFE6] cursor-pointer'
                         }`}
                       >
                         <div className="flex items-center gap-2 min-w-0">
                           {spot.found ? (
-                            <Check className="w-4 h-4 text-[#6ef2c4] shrink-0" />
+                            <Check className="w-4 h-4 text-[#66D9C3] shrink-0" />
                           ) : isMega ? (
-                            <Star className="w-4 h-4 text-[#ffd466] fill-current shrink-0" />
+                            <Star className="w-4 h-4 text-[#FFC461] fill-current shrink-0" />
                           ) : (
-                            <Sparkles className="w-4 h-4 text-[#68e8ff] shrink-0" />
+                            <Sparkles className="w-4 h-4 text-[#66D9C3] shrink-0" />
                           )}
                           <span className="text-xs sm:text-sm font-semibold truncate">
                             {isTr ? spot.labelTr : spot.labelEn}
                           </span>
                         </div>
 
-                        <span className="font-mono-num text-[11px] font-bold shrink-0">
+                        <span className="font-mono-num text-xs font-bold shrink-0 text-[#B6B0A4]">
                           {spot.found
                             ? isTr
                               ? 'Alındı'
@@ -597,7 +597,7 @@ export function ZombieInspectModal({
               </div>
             </div>
 
-            <p className="text-[11px] text-[#8eb3c7] leading-snug border-t border-[#1e3f52] pt-2.5">
+            <p className="text-xs text-[#B6B0A4] leading-snug border-t border-[#F4EFE6]/12 pt-2.5">
               {isTr
                 ? 'İki Mega Sürprizi bulduğunda tüm güçlerin toplam +5 basamak yükselir ve mağazada harcamak için +3000 Altın kazanırsın!'
                 : 'Finding both Mega Surprises raises ALL 4 powers by +5 steps and awards +3000 Coins for shopping!'}

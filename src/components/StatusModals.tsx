@@ -59,7 +59,7 @@ export function PauseModal({
 
   return (
     <div
-      className="fixed inset-0 z-40 flex items-center justify-center p-4 bg-[#0b0d0f]/82 pointer-events-auto"
+      className="fixed inset-0 z-40 flex items-center justify-center p-4 bg-[#15191E]/86 pointer-events-auto"
       role="dialog"
       aria-modal="true"
       aria-labelledby="pause-heading"
@@ -68,39 +68,39 @@ export function PauseModal({
       <div
         ref={dialogRef}
         tabIndex={-1}
-        className="w-full max-w-sm bg-[#171a1c] border-2 border-[#4d4437] rounded-lg p-6 shadow-[0_18px_42px_rgba(0,0,0,0.85)] outline-none"
+        className="w-full max-w-sm bg-[#15191E] border border-[#F4EFE6]/16 rounded-lg p-6 shadow-[0_24px_56px_rgba(0,0,0,0.88)] outline-none"
       >
-        <div className="text-xs font-semibold uppercase tracking-widest text-[#b5aa98] truncate">
+        <div className="text-xs font-semibold uppercase tracking-widest text-[#B6B0A4] truncate">
           {t.roundLabel} {hud.round} · {arenaName}
         </div>
         <h2
           id="pause-heading"
-          className="font-display text-3xl font-bold tracking-wide text-[#f5edd8] mt-0.5"
+          className="font-display text-3xl font-bold tracking-wide text-[#F4EFE6] mt-0.5"
         >
           {t.pausedTitle}
         </h2>
         {equippedTitle && (
           <div
             data-testid="pause-equipped-title"
-            className="mt-1 inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#ffd966]"
+            className="mt-1 inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#FFC461]"
           >
             <Crown className="w-3.5 h-3.5 shrink-0" />
             <span>{equippedTitle.label}</span>
           </div>
         )}
 
-        <div className="mt-4 grid grid-cols-3 gap-2 border-y border-[#2c2a26] py-3 text-center">
+        <div className="mt-4 grid grid-cols-3 gap-2 border-y border-[#F4EFE6]/12 py-3 text-center">
           <div>
-            <div className="text-[11px] text-[#9c9282] uppercase">{t.scoreLabel}</div>
-            <div className="font-mono-num text-lg font-bold text-[#f5edd8]">{hud.score}</div>
+            <div className="text-xs text-[#B6B0A4] uppercase">{t.scoreLabel}</div>
+            <div className="font-mono-num text-lg font-bold text-[#F4EFE6]">{hud.score}</div>
           </div>
           <div>
-            <div className="text-[11px] text-[#9c9282] uppercase">{t.goldLabel}</div>
-            <div className="font-mono-num text-lg font-bold text-[#f5c851]">{hud.coins}</div>
+            <div className="text-xs text-[#B6B0A4] uppercase">{t.goldLabel}</div>
+            <div className="font-mono-num text-lg font-bold text-[#FFC461]">{hud.coins}</div>
           </div>
           <div>
-            <div className="text-[11px] text-[#9c9282] uppercase">{t.zombiesKilled}</div>
-            <div className="font-mono-num text-lg font-bold text-[#e87f35]">{hud.kills}</div>
+            <div className="text-xs text-[#B6B0A4] uppercase">{t.zombiesKilled}</div>
+            <div className="font-mono-num text-lg font-bold text-[#FF7465]">{hud.kills}</div>
           </div>
         </div>
 
@@ -112,7 +112,7 @@ export function PauseModal({
               e.currentTarget.blur();
               onResume();
             }}
-            className="min-h-[48px] w-full px-5 py-2.5 rounded-md bg-[#c95628] hover:bg-[#db6432] text-[#fff6ea] font-display text-xl font-bold tracking-wider uppercase border border-[#f09e54] cursor-pointer whitespace-nowrap"
+            className="min-h-[48px] w-full px-5 py-2.5 rounded-md bg-[#FFC461] hover:bg-[#FFD07A] active:scale-[0.99] text-[#15191E] font-display text-xl font-bold tracking-wider uppercase border border-[#FFE0A3] cursor-pointer whitespace-nowrap transition-colors"
           >
             {t.resumeBtn}
           </button>
@@ -124,14 +124,14 @@ export function PauseModal({
               e.currentTarget.blur();
               onSaveRun();
             }}
-            className="min-h-[44px] w-full px-4 py-2 rounded-md bg-[#162d26] hover:bg-[#1e3d33] text-[#d5ffef] font-semibold text-sm border border-[#45b88f] inline-flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap transition-colors"
+            className="min-h-[44px] w-full px-4 py-2 rounded-md bg-[#20262D] hover:bg-[#2A323B] text-[#F4EFE6] font-semibold text-sm border border-[#66D9C3]/40 inline-flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap transition-colors"
           >
             {saveStatus === 'saved' ? (
-              <BookmarkCheck className="w-4 h-4 text-[#62f0b8] shrink-0" />
+              <BookmarkCheck className="w-4 h-4 text-[#66D9C3] shrink-0" />
             ) : saveStatus === 'error' ? (
-              <AlertTriangle className="w-4 h-4 text-[#ff8585] shrink-0" />
+              <AlertTriangle className="w-4 h-4 text-[#FF7465] shrink-0" />
             ) : (
-              <Save className="w-4 h-4 text-[#62f0b8] shrink-0" />
+              <Save className="w-4 h-4 text-[#66D9C3] shrink-0" />
             )}
             <span>{t.saveRunBtn}</span>
           </button>
@@ -140,7 +140,7 @@ export function PauseModal({
             <div
               role="status"
               data-testid="pause-save-feedback"
-              className="text-xs font-medium text-[#70f2bc] bg-[#10241d] border border-[#328564] rounded px-3 py-1.5 text-center"
+              className="text-xs font-medium text-[#66D9C3] bg-[#20262D] border border-[#66D9C3]/45 rounded px-3 py-1.5 text-center"
             >
               {t.saveRunSuccess}
             </div>
@@ -150,7 +150,7 @@ export function PauseModal({
             <div
               role="alert"
               data-testid="pause-save-error"
-              className="text-xs font-medium text-[#ffd0d0] bg-[#2a1214] border border-[#a83e46] rounded px-3 py-1.5 text-center"
+              className="text-xs font-medium text-[#FF7465] bg-[#20262D] border border-[#FF7465]/50 rounded px-3 py-1.5 text-center"
             >
               {t.saveRunError}
             </div>
@@ -163,9 +163,9 @@ export function PauseModal({
               e.currentTarget.blur();
               onOpenMarket();
             }}
-            className="min-h-[44px] w-full px-5 py-2 rounded-md bg-[#182c24] hover:bg-[#203c31] text-[#dcfff1] font-semibold text-sm border border-[#45b88f] inline-flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap"
+            className="min-h-[44px] w-full px-5 py-2 rounded-md bg-[#20262D] hover:bg-[#2A323B] text-[#F4EFE6] font-semibold text-sm border border-[#F4EFE6]/14 inline-flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap transition-colors"
           >
-            <ShoppingBag className="w-4 h-4 text-[#62f0b8]" />
+            <ShoppingBag className="w-4 h-4 text-[#66D9C3]" />
             <span>{isTr ? 'Market · Coin → TL Al' : 'Market · Buy TL (Coins)'}</span>
           </button>
 
@@ -176,9 +176,9 @@ export function PauseModal({
               e.currentTarget.blur();
               onOpenAchievements();
             }}
-            className="min-h-[44px] w-full px-5 py-2 rounded-md bg-[#211c14] hover:bg-[#2e261a] text-[#f7ebd2] font-semibold text-sm border border-[#8a6c34] inline-flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap"
+            className="min-h-[44px] w-full px-5 py-2 rounded-md bg-[#20262D] hover:bg-[#2A323B] text-[#F4EFE6] font-semibold text-sm border border-[#F4EFE6]/14 inline-flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap transition-colors"
           >
-            <Award className="w-4 h-4 text-[#ffd15c]" />
+            <Award className="w-4 h-4 text-[#FFC461]" />
             <span>
               {isTr ? 'Başarımlar' : 'Achievements'} ({unlockedAchievementsCount}/
               {ACHIEVEMENTS_CATALOG.length})
@@ -191,9 +191,9 @@ export function PauseModal({
               e.currentTarget.blur();
               onOpenSettings();
             }}
-            className="min-h-[44px] w-full px-5 py-2 rounded-md bg-[#1f252b] hover:bg-[#2a3138] text-[#f2e8d8] font-semibold text-sm border border-[#4a4236] inline-flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap"
+            className="min-h-[44px] w-full px-5 py-2 rounded-md bg-[#20262D] hover:bg-[#2A323B] text-[#F4EFE6] font-semibold text-sm border border-[#F4EFE6]/14 inline-flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap transition-colors"
           >
-            <Settings className="w-4 h-4 text-[#f2b35e]" />
+            <Settings className="w-4 h-4 text-[#B6B0A4]" />
             <span>{t.settings}</span>
           </button>
 
@@ -203,7 +203,7 @@ export function PauseModal({
               e.currentTarget.blur();
               onRestart();
             }}
-            className="min-h-[44px] w-full px-5 py-2 rounded-md bg-[#23272a] hover:bg-[#2d3236] text-[#e5dccb] font-semibold text-sm border border-[#423d35] cursor-pointer whitespace-nowrap"
+            className="min-h-[44px] w-full px-5 py-2 rounded-md bg-[#20262D] hover:bg-[#2A323B] text-[#F4EFE6] font-semibold text-sm border border-[#F4EFE6]/12 cursor-pointer whitespace-nowrap transition-colors"
           >
             {t.restartBtn}
           </button>
@@ -215,7 +215,7 @@ export function PauseModal({
               e.currentTarget.blur();
               onSuspendToTitle();
             }}
-            className="min-h-[44px] w-full px-5 py-2 rounded-md bg-transparent hover:bg-[#23272a] text-[#d6cbb8] font-semibold text-sm border border-[#423d35] cursor-pointer whitespace-nowrap"
+            className="min-h-[44px] w-full px-5 py-2 rounded-md bg-transparent hover:bg-[#20262D] text-[#B6B0A4] hover:text-[#F4EFE6] font-semibold text-sm border border-[#F4EFE6]/12 cursor-pointer whitespace-nowrap transition-colors"
           >
             {t.mainMenuBtn}
           </button>
@@ -254,7 +254,7 @@ export function GameOverModal({
 
   return (
     <div
-      className="fixed inset-0 z-40 flex items-center justify-center p-4 bg-[#0b0d0f]/86 pointer-events-auto"
+      className="fixed inset-0 z-40 flex items-center justify-center p-4 bg-[#15191E]/88 pointer-events-auto"
       role="dialog"
       aria-modal="true"
       aria-labelledby="gameover-heading"
@@ -263,48 +263,48 @@ export function GameOverModal({
       <div
         ref={dialogRef}
         tabIndex={-1}
-        className="w-full max-w-md bg-[#171a1c] border-2 border-[#6e3229] rounded-lg p-6 shadow-[0_18px_48px_rgba(0,0,0,0.88)] outline-none"
+        className="w-full max-w-md bg-[#15191E] border border-[#FF7465]/45 rounded-lg p-6 shadow-[0_24px_56px_rgba(0,0,0,0.9)] outline-none"
       >
-        <div className="text-xs font-semibold uppercase tracking-widest text-[#e06353]">
+        <div className="text-xs font-semibold uppercase tracking-widest text-[#FF7465]">
           {t.allLivesLost} · {t.roundLabel} {summary.round}
         </div>
         <h2
           id="gameover-heading"
-          className="font-display text-4xl font-bold tracking-wide text-[#f5edd8] mt-1"
+          className="font-display text-4xl font-bold tracking-wide text-[#F4EFE6] mt-1"
         >
           {t.gameOverTitle}
         </h2>
-        <p className="mt-1 text-xs text-[#a89e8c]">{t.gameOverDesc}</p>
+        <p className="mt-1 text-xs text-[#B6B0A4]">{t.gameOverDesc}</p>
         {summary.isNewBest && (
-          <p className="mt-1 text-sm font-semibold text-[#f5c851]">{t.newRecord}</p>
+          <p className="mt-1 text-sm font-semibold text-[#FFC461]">{t.newRecord}</p>
         )}
 
-        <div className="mt-5 grid grid-cols-2 gap-3 border-y border-[#2d2926] py-4">
-          <div className="bg-[#121517] border border-[#2b2926] rounded p-3">
-            <div className="text-[11px] uppercase tracking-wider text-[#9c9282]">{t.finalScore}</div>
-            <div className="font-mono-num text-2xl font-bold text-[#f5edd8] mt-0.5">
+        <div className="mt-5 grid grid-cols-2 gap-3 border-y border-[#F4EFE6]/12 py-4">
+          <div className="bg-[#20262D] border border-[#F4EFE6]/10 rounded p-3">
+            <div className="text-xs uppercase tracking-wider text-[#B6B0A4]">{t.finalScore}</div>
+            <div className="font-mono-num text-2xl font-bold text-[#F4EFE6] mt-0.5">
               {summary.score}
             </div>
           </div>
-          <div className="bg-[#121517] border border-[#2b2926] rounded p-3">
-            <div className="text-[11px] uppercase tracking-wider text-[#9c9282]">
+          <div className="bg-[#20262D] border border-[#F4EFE6]/10 rounded p-3">
+            <div className="text-xs uppercase tracking-wider text-[#B6B0A4]">
               {isTr ? 'Puan Bakiyesi' : 'Point Bank'}
             </div>
-            <div className="font-mono-num text-2xl font-bold text-[#f5c851] mt-0.5">
+            <div className="font-mono-num text-2xl font-bold text-[#FFC461] mt-0.5">
               {formatScorePoints(accountProgression.scorePoints)} P
             </div>
           </div>
-          <div className="bg-[#121517] border border-[#2b2926] rounded p-3">
-            <div className="text-[11px] uppercase tracking-wider text-[#9c9282]">{t.zombiesKilled}</div>
-            <div className="font-mono-num text-xl font-bold text-[#e87f35] mt-0.5">
+          <div className="bg-[#20262D] border border-[#F4EFE6]/10 rounded p-3">
+            <div className="text-xs uppercase tracking-wider text-[#B6B0A4]">{t.zombiesKilled}</div>
+            <div className="font-mono-num text-xl font-bold text-[#FF7465] mt-0.5">
               {summary.kills}
             </div>
           </div>
-          <div className="bg-[#121517] border border-[#2b2926] rounded p-3">
-            <div className="text-[11px] uppercase tracking-wider text-[#9c9282]">
+          <div className="bg-[#20262D] border border-[#F4EFE6]/10 rounded p-3">
+            <div className="text-xs uppercase tracking-wider text-[#B6B0A4]">
               {t.zonesExplored}
             </div>
-            <div className="font-mono-num text-xl font-bold text-[#75c48c] mt-0.5">
+            <div className="font-mono-num text-xl font-bold text-[#66D9C3] mt-0.5">
               {summary.chunksDiscovered}
             </div>
           </div>
@@ -314,21 +314,21 @@ export function GameOverModal({
           type="button"
           data-testid="gameover-account-level-btn"
           onClick={onOpenAccountLevel}
-          className={`mt-3 w-full min-h-[42px] px-4 py-2 rounded-md border text-xs sm:text-sm font-bold inline-flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+          className={`mt-3 w-full min-h-[44px] px-4 py-2 rounded-md border text-xs sm:text-sm font-bold inline-flex items-center justify-between gap-2 cursor-pointer transition-colors ${
             canBuyLevel
-              ? 'bg-[#2a2113] hover:bg-[#382b17] border-[#e0a642] text-[#ffe8ad]'
-              : 'bg-[#1b1f23] hover:bg-[#23292e] border-[#423b31] text-[#cfc6b6]'
+              ? 'bg-[#20262D] hover:bg-[#2A323B] border-[#FFC461]/60 text-[#F4EFE6]'
+              : 'bg-[#20262D] hover:bg-[#2A323B] border-[#F4EFE6]/14 text-[#B6B0A4]'
           }`}
         >
           <span className="inline-flex items-center gap-1.5">
-            <ArrowUpCircle className="w-4 h-4 text-[#ffd15c] shrink-0" />
+            <ArrowUpCircle className="w-4 h-4 text-[#FFC461] shrink-0" />
             <span>
               {isTr
                 ? `Avcı Seviyesi (Lv.${accountProgression.accountLevel})`
                 : `Hunter Level (Lv.${accountProgression.accountLevel})`}
             </span>
           </span>
-          <span className="font-mono-num text-xs text-[#ffd15c]">
+          <span className="font-mono-num text-xs text-[#FFC461]">
             {canBuyLevel
               ? isTr
                 ? `Seviye Al! (${formatScorePoints(nextCost)} P)`
@@ -343,14 +343,14 @@ export function GameOverModal({
           type="button"
           data-testid="gameover-market-btn"
           onClick={onOpenMarket}
-          className="mt-2.5 w-full min-h-[42px] px-4 py-2 rounded-md border bg-[#152922] hover:bg-[#1c382e] border-[#45b88f] text-[#e6fff5] text-xs sm:text-sm font-bold inline-flex items-center justify-between gap-2 cursor-pointer transition-colors"
+          className="mt-2.5 w-full min-h-[44px] px-4 py-2 rounded-md border bg-[#20262D] hover:bg-[#2A323B] border-[#66D9C3]/40 text-[#F4EFE6] text-xs sm:text-sm font-bold inline-flex items-center justify-between gap-2 cursor-pointer transition-colors"
         >
           <span className="inline-flex items-center gap-1.5">
-            <ShoppingBag className="w-4 h-4 text-[#62f0b8] shrink-0" />
+            <ShoppingBag className="w-4 h-4 text-[#66D9C3] shrink-0" />
             <span>{isTr ? 'Market · Coin ile TL Al' : 'Market · Buy TL with Coins'}</span>
           </span>
           {summary.coins > 0 && (
-            <span className="font-mono-num text-xs text-[#ffd15c]">
+            <span className="font-mono-num text-xs text-[#FFC461]">
               +{summary.coins} Coin
             </span>
           )}
@@ -364,7 +364,7 @@ export function GameOverModal({
               e.currentTarget.blur();
               onRestart();
             }}
-            className="flex-1 min-h-[48px] px-5 py-2.5 rounded-md bg-[#c95628] hover:bg-[#db6432] text-[#fff6ea] font-display text-xl font-bold tracking-wider uppercase border border-[#f09e54] cursor-pointer whitespace-nowrap"
+            className="flex-1 min-h-[48px] px-5 py-2.5 rounded-md bg-[#FFC461] hover:bg-[#FFD07A] active:scale-[0.99] text-[#15191E] font-display text-xl font-bold tracking-wider uppercase border border-[#FFE0A3] cursor-pointer whitespace-nowrap transition-colors"
           >
             {t.playAgainBtn}
           </button>
@@ -374,7 +374,7 @@ export function GameOverModal({
               e.currentTarget.blur();
               onTitle();
             }}
-            className="min-h-[48px] px-5 py-2.5 rounded-md bg-[#23272a] hover:bg-[#2d3236] text-[#d6cbb8] font-semibold text-sm border border-[#423d35] cursor-pointer whitespace-nowrap"
+            className="min-h-[48px] px-5 py-2.5 rounded-md bg-[#20262D] hover:bg-[#2A323B] text-[#F4EFE6] font-semibold text-sm border border-[#F4EFE6]/14 cursor-pointer whitespace-nowrap transition-colors"
           >
             {t.mainMenuBtn}
           </button>

@@ -7786,9 +7786,14 @@ export class GameEngine {
       ctx.stroke();
     }
 
-    // Crisp high-contrast off-white player foot locator ring so the hunter separates cleanly from dark asphalt
+    // Crisp dual-stroke player foot locator ring (dark backing + off-white inner) for readability on all 11 biomes
     ctx.save();
-    ctx.strokeStyle = p.hurtFlash > 0 ? '#FF7465' : 'rgba(244, 239, 230, 0.72)';
+    ctx.strokeStyle = 'rgba(21, 25, 30, 0.84)';
+    ctx.lineWidth = p.hurtFlash > 0 ? 4.4 : 3.6;
+    ctx.beginPath();
+    ctx.ellipse(px, py + 7, 19.5, 9.2, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = p.hurtFlash > 0 ? '#FF7465' : 'rgba(244, 239, 230, 0.82)';
     ctx.lineWidth = p.hurtFlash > 0 ? 2.4 : 1.7;
     ctx.beginPath();
     ctx.ellipse(px, py + 7, 19.5, 9.2, 0, 0, Math.PI * 2);

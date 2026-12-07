@@ -40,17 +40,17 @@ export function MapsModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-[#090c0e]/92 pointer-events-auto"
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-[#15191E]/92 pointer-events-auto"
       role="dialog"
       aria-modal="true"
       aria-labelledby="maps-modal-title"
       data-testid="maps-modal"
     >
-      <div className="w-full max-w-5xl max-h-[92vh] flex flex-col bg-[#14171a] border-2 border-[#4d4537] rounded-lg shadow-[0_24px_64px_rgba(0,0,0,0.92)] overflow-hidden">
+      <div className="w-full max-w-5xl max-h-[92vh] flex flex-col bg-[#15191E] border border-[#F4EFE6]/16 rounded-lg shadow-[0_24px_64px_rgba(0,0,0,0.92)] overflow-hidden">
         {/* Header */}
-        <div className="flex flex-wrap items-center justify-between gap-3 px-4 sm:px-6 py-4 bg-[#101316] border-b border-[#2e2a23]">
+        <div className="flex flex-wrap items-center justify-between gap-3 px-4 sm:px-6 py-4 bg-[#20262D] border-b border-[#F4EFE6]/12">
           <div className="min-w-0">
-            <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.16em] text-[#e8b454]">
+            <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-[0.14em] text-[#FFC461]">
               <Map className="w-3.5 h-3.5 shrink-0" />
               <span>
                 {isTr
@@ -60,7 +60,7 @@ export function MapsModal({
             </div>
             <h2
               id="maps-modal-title"
-              className="font-display text-2xl sm:text-3xl font-bold tracking-wide text-[#f6eedb] leading-tight mt-0.5"
+              className="font-display text-2xl sm:text-3xl font-bold tracking-wide text-[#F4EFE6] leading-tight mt-0.5"
             >
               {isTr ? 'HARİTALAR & YENİ DÜNYALAR' : 'ARENA MAPS & WORLDS'}
             </h2>
@@ -71,12 +71,12 @@ export function MapsModal({
               type="button"
               data-testid="maps-open-market-btn"
               onClick={onOpenMarketForMaps}
-              className="min-h-[40px] px-3.5 py-1.5 rounded-md bg-[#162922] hover:bg-[#1e382e] border border-[#49b88e] text-[#c7ffe8] text-xs sm:text-sm font-semibold inline-flex items-center gap-2 cursor-pointer whitespace-nowrap"
+              className="min-h-[44px] px-3.5 py-2 rounded-md bg-[#15191E] hover:bg-[#2A323B] border border-[#66D9C3]/45 text-[#F4EFE6] text-xs sm:text-sm font-semibold inline-flex items-center gap-2 cursor-pointer whitespace-nowrap transition-colors"
             >
-              <ShoppingBag className="w-4 h-4 text-[#62f0b8] shrink-0" />
+              <ShoppingBag className="w-4 h-4 text-[#66D9C3] shrink-0" />
               <span>
                 {isTr ? 'Market' : 'Market'} ·{' '}
-                <strong className="font-mono-num">{formatTl(profile.tlBalance)}</strong>
+                <strong className="font-mono-num text-[#66D9C3]">{formatTl(profile.tlBalance)}</strong>
               </span>
             </button>
 
@@ -85,7 +85,7 @@ export function MapsModal({
               data-testid="close-maps-btn"
               onClick={onClose}
               aria-label={isTr ? 'Haritaları Kapat' : 'Close Maps'}
-              className="w-10 h-10 rounded-md bg-[#1e2328] hover:bg-[#2a3138] border border-[#4a4236] text-[#e5dccb] flex items-center justify-center cursor-pointer shrink-0"
+              className="w-11 h-11 rounded-md bg-[#15191E] hover:bg-[#2A323B] border border-[#F4EFE6]/16 text-[#F4EFE6] flex items-center justify-center cursor-pointer shrink-0 transition-colors"
             >
               <X className="w-5 h-5" />
             </button>
@@ -93,7 +93,7 @@ export function MapsModal({
         </div>
 
         {/* Realm Filter Tabs & Info Strip */}
-        <div className="px-4 sm:px-6 py-2.5 bg-[#121518] border-b border-[#292620] flex flex-wrap items-center justify-between gap-2.5">
+        <div className="px-4 sm:px-6 py-2.5 bg-[#15191E] border-b border-[#F4EFE6]/10 flex flex-wrap items-center justify-between gap-2.5">
           <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label={isTr ? 'Harita Kategorisi' : 'Map Category'}>
             <button
               type="button"
@@ -101,10 +101,10 @@ export function MapsModal({
               aria-selected={realmFilter === 'all'}
               data-testid="maps-filter-all"
               onClick={() => setRealmFilter('all')}
-              className={`min-h-[34px] px-3 py-1 rounded-md font-display text-xs sm:text-sm font-bold tracking-wider uppercase border cursor-pointer transition-colors ${
+              className={`min-h-[44px] px-3.5 py-1.5 rounded-md font-display text-xs sm:text-sm font-bold tracking-wider uppercase border cursor-pointer transition-colors ${
                 realmFilter === 'all'
-                  ? 'bg-[#2a2319] border-[#e8b454] text-[#fff3d6]'
-                  : 'bg-[#171b1f] border-[#343029] text-[#b5aa98] hover:border-[#695c48]'
+                  ? 'bg-[#20262D] border-[#FFC461] text-[#FFC461]'
+                  : 'bg-[#15191E] border-[#F4EFE6]/14 text-[#B6B0A4] hover:text-[#F4EFE6]'
               }`}
             >
               {isTr ? `Tümü (${GAME_MAPS.length})` : `All (${GAME_MAPS.length})`}
@@ -115,13 +115,13 @@ export function MapsModal({
               aria-selected={realmFilter === 'wilderness'}
               data-testid="maps-filter-wilderness"
               onClick={() => setRealmFilter('wilderness')}
-              className={`min-h-[34px] px-3 py-1 rounded-md font-display text-xs sm:text-sm font-bold tracking-wider uppercase border inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+              className={`min-h-[44px] px-3.5 py-1.5 rounded-md font-display text-xs sm:text-sm font-bold tracking-wider uppercase border inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
                 realmFilter === 'wilderness'
-                  ? 'bg-[#122925] border-[#5ee0b2] text-[#e4fff5]'
-                  : 'bg-[#171b1f] border-[#343029] text-[#b5aa98] hover:border-[#4c967a]'
+                  ? 'bg-[#20262D] border-[#66D9C3] text-[#66D9C3]'
+                  : 'bg-[#15191E] border-[#F4EFE6]/14 text-[#B6B0A4] hover:text-[#F4EFE6]'
               }`}
             >
-              <Compass className="w-3.5 h-3.5 text-[#62f0b8] shrink-0" />
+              <Compass className="w-3.5 h-3.5 text-[#66D9C3] shrink-0" />
               <span>
                 {isTr ? `Vahşi & Yeni Dünyalar (${wildernessCount})` : `Wilderness Worlds (${wildernessCount})`}
               </span>
@@ -132,17 +132,17 @@ export function MapsModal({
               aria-selected={realmFilter === 'urban'}
               data-testid="maps-filter-urban"
               onClick={() => setRealmFilter('urban')}
-              className={`min-h-[34px] px-3 py-1 rounded-md font-display text-xs sm:text-sm font-bold tracking-wider uppercase border cursor-pointer transition-colors ${
+              className={`min-h-[44px] px-3.5 py-1.5 rounded-md font-display text-xs sm:text-sm font-bold tracking-wider uppercase border cursor-pointer transition-colors ${
                 realmFilter === 'urban'
-                  ? 'bg-[#26201a] border-[#d69752] text-[#fff1de]'
-                  : 'bg-[#171b1f] border-[#343029] text-[#b5aa98] hover:border-[#695c48]'
+                  ? 'bg-[#20262D] border-[#FFC461] text-[#FFC461]'
+                  : 'bg-[#15191E] border-[#F4EFE6]/14 text-[#B6B0A4] hover:text-[#F4EFE6]'
               }`}
             >
               {isTr ? `Şehir Haritaları (${urbanCount})` : `Urban Arenas (${urbanCount})`}
             </button>
           </div>
 
-          <span className="text-[11px] sm:text-xs text-[#bfb5a3]">
+          <span className="text-xs text-[#B6B0A4]">
             {isTr
               ? 'Şehir dışındaki 5 yeni dünya kendine özgü doğa yapıları ve aktif oyun sistemleri içerir.'
               : '5 non-city worlds introduce distinct terrain structures and active gameplay systems.'}
@@ -163,21 +163,17 @@ export function MapsModal({
                 <article
                   key={m.id}
                   data-testid={`map-card-${m.id}`}
-                  className={`rounded-lg overflow-hidden border-2 flex flex-col justify-between transition-colors ${
+                  className={`rounded-lg overflow-hidden border flex flex-col justify-between transition-colors ${
                     isSelected
-                      ? 'bg-[#1b221e] border-[#5ee0b2] shadow-[0_8px_24px_rgba(0,0,0,0.65)]'
+                      ? 'bg-[#20262D] border-[#66D9C3] shadow-[0_8px_24px_rgba(0,0,0,0.65)]'
                       : unlocked
-                        ? isWilderness
-                          ? 'bg-[#171d22] border-[#3c5952] hover:border-[#67b89c]'
-                          : 'bg-[#181c20] border-[#453e34] hover:border-[#786a55]'
-                        : isWilderness
-                          ? 'bg-[#14191d] border-[#2d3a3c]'
-                          : 'bg-[#14171a] border-[#2f2c27]'
+                        ? 'bg-[#20262D] border-[#F4EFE6]/14 hover:border-[#F4EFE6]/30'
+                        : 'bg-[#191E24] border-[#F4EFE6]/10'
                   }`}
                 >
                   <div>
                     {/* 4:3 Preview Header */}
-                    <div className="relative aspect-[4/3] w-full overflow-hidden bg-[#101316]">
+                    <div className="relative aspect-[4/3] w-full overflow-hidden bg-[#15191E]">
                       {previewSrc ? (
                         <img
                           src={previewSrc}
@@ -209,83 +205,83 @@ export function MapsModal({
                         </div>
                       )}
 
-                      <div className="absolute inset-x-0 bottom-0 h-22 bg-gradient-to-t from-[#101316] via-[#101316]/80 to-transparent" />
+                      <div className="absolute inset-x-0 bottom-0 h-22 bg-gradient-to-t from-[#15191E] via-[#15191E]/80 to-transparent" />
 
-                      <div className="absolute top-2.5 left-2.5 right-2.5 flex items-center justify-between gap-2 text-[10px] font-bold uppercase tracking-wider">
+                      <div className="absolute top-2.5 left-2.5 right-2.5 flex items-center justify-between gap-2 text-xs font-bold uppercase tracking-wider">
                         <span
                           className={`px-2 py-0.5 rounded border ${
                             isWilderness
-                              ? 'bg-[#0c1c1b]/90 text-[#72f5cb] border-[#377d69]'
-                              : 'bg-[#0e1114]/88 text-[#f2b35e] border-[#594b36]'
+                              ? 'bg-[#15191E]/90 text-[#66D9C3] border-[#66D9C3]/45'
+                              : 'bg-[#15191E]/90 text-[#FFC461] border-[#FFC461]/40'
                           }`}
                         >
                           {isTr ? m.difficultyLabelTr : m.difficultyLabelEn}
                         </span>
                         {!unlocked && (
-                          <span className="bg-[#1c1312]/92 text-[#ffbe9e] px-2 py-0.5 rounded border border-[#8f4434] inline-flex items-center gap-1 font-mono-num">
+                          <span className="bg-[#15191E]/92 text-[#FF7465] px-2 py-0.5 rounded border border-[#FF7465]/45 inline-flex items-center gap-1 font-mono-num">
                             <Lock className="w-3 h-3" />
                             {formatTl(m.priceTl)}
                           </span>
                         )}
                         {unlocked && isSelected && (
-                          <span className="bg-[#122e24]/92 text-[#70f2bc] px-2 py-0.5 rounded border border-[#44c98e] inline-flex items-center gap-1">
+                          <span className="bg-[#15191E]/92 text-[#66D9C3] px-2 py-0.5 rounded border border-[#66D9C3] inline-flex items-center gap-1">
                             <Check className="w-3 h-3" />
                             {isTr ? 'SEÇİLİ' : 'ACTIVE'}
                           </span>
                         )}
                       </div>
 
-                      <h3 className="absolute bottom-2 left-3 right-3 font-display text-xl font-bold text-[#f7efe0] leading-tight truncate">
+                      <h3 className="absolute bottom-2 left-3 right-3 font-display text-xl font-bold text-[#F4EFE6] leading-tight truncate">
                         {name}
                       </h3>
                     </div>
 
                     {/* Telemetry, Description & Active Biome System */}
                     <div className="p-3.5">
-                      <p className="text-xs text-[#c7beae] leading-snug min-h-[34px]">
+                      <p className="text-xs text-[#B6B0A4] leading-snug min-h-[34px]">
                         {isTr ? m.subtitleTr : m.subtitleEn}
                       </p>
 
                       {isWilderness && (
                         <div
-                          className="mt-2.5 pl-2.5 py-1.5 pr-2 bg-[#0f161a]/90 border-l-2 rounded-r"
+                          className="mt-2.5 pl-2.5 py-1.5 pr-2 bg-[#15191E]/90 border-l-2 rounded-r"
                           style={{ borderLeftColor: m.palette.ambientSparkColor }}
                         >
                           <div
-                            className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide"
+                            className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide"
                             style={{ color: m.palette.ambientSparkColor }}
                           >
                             <Sparkles className="w-3 h-3 shrink-0" />
                             <span className="truncate">{isTr ? m.systemNameTr : m.systemNameEn}</span>
                           </div>
-                          <p className="mt-0.5 text-[11px] text-[#d9d2c4] leading-snug">
+                          <p className="mt-0.5 text-xs text-[#F4EFE6]/85 leading-snug">
                             {isTr ? m.systemDescTr : m.systemDescEn}
                           </p>
                         </div>
                       )}
 
-                      <div className="mt-3 pt-2.5 border-t border-[#282621] grid grid-cols-2 gap-x-3 gap-y-1.5 text-[11px]">
-                        <div className="flex items-center justify-between text-[#a89e8c]">
+                      <div className="mt-3 pt-2.5 border-t border-[#F4EFE6]/10 grid grid-cols-2 gap-x-3 gap-y-1.5 text-xs">
+                        <div className="flex items-center justify-between text-[#B6B0A4]">
                           <span>{isTr ? 'Doğma Sıklığı' : 'Spawn Rate'}</span>
-                          <strong className="font-mono-num text-[#ffae66]">
+                          <strong className="font-mono-num text-[#FF7465]">
                             {m.spawnRateMult <= 1 ? (isTr ? 'Normal' : 'Normal') : `×${m.spawnRateMult.toFixed(2)}`}
                           </strong>
                         </div>
-                        <div className="flex items-center justify-between text-[#a89e8c]">
+                        <div className="flex items-center justify-between text-[#B6B0A4]">
                           <span>{isTr ? 'Zombi Sayısı' : 'Zombie Count'}</span>
-                          <strong className="font-mono-num text-[#f5edd8]">
+                          <strong className="font-mono-num text-[#F4EFE6]">
                             ×{m.zombieCountMult.toFixed(2)}
                           </strong>
                         </div>
-                        <div className="flex items-center justify-between text-[#a89e8c]">
+                        <div className="flex items-center justify-between text-[#B6B0A4]">
                           <span>{isTr ? 'Zombi Canı' : 'Zombie HP'}</span>
-                          <strong className="font-mono-num text-[#f5edd8]">
+                          <strong className="font-mono-num text-[#F4EFE6]">
                             ×{m.zombieHpMult.toFixed(2)}
                           </strong>
                         </div>
-                        <div className="flex items-center justify-between text-[#a89e8c]">
+                        <div className="flex items-center justify-between text-[#B6B0A4]">
                           <span>{isTr ? 'Skor & Altın' : 'Score & Gold'}</span>
-                          <strong className="font-mono-num text-[#f5c851]">
+                          <strong className="font-mono-num text-[#FFC461]">
                             +%{m.rewardBonusPct}
                           </strong>
                         </div>
@@ -294,7 +290,7 @@ export function MapsModal({
                   </div>
 
                   {/* Card Footer Actions */}
-                  <div className="px-3.5 pb-3.5 pt-2 border-t border-[#282621] flex items-center gap-2">
+                  <div className="px-3.5 pb-3.5 pt-2 border-t border-[#F4EFE6]/10 flex items-center gap-2">
                     {unlocked ? (
                       <>
                         {!isSelected && (
@@ -302,7 +298,7 @@ export function MapsModal({
                             type="button"
                             data-testid={`select-map-${m.id}`}
                             onClick={() => onSelectMap(m.id)}
-                            className="flex-1 min-h-[40px] px-3 py-1.5 rounded-md bg-[#23282e] hover:bg-[#2e353d] border border-[#52493b] text-[#f2e8d8] font-display text-sm font-bold tracking-wider uppercase cursor-pointer whitespace-nowrap"
+                            className="flex-1 min-h-[44px] px-3 py-1.5 rounded-md bg-[#15191E] hover:bg-[#2A323B] border border-[#F4EFE6]/16 text-[#F4EFE6] font-display text-sm font-bold tracking-wider uppercase cursor-pointer whitespace-nowrap transition-colors"
                           >
                             {isTr ? 'Seç' : 'Select'}
                           </button>
@@ -311,7 +307,7 @@ export function MapsModal({
                           type="button"
                           data-testid={`play-map-${m.id}`}
                           onClick={() => onPlaySelectedMap(m.id)}
-                          className="flex-1 min-h-[40px] px-3 py-1.5 rounded-md bg-[#c95628] hover:bg-[#db6432] border border-[#f09e54] text-[#fff6ea] font-display text-sm font-bold tracking-wider uppercase inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
+                          className="flex-1 min-h-[44px] px-3 py-1.5 rounded-md bg-[#FFC461] hover:bg-[#FFD07A] border border-[#FFE0A3] text-[#15191E] font-display text-sm font-bold tracking-wider uppercase inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors"
                         >
                           <Play className="w-3.5 h-3.5 fill-current shrink-0" />
                           <span>{isTr ? 'Oyna' : 'Play'}</span>
@@ -322,9 +318,9 @@ export function MapsModal({
                         type="button"
                         data-testid={`locked-map-market-btn-${m.id}`}
                         onClick={onOpenMarketForMaps}
-                        className="w-full min-h-[40px] px-3 py-1.5 rounded-md bg-[#1c2329] hover:bg-[#263038] border border-[#574936] text-[#e8d9be] font-display text-sm font-bold tracking-wider uppercase inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
+                        className="w-full min-h-[44px] px-3 py-1.5 rounded-md bg-[#15191E] hover:bg-[#2A323B] border border-[#66D9C3]/35 text-[#F4EFE6] font-display text-sm font-bold tracking-wider uppercase inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors"
                       >
-                        <ShoppingBag className="w-3.5 h-3.5 text-[#62f0b8] shrink-0" />
+                        <ShoppingBag className="w-3.5 h-3.5 text-[#66D9C3] shrink-0" />
                         <span>
                           {isTr
                             ? `Markette Satın Al · ${formatTl(m.priceTl)}`

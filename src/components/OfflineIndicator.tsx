@@ -24,9 +24,9 @@ export function OfflineIndicator({ t }: { t: Translations }) {
     <div
       role="status"
       data-testid="offline-indicator"
-      className="fixed top-2 left-1/2 -translate-x-1/2 z-50 flex items-center gap-2 px-3.5 py-1.5 rounded-md bg-[#2a1f14]/95 border border-[#d69138] text-[#ffebc2] text-xs font-semibold shadow-lg pointer-events-none"
+      className="fixed top-2 left-1/2 -translate-x-1/2 z-50 flex items-center gap-2 px-3.5 py-2 rounded-md bg-[#20262D]/95 border border-[#FFC461]/60 text-[#F4EFE6] text-xs font-semibold shadow-lg pointer-events-none"
     >
-      <WifiOff className="w-3.5 h-3.5 shrink-0 text-[#f5b651]" />
+      <WifiOff className="w-3.5 h-3.5 shrink-0 text-[#FFC461]" />
       <span>{t.offlineBanner}</span>
     </div>
   );

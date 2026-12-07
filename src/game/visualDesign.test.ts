@@ -132,10 +132,21 @@ test('P2 Floating text prioritization enforces total cap, player-adjacent cap, a
   assert.ok(list.length <= MAX_TOTAL_FLOATING_TEXTS);
 });
 
-test('P2 Standard city map uses Gece Devriyesi dark asphalt & amber tokens', () => {
+test('P2 All 11 maps enforce Gece Devriyesi readability bounds and standard uses dark asphalt & amber tokens', () => {
   const standard = getGameMapSpec('standard');
   assert.equal(standard.palette.asphaltBase.toUpperCase(), '#15191E');
   assert.equal(standard.palette.ambientSparkColor.toUpperCase(), '#FFC461');
+
+  assert.equal(GAME_MAPS.length, 11);
+  const hexRe = /^#[0-9a-fA-F]{6}$/;
+  for (const map of GAME_MAPS) {
+    assert.ok(
+      map.palette.atmosphereAlpha <= 0.10,
+      `Expected restrained atmosphereAlpha <= 0.10 for ${map.id}, got ${map.palette.atmosphereAlpha}`
+    );
+    assert.match(map.palette.asphaltBase, hexRe, `Expected valid hex asphaltBase for ${map.id}`);
+    assert.match(map.palette.ambientSparkColor, hexRe, `Expected valid hex ambientSparkColor for ${map.id}`);
+  }
 });
 
 test('P3 Low-Effects Mode defaults off, sanitizes cleanly, and non-initial maps load lazily', () => {

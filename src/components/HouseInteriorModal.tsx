@@ -1300,40 +1300,40 @@ export const HouseInteriorModal: React.FC<HouseInteriorModalProps> = ({
     if (signalState.tier === 'done') {
       return {
         label: 'TÜM NESNELER BULUNDU',
-        barColor: 'bg-[#57e3b3]',
-        textColor: 'text-[#82f5ce]',
-        borderColor: 'border-[#33785f]',
+        barColor: 'bg-[#66D9C3]',
+        textColor: 'text-[#66D9C3]',
+        borderColor: 'border-[#66D9C3]/45',
       };
     }
     if (signalState.tier === 'found' || signalState.tier === 'hot') {
       return {
         label: 'ÇOK YAKIN! HEMEN YANINDA',
-        barColor: 'bg-[#ffcf48]',
-        textColor: 'text-[#ffe078]',
-        borderColor: 'border-[#e0a838]',
+        barColor: 'bg-[#FFC461]',
+        textColor: 'text-[#FFC461]',
+        borderColor: 'border-[#FFC461]/55',
       };
     }
     if (signalState.tier === 'strong') {
       return {
         label: 'GÜÇLÜ SİNYAL · YAKLAŞTIN',
-        barColor: 'bg-[#f59c42]',
-        textColor: 'text-[#ffc482]',
-        borderColor: 'border-[#b86d28]',
+        barColor: 'bg-[#FFC461]',
+        textColor: 'text-[#FFC461]',
+        borderColor: 'border-[#FFC461]/35',
       };
     }
     if (signalState.tier === 'medium') {
       return {
         label: 'ORTA SİNYAL · ODALARI GEZ',
-        barColor: 'bg-[#48d1b5]',
-        textColor: 'text-[#85f0da]',
-        borderColor: 'border-[#2f8070]',
+        barColor: 'bg-[#66D9C3]',
+        textColor: 'text-[#66D9C3]',
+        borderColor: 'border-[#66D9C3]/35',
       };
     }
     return {
       label: 'ZAYIF SİNYAL · ARAŞTIR',
-      barColor: 'bg-[#5fa4e0]',
-      textColor: 'text-[#9bd0ff]',
-      borderColor: 'border-[#355a7d]',
+      barColor: 'bg-[#B6B0A4]',
+      textColor: 'text-[#F4EFE6]',
+      borderColor: 'border-[#F4EFE6]/16',
     };
   }, [signalState.tier]);
 
@@ -1346,7 +1346,7 @@ export const HouseInteriorModal: React.FC<HouseInteriorModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-40 flex items-center justify-center bg-black/88 p-1.5 sm:p-4 short:p-1.5 overflow-y-auto"
+      className="fixed inset-0 z-40 flex items-center justify-center bg-[#15191E]/90 backdrop-blur-[4px] p-1.5 sm:p-4 short:p-1.5 overflow-y-auto"
       style={{
         paddingTop: 'max(0.375rem, env(safe-area-inset-top))',
         paddingBottom: 'max(0.375rem, env(safe-area-inset-bottom))',
@@ -1358,31 +1358,31 @@ export const HouseInteriorModal: React.FC<HouseInteriorModalProps> = ({
       aria-label={session.roomTitle}
       data-testid="house-interior-modal"
     >
-      <div className="w-full max-w-6xl bg-[#111214] border border-[#3a332a] rounded-xl shadow-[0_24px_80px_rgba(0,0,0,0.88)] overflow-hidden flex flex-col max-h-[96vh]">
+      <div className="w-full max-w-6xl bg-[#15191E] border border-[#F4EFE6]/16 rounded-xl shadow-[0_24px_80px_rgba(0,0,0,0.88)] overflow-hidden flex flex-col max-h-[96vh]">
         {/* Top Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3 px-3 sm:px-5 py-2 sm:py-2.5 bg-[#171512] border-b border-[#2d2720] shrink-0">
-          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-            <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-[#272017] border border-[#5c4830] flex items-center justify-center text-[#f2c14e] shrink-0">
-              <Home className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+        <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3 px-3 sm:px-5 py-2.5 sm:py-3 bg-[#20262D] border-b border-[#F4EFE6]/12 shrink-0">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+            <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg bg-[#15191E] border border-[#FFC461]/40 flex items-center justify-center text-[#FFC461] shrink-0">
+              <Home className="w-4 h-4" />
             </div>
             <div className="min-w-0">
-              <h2 className="font-display text-base sm:text-lg font-bold tracking-wide uppercase text-[#f7eee0] leading-tight truncate">
-                {session.roomTitle} · <span className="text-[#f2c14e]">{currentRoomName}</span>
+              <h2 className="font-display text-base sm:text-lg font-bold tracking-wide uppercase text-[#F4EFE6] leading-tight truncate">
+                {session.roomTitle} · <span className="text-[#FFC461]">{currentRoomName}</span>
               </h2>
-              <p className="hidden sm:block short:hidden text-xs text-[#b7aa96] truncate">
+              <p className="hidden sm:block short:hidden text-xs text-[#B6B0A4] truncate">
                 Odaları gez (Joystick / WASD / Tıkla) · Sinyal Takip Cihazı ile gizli eşyaları yaklaşınca bul
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 sm:gap-3 text-[11px] sm:text-xs">
-            <div className="flex items-center gap-1 text-[#8affdc] font-semibold">
-              <ShieldCheck className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-              <span className="truncate max-w-[130px] sm:max-w-none">{t.safeHousePaused}</span>
+          <div className="flex items-center gap-2 sm:gap-3 text-xs">
+            <div className="flex items-center gap-1.5 text-[#66D9C3] font-semibold">
+              <ShieldCheck className="w-4 h-4 shrink-0" />
+              <span className="truncate max-w-[140px] sm:max-w-none">{t.safeHousePaused}</span>
             </div>
-            <div className="hidden sm:flex items-center gap-1.5 text-[#f2c14e] font-bold tabular-nums bg-[#201b14] border border-[#3d3223] px-2.5 py-1 rounded-md">
+            <div className="hidden sm:flex items-center gap-1.5 text-[#FFC461] font-bold tabular-nums bg-[#15191E] border border-[#FFC461]/30 px-2.5 py-1 rounded-lg">
               <span>{coins}</span>
-              <span className="text-[10px] uppercase tracking-wider text-[#b7aa96]">{t.coinsWord}</span>
+              <span className="text-xs uppercase tracking-wider text-[#B6B0A4]">{t.coinsWord}</span>
             </div>
           </div>
         </div>
@@ -1390,20 +1390,20 @@ export const HouseInteriorModal: React.FC<HouseInteriorModalProps> = ({
         {/* Main Content Grid */}
         <div className="grid grid-cols-1 lg:grid-cols-12 flex-1 min-h-0 overflow-y-auto lg:overflow-hidden">
           {/* Left 8 cols: Walkable Multi-Room Architectural House Canvas + Signal Tracker */}
-          <div className="lg:col-span-7 xl:col-span-8 relative bg-[#0c0b09] flex flex-col min-h-0">
+          <div className="lg:col-span-7 xl:col-span-8 relative bg-[#15191E] flex flex-col min-h-0">
             {/* Signal Tracker ("Sinyal Takip Cihazı") Instrument Bar */}
             <div
               data-testid="signal-tracker-hud"
               data-signal-pct={signalState.signalPct}
               data-remaining={signalState.remainingCount}
-              className={`flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 bg-[#141311] border-b ${signalUi.borderColor} shrink-0`}
+              className={`flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 bg-[#20262D]/90 border-b ${signalUi.borderColor} shrink-0`}
             >
               <div className="flex items-center gap-2.5">
-                <div className="w-7 h-7 rounded-md bg-[#1d1c19] border border-[#3d362d] flex items-center justify-center">
+                <div className="w-8 h-8 rounded-lg bg-[#15191E] border border-[#F4EFE6]/16 flex items-center justify-center">
                   <Radio className={`w-4 h-4 ${signalUi.textColor}`} />
                 </div>
                 <div>
-                  <div className="text-[10px] font-bold uppercase tracking-[0.14em] text-[#9e9382] leading-none">
+                  <div className="text-xs font-bold uppercase tracking-[0.12em] text-[#B6B0A4] leading-none">
                     SİNYAL TAKİP CİHAZI
                   </div>
                   <div className={`text-xs font-bold tracking-wide mt-0.5 ${signalUi.textColor}`}>
@@ -1421,7 +1421,7 @@ export const HouseInteriorModal: React.FC<HouseInteriorModalProps> = ({
                       <span
                         key={bar}
                         className={`w-1.5 rounded-sm transition-colors ${
-                          active ? signalUi.barColor : 'bg-[#2a2722]'
+                          active ? signalUi.barColor : 'bg-[#F4EFE6]/14'
                         }`}
                         style={{ height: `${6 + bar * 2.8}px` }}
                       />
@@ -1431,9 +1431,9 @@ export const HouseInteriorModal: React.FC<HouseInteriorModalProps> = ({
                 <div className={`font-mono-num text-sm font-extrabold tabular-nums min-w-[44px] text-right ${signalUi.textColor}`}>
                   {signalState.tier === 'done' ? '3/3' : `%${signalState.signalPct}`}
                 </div>
-                <div className="text-[11px] font-semibold text-[#cbbba2] bg-[#1e1b17] border border-[#3a332a] px-2 py-0.5 rounded">
+                <div className="text-xs font-semibold text-[#B6B0A4] bg-[#15191E] border border-[#F4EFE6]/16 px-2.5 py-0.5 rounded-md">
                   Bulunan:{' '}
-                  <span className="text-[#f2c14e] tabular-nums font-bold">
+                  <span className="text-[#FFC461] tabular-nums font-bold">
                     {searchedCount}/{totalSpots}
                   </span>
                 </div>
@@ -1462,8 +1462,8 @@ export const HouseInteriorModal: React.FC<HouseInteriorModalProps> = ({
                   style={{ left: `${fx.xPct}%`, top: `${fx.yPct}%` }}
                   className={`pointer-events-none absolute z-30 px-2.5 py-1 rounded-md border text-xs font-bold whitespace-nowrap shadow-xl animate-house-float ${
                     fx.kind === 'kiss'
-                      ? 'bg-[#2c210e]/95 border-[#f2c14e] text-[#fff2c6]'
-                      : 'bg-[#1c1a11]/95 border-[#f2c14e] text-[#ffefc2]'
+                      ? 'bg-[#20262D]/95 border-[#FFC461] text-[#FFC461]'
+                      : 'bg-[#20262D]/95 border-[#66D9C3] text-[#F4EFE6]'
                   }`}
                 >
                   {fx.text}
@@ -1475,7 +1475,7 @@ export const HouseInteriorModal: React.FC<HouseInteriorModalProps> = ({
                 <div
                   data-testid="romantic-kiss-scene"
                   onClick={() => setKissSceneOpen(false)}
-                  className="absolute inset-0 z-40 flex flex-col items-center justify-center bg-[#14100a]/92 px-4 cursor-pointer overflow-hidden"
+                  className="absolute inset-0 z-40 flex flex-col items-center justify-center bg-[#15191E]/92 px-4 cursor-pointer overflow-hidden"
                 >
                   {/* Warm golden spotlight halo behind gift handover */}
                   <div
@@ -1483,7 +1483,7 @@ export const HouseInteriorModal: React.FC<HouseInteriorModalProps> = ({
                     className="pointer-events-none absolute w-[360px] h-[360px] rounded-full animate-kiss-glow"
                     style={{
                       background:
-                        'radial-gradient(circle, rgba(242, 193, 78, 0.36) 0%, rgba(107, 242, 200, 0.14) 48%, rgba(20, 16, 10, 0) 74%)',
+                        'radial-gradient(circle, rgba(255, 196, 97, 0.34) 0%, rgba(102, 217, 195, 0.14) 48%, rgba(21, 25, 30, 0) 74%)',
                     }}
                   />
 
@@ -1504,12 +1504,12 @@ export const HouseInteriorModal: React.FC<HouseInteriorModalProps> = ({
                     >
                       {idx % 2 === 0 ? (
                         <Gift
-                          className="w-5 h-5 drop-shadow-[0_0_10px_rgba(242,193,78,0.85)]"
+                          className="w-5 h-5 drop-shadow-[0_0_10px_rgba(255,196,97,0.85)]"
                           style={{ color: hp.color }}
                         />
                       ) : (
                         <Sparkles
-                          className="w-5 h-5 drop-shadow-[0_0_10px_rgba(242,193,78,0.85)]"
+                          className="w-5 h-5 drop-shadow-[0_0_10px_rgba(255,196,97,0.85)]"
                           style={{ color: hp.color }}
                         />
                       )}
@@ -1528,14 +1528,14 @@ export const HouseInteriorModal: React.FC<HouseInteriorModalProps> = ({
                           className="h-[212px] sm:h-[246px] w-auto object-contain drop-shadow-[0_12px_22px_rgba(0,0,0,0.85)]"
                         />
                       ) : (
-                        <UserRound className="w-24 h-24 text-[#85f0da]" />
+                        <UserRound className="w-24 h-24 text-[#66D9C3]" />
                       )}
                     </div>
 
                     {/* Glowing Gift Box Emblem between Hunter & Survivor */}
                     <div className="relative z-30 self-center -mx-1 flex items-center justify-center">
-                      <div className="w-12 h-12 rounded-xl bg-[#d6962c]/30 border-2 border-[#ffd978]/85 flex items-center justify-center shadow-[0_0_24px_rgba(242,193,78,0.75)]">
-                        <Gift className="w-6 h-6 text-[#ffe082]" />
+                      <div className="w-12 h-12 rounded-xl bg-[#FFC461]/25 border-2 border-[#FFC461] flex items-center justify-center shadow-[0_0_24px_rgba(255,196,97,0.55)]">
+                        <Gift className="w-6 h-6 text-[#FFC461]" />
                       </div>
                     </div>
 
@@ -1550,21 +1550,21 @@ export const HouseInteriorModal: React.FC<HouseInteriorModalProps> = ({
                           className="h-[212px] sm:h-[246px] w-auto object-contain drop-shadow-[0_12px_22px_rgba(0,0,0,0.85)]"
                         />
                       ) : (
-                        <UserRound className="w-24 h-24 text-[#ffd978]" />
+                        <UserRound className="w-24 h-24 text-[#FFC461]" />
                       )}
                     </div>
                   </div>
 
                   {/* Gift Handover Caption Banner */}
-                  <div className="relative z-30 mt-2 text-center bg-[#231b0e]/95 border border-[#f2c14e]/75 rounded-xl px-5 py-2.5 shadow-2xl max-w-md">
-                    <div className="font-display text-xl font-extrabold tracking-wide text-[#fff3cf] flex items-center justify-center gap-2">
-                      <Gift className="w-4 h-4 text-[#f2c14e]" />
+                  <div className="relative z-30 mt-2 text-center bg-[#20262D]/95 border border-[#FFC461]/70 rounded-xl px-5 py-2.5 shadow-2xl max-w-md">
+                    <div className="font-display text-xl font-extrabold tracking-wide text-[#F4EFE6] flex items-center justify-center gap-2">
+                      <Gift className="w-4 h-4 text-[#FFC461]" />
                       <span>
                         {survivor.name} · {t.strongerGiftTitle}
                       </span>
-                      <Sparkles className="w-4 h-4 text-[#6bf2c8]" />
+                      <Sparkles className="w-4 h-4 text-[#66D9C3]" />
                     </div>
-                    <p className="text-xs sm:text-sm text-[#f7e5b7] mt-0.5">
+                    <p className="text-xs sm:text-sm text-[#B6B0A4] mt-0.5">
                       “{survivor.kissReply}”
                     </p>
                   </div>
@@ -1582,33 +1582,33 @@ export const HouseInteriorModal: React.FC<HouseInteriorModalProps> = ({
               {/* Bottom overlay reward log inside house */}
               {session.lastEventText && !kissSceneOpen && (
                 <div
-                  className={`absolute bottom-2.5 left-[96px] sm:left-[114px] lg:left-3 right-2.5 sm:right-3 z-30 px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-lg border flex items-center gap-2 shadow-lg ${
+                  className={`absolute bottom-2.5 left-[96px] sm:left-[114px] lg:left-3 right-2.5 sm:right-3 z-30 px-3 py-2 rounded-lg border flex items-center gap-2 shadow-lg ${
                     session.lastEventKind === 'kiss'
-                      ? 'bg-[#2a200f]/95 border-[#f2c14e] text-[#fff2c6]'
-                      : 'bg-[#161a14]/95 border-[#7dc95e] text-[#e9f8e1]'
+                      ? 'bg-[#20262D]/95 border-[#FFC461]/80 text-[#F4EFE6]'
+                      : 'bg-[#20262D]/95 border-[#66D9C3]/70 text-[#F4EFE6]'
                   }`}
                   data-testid="house-event-banner"
                 >
                   {session.lastEventKind === 'kiss' ? (
-                    <Gift className="w-4 h-4 text-[#f2c14e] shrink-0" />
+                    <Gift className="w-4 h-4 text-[#FFC461] shrink-0" />
                   ) : (
-                    <Sparkles className="w-4 h-4 text-[#f2c14e] shrink-0" />
+                    <Sparkles className="w-4 h-4 text-[#66D9C3] shrink-0" />
                   )}
-                  <span className="text-[11px] sm:text-sm font-semibold leading-snug">{session.lastEventText}</span>
+                  <span className="text-xs sm:text-sm font-semibold leading-snug">{session.lastEventText}</span>
                 </div>
               )}
             </div>
 
             {/* Bottom Mystery / Discovered Loot Slots (NO location spoilers before discovery!) */}
-            <div className="grid grid-cols-3 gap-2 p-2.5 bg-[#141210] border-t border-[#29231d] shrink-0">
+            <div className="grid grid-cols-3 gap-2 p-2.5 bg-[#20262D] border-t border-[#F4EFE6]/12 shrink-0">
               {session.spots.map((spot, idx) => (
                 <div
                   key={`slot-${spot.id}`}
                   data-testid={`house-slot-${spot.id}`}
-                  className={`text-left px-2.5 py-1.5 rounded-lg border ${
+                  className={`text-left px-2.5 py-2 rounded-lg border ${
                     spot.searched
-                      ? 'bg-[#121c17] border-[#2e664f] text-[#98ebd0]'
-                      : 'bg-[#181613] border-[#302a22] text-[#a69a88]'
+                      ? 'bg-[#66D9C3]/12 border-[#66D9C3]/50 text-[#F4EFE6]'
+                      : 'bg-[#15191E] border-[#F4EFE6]/12 text-[#B6B0A4]'
                   }`}
                 >
                   <div className="flex items-center justify-between gap-1">
@@ -1616,12 +1616,12 @@ export const HouseInteriorModal: React.FC<HouseInteriorModalProps> = ({
                       {spot.searched ? spot.label : `Gizli Nesne #${idx + 1}`}
                     </span>
                     {spot.searched ? (
-                      <Check className="w-3.5 h-3.5 text-[#6bf2c8] shrink-0" />
+                      <Check className="w-3.5 h-3.5 text-[#66D9C3] shrink-0" />
                     ) : (
-                      <Radio className="w-3 h-3 text-[#70a9db] shrink-0" />
+                      <Radio className="w-3.5 h-3.5 text-[#FFC461] shrink-0" />
                     )}
                   </div>
-                  <div className="text-[11px] text-[#9c907d] truncate mt-0.5">
+                  <div className="text-xs text-[#B6B0A4] truncate mt-0.5">
                     {spot.searched ? spot.rewardSummary : 'Sinyali takip edip yaklaş...'}
                   </div>
                 </div>
@@ -1629,23 +1629,23 @@ export const HouseInteriorModal: React.FC<HouseInteriorModalProps> = ({
             </div>
           </div>
 
-          {/* Right 4 cols: Visible Household Resident Panel + Kiss Interaction */}
-          <div className="lg:col-span-5 xl:col-span-4 bg-[#151412] border-t lg:border-t-0 lg:border-l border-[#2d2720] p-3.5 sm:p-4 flex flex-col justify-between gap-3 overflow-y-auto">
+          {/* Right 4 cols: Visible Household Resident Panel + Gift Interaction */}
+          <div className="lg:col-span-5 xl:col-span-4 bg-[#15191E] border-t lg:border-t-0 lg:border-l border-[#F4EFE6]/12 p-3.5 sm:p-4 flex flex-col justify-between gap-3 overflow-y-auto">
             {survivor ? (
               <div className="flex flex-col gap-2.5" data-testid="house-survivor-panel">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#f2a65a]">
+                  <span className="text-xs font-bold uppercase tracking-[0.14em] text-[#FFC461]">
                     {t.survivorFound}
                   </span>
-                  <span className="flex items-center gap-1 text-[11px] font-semibold text-[#ffe8b3] bg-[#2a2110] border border-[#6e5222] px-2 py-0.5 rounded">
-                    <MapPin className="w-3 h-3 text-[#f2c14e]" />
+                  <span className="flex items-center gap-1 text-xs font-semibold text-[#F4EFE6] bg-[#20262D] border border-[#FFC461]/35 px-2.5 py-0.5 rounded-md">
+                    <MapPin className="w-3.5 h-3.5 text-[#FFC461]" />
                     <span>{floorplan.survivorPos.roomNameTr}</span>
                   </span>
                 </div>
 
                 {/* Household Resident Portrait Card */}
-                <div className="relative rounded-xl overflow-hidden border border-[#3e3328] bg-[#0a0a0a] shadow-xl">
-                  <div className="relative h-[205px] sm:h-[230px] w-full overflow-hidden flex items-center justify-center bg-[#08090b]">
+                <div className="relative rounded-xl overflow-hidden border border-[#F4EFE6]/16 bg-[#20262D] shadow-xl">
+                  <div className="relative h-[205px] sm:h-[230px] w-full overflow-hidden flex items-center justify-center bg-[#15191E]">
                     {!survivorCutout.failed && (survivorCutout.url || survivor.imageUrl) ? (
                       <img
                         src={survivorCutout.url ?? survivor.imageUrl}
@@ -1654,44 +1654,44 @@ export const HouseInteriorModal: React.FC<HouseInteriorModalProps> = ({
                         className="w-full h-full object-contain"
                       />
                     ) : (
-                      <div className="w-full h-full bg-[#1e1a16] flex items-center justify-center">
-                        <UserRound className="w-16 h-16 text-[#6f5e4b]" />
+                      <div className="w-full h-full bg-[#20262D] flex items-center justify-center">
+                        <UserRound className="w-16 h-16 text-[#B6B0A4]" />
                       </div>
                     )}
-                    <div className="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-[#0b0a09] via-[#0b0a09]/70 to-transparent" />
+                    <div className="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-[#15191E] via-[#15191E]/75 to-transparent" />
 
                     {survivor.kissed && (
-                      <div className="absolute top-2.5 right-2.5 flex items-center gap-1.5 bg-[#152920]/92 border border-[#5be0b3] px-2.5 py-1 rounded-md text-xs font-bold text-[#c6ffea] shadow-md">
-                        <Gift className="w-3.5 h-3.5 text-[#6bf2c8]" />
+                      <div className="absolute top-2.5 right-2.5 flex items-center gap-1.5 bg-[#15191E]/92 border border-[#66D9C3] px-2.5 py-1 rounded-md text-xs font-bold text-[#66D9C3] shadow-md">
+                        <Gift className="w-3.5 h-3.5 text-[#66D9C3]" />
                         <span>{t.kissedBadge}</span>
                       </div>
                     )}
 
                     <div className="absolute bottom-2 left-3 right-3">
-                      <h3 className="font-display text-2xl font-extrabold tracking-wide text-[#fff6e8] leading-none">
+                      <h3 className="font-display text-2xl font-extrabold tracking-wide text-[#F4EFE6] leading-none">
                         {survivor.name}
                       </h3>
-                      <p className="text-xs text-[#d6c5ad] mt-0.5">
+                      <p className="text-xs text-[#B6B0A4] mt-0.5">
                         {survivor.role} · {isMaleHunter(hunterId) ? t.femaleSurvivor : t.maleSurvivor}
                       </p>
                     </div>
                   </div>
                 </div>
 
-                <div className="bg-[#1c1915] border border-[#342c24] rounded-lg px-3 py-2 text-xs sm:text-sm leading-relaxed text-[#ece1cf]">
+                <div className="bg-[#20262D] border border-[#F4EFE6]/12 rounded-lg px-3 py-2 text-xs sm:text-sm leading-relaxed text-[#F4EFE6]">
                   “{survivor.kissed ? survivor.kissReply : survivor.greeting}”
                 </div>
 
                 {!survivor.kissed ? (
-                  <div className="bg-[#211b11] border border-[#6e5222] rounded-lg p-3 flex flex-col gap-2.5">
+                  <div className="bg-[#20262D] border border-[#FFC461]/40 rounded-lg p-3 flex flex-col gap-2.5">
                     <div>
-                      <div className="text-[10px] font-bold uppercase tracking-wider text-[#f2c14e]">
+                      <div className="text-xs font-bold uppercase tracking-wider text-[#FFC461]">
                         {t.strongerGiftTitle}
                       </div>
-                      <div className="text-sm font-bold text-[#fff5da] mt-0.5">
+                      <div className="text-sm font-bold text-[#F4EFE6] mt-0.5">
                         {survivor.giftTitle}
                       </div>
-                      <div className="text-[11px] text-[#d9c7a3] mt-0.5">
+                      <div className="text-xs text-[#B6B0A4] mt-0.5">
                         {nearSurvivor
                           ? `${survivor.name} hemen yanında! Hediye isteyerek paketini al.`
                           : `${survivor.name} ${floorplan.survivorPos.roomNameTr} odasında bekliyor.`}
@@ -1702,7 +1702,7 @@ export const HouseInteriorModal: React.FC<HouseInteriorModalProps> = ({
                       type="button"
                       onClick={handleKissButtonClick}
                       data-testid="kiss-survivor-btn"
-                      className="w-full py-2.5 px-4 rounded-lg bg-gradient-to-r from-[#d4922a] to-[#b57418] hover:from-[#e6a235] hover:to-[#c9831e] active:scale-[0.99] text-[#1a1205] font-display font-extrabold text-base uppercase tracking-wider flex items-center justify-center gap-2 shadow-[0_6px_20px_rgba(212,146,42,0.4)] transition cursor-pointer"
+                      className="min-h-[44px] w-full py-2.5 px-4 rounded-lg bg-[#FFC461] hover:bg-[#FFD07A] active:scale-[0.99] border border-[#FFE0A3] text-[#15191E] font-display font-extrabold text-base uppercase tracking-wider flex items-center justify-center gap-2 shadow-[0_6px_18px_rgba(0,0,0,0.4)] transition cursor-pointer"
                     >
                       <Gift className="w-4 h-4" />
                       <span>
@@ -1714,44 +1714,44 @@ export const HouseInteriorModal: React.FC<HouseInteriorModalProps> = ({
                   </div>
                 ) : (
                   <div
-                    className="bg-[#15241e] border border-[#367a60] rounded-lg p-3 flex flex-col gap-1"
+                    className="bg-[#20262D] border border-[#66D9C3]/55 rounded-lg p-3 flex flex-col gap-1"
                     data-testid="kiss-reward-confirmed"
                   >
-                    <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#7ff0c6]">
+                    <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#66D9C3]">
                       <Sparkles className="w-4 h-4" />
                       <span>{t.strongerGiftClaimed}</span>
                     </div>
-                    <p className="text-xs sm:text-sm font-semibold text-[#e6fbf3]">
+                    <p className="text-xs sm:text-sm font-semibold text-[#F4EFE6]">
                       {survivor.rewardSummary}
                     </p>
                   </div>
                 )}
               </div>
             ) : (
-              <div className="flex-1 flex flex-col items-center justify-center text-center gap-3 py-8 px-4 bg-[#1a1815] border border-[#2d2720] rounded-xl">
-                <div className="w-12 h-12 rounded-xl bg-[#241f18] border border-[#45392a] flex items-center justify-center text-[#c7b59a]">
+              <div className="flex-1 flex flex-col items-center justify-center text-center gap-3 py-8 px-4 bg-[#20262D] border border-[#F4EFE6]/12 rounded-xl">
+                <div className="w-12 h-12 rounded-xl bg-[#15191E] border border-[#F4EFE6]/16 flex items-center justify-center text-[#B6B0A4]">
                   <Home className="w-6 h-6" />
                 </div>
-                <h3 className="font-display text-lg font-bold uppercase tracking-wide text-[#f2e8d8]">
+                <h3 className="font-display text-lg font-bold uppercase tracking-wide text-[#F4EFE6]">
                   {t.emptyApartmentTitle}
                 </h3>
-                <p className="text-xs sm:text-sm text-[#afa28e] leading-relaxed max-w-xs">
+                <p className="text-xs sm:text-sm text-[#B6B0A4] leading-relaxed max-w-xs">
                   {t.emptyApartmentDesc}
                 </p>
               </div>
             )}
 
-            <div className="pt-2 border-t border-[#2b251e] flex flex-col gap-1.5 shrink-0">
+            <div className="pt-2.5 border-t border-[#F4EFE6]/12 flex flex-col gap-1.5 shrink-0">
               <button
                 type="button"
                 onClick={onExitBuilding}
                 data-testid="exit-building-btn"
-                className="w-full py-2.5 px-4 rounded-lg bg-[#236b54] hover:bg-[#2c8266] active:scale-[0.99] border border-[#5cd6b0]/50 text-[#f2fff9] font-display font-bold text-base uppercase tracking-wider flex items-center justify-center gap-2 shadow-lg transition cursor-pointer"
+                className="min-h-[44px] w-full py-2.5 px-4 rounded-lg bg-[#20262D] hover:bg-[#2B333D] active:scale-[0.99] border border-[#66D9C3]/65 text-[#66D9C3] font-display font-bold text-base uppercase tracking-wider flex items-center justify-center gap-2 shadow-lg transition cursor-pointer"
               >
                 <DoorOpen className="w-5 h-5" />
                 <span>{t.exitBuildingBtn}</span>
               </button>
-              <p className="text-[11px] text-center text-[#998c79]">{t.exitBuildingHint}</p>
+              <p className="text-xs text-center text-[#B6B0A4]">{t.exitBuildingHint}</p>
             </div>
           </div>
         </div>

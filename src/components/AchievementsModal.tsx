@@ -205,28 +205,28 @@ export function AchievementsModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-[#090c0e]/92 pointer-events-auto"
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-[#15191E]/92 pointer-events-auto"
       role="dialog"
       aria-modal="true"
       aria-labelledby="achievements-modal-heading"
       data-testid="achievements-modal"
     >
-      <div className="w-full max-w-4xl max-h-[90vh] flex flex-col bg-[#13171a] border-2 border-[#755c34] rounded-lg shadow-[0_24px_60px_rgba(0,0,0,0.92)] overflow-hidden">
+      <div className="w-full max-w-4xl max-h-[90vh] flex flex-col bg-[#15191E] border border-[#F4EFE6]/16 rounded-lg shadow-[0_24px_60px_rgba(0,0,0,0.92)] overflow-hidden">
         {/* Header */}
-        <div className="px-4 sm:px-6 py-4 bg-[#181c20] border-b border-[#332c22] flex items-center justify-between gap-3 shrink-0">
+        <div className="px-4 sm:px-6 py-4 bg-[#20262D] border-b border-[#F4EFE6]/12 flex items-center justify-between gap-3 shrink-0">
           <div className="min-w-0">
-            <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.16em] text-[#f2c864]">
+            <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-[0.14em] text-[#FFC461]">
               <Award className="w-4 h-4 shrink-0" />
               <span>{isTr ? 'MADALYALAR & OYUN İÇİ UNVANLAR' : 'MEDALS & IN-GAME TITLES'}</span>
             </div>
             <h2
               id="achievements-modal-heading"
-              className="font-display text-2xl sm:text-3xl font-bold tracking-wide text-[#f6eedb] leading-tight mt-0.5"
+              className="font-display text-2xl sm:text-3xl font-bold tracking-wide text-[#F4EFE6] leading-tight mt-0.5"
             >
               {isTr ? 'BAŞARIMLAR' : 'ACHIEVEMENTS'}{' '}
               <span
                 data-testid="achievements-unlocked-count"
-                className="font-mono-num text-xl sm:text-2xl text-[#f2c864] ml-1"
+                className="font-mono-num text-xl sm:text-2xl text-[#FFC461] ml-1"
               >
                 {profile.unlockedIds.length}/{ACHIEVEMENTS_CATALOG.length}
               </span>
@@ -238,27 +238,27 @@ export function AchievementsModal({
             data-testid="close-achievements-btn"
             onClick={onClose}
             aria-label={isTr ? 'Kapat' : 'Close'}
-            className="w-10 h-10 rounded-md bg-[#22272c] hover:bg-[#2d343b] border border-[#4a4236] text-[#e5dccb] flex items-center justify-center cursor-pointer shrink-0 transition-colors"
+            className="w-11 h-11 rounded-md bg-[#15191E] hover:bg-[#2A323B] border border-[#F4EFE6]/16 text-[#F4EFE6] flex items-center justify-center cursor-pointer shrink-0 transition-colors"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
         {/* Summary Strip: Active Equipped Title + Lifetime Milestones */}
-        <div className="px-4 sm:px-6 py-3 bg-[#101417] border-b border-[#292722] flex flex-col md:flex-row md:items-center justify-between gap-3 shrink-0">
+        <div className="px-4 sm:px-6 py-3 bg-[#15191E] border-b border-[#F4EFE6]/10 flex flex-col md:flex-row md:items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-md bg-[#1d1a13] border border-[#755c34] flex items-center justify-center shrink-0">
-              <Crown className="w-5 h-5 text-[#f7cf6a]" />
+            <div className="w-10 h-10 rounded-md bg-[#20262D] border border-[#FFC461]/40 flex items-center justify-center shrink-0">
+              <Crown className="w-5 h-5 text-[#FFC461]" />
             </div>
             <div className="min-w-0">
-              <div className="text-[10px] font-bold uppercase tracking-wider text-[#a89e8c]">
+              <div className="text-xs font-bold uppercase tracking-wider text-[#B6B0A4]">
                 {isTr ? 'AKTİF KUŞANILAN UNVAN' : 'ACTIVE EQUIPPED TITLE'}
               </div>
               <div className="flex items-center gap-2 flex-wrap">
                 <span
                   data-testid="achievements-active-title"
                   className={`font-display text-lg font-bold tracking-wide ${
-                    equippedInfo ? TIER_STYLES[equippedInfo.tier].accentText : 'text-[#8c8478]'
+                    equippedInfo ? TIER_STYLES[equippedInfo.tier].accentText : 'text-[#B6B0A4]'
                   }`}
                 >
                   {equippedInfo
@@ -272,7 +272,7 @@ export function AchievementsModal({
                     type="button"
                     data-testid="unequip-title-btn"
                     onClick={() => onEquipTitle(null)}
-                    className="text-[11px] font-semibold text-[#c9beb0] hover:text-white underline underline-offset-2 cursor-pointer"
+                    className="text-xs font-semibold text-[#B6B0A4] hover:text-[#F4EFE6] underline underline-offset-2 cursor-pointer"
                   >
                     {isTr ? 'Kaldır' : 'Remove'}
                   </button>
@@ -281,45 +281,45 @@ export function AchievementsModal({
             </div>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs border-t md:border-t-0 border-[#242320] pt-2.5 md:pt-0">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs border-t md:border-t-0 border-[#F4EFE6]/10 pt-2.5 md:pt-0">
             <div>
-              <div className="text-[10px] uppercase tracking-wider text-[#9c9282]">
+              <div className="text-xs uppercase tracking-wider text-[#B6B0A4]">
                 {isTr ? 'Zombi Avı' : 'Zombies'}
               </div>
               <div
                 data-testid="stat-total-kills"
-                className="font-mono-num text-sm font-bold text-[#f5edd8]"
+                className="font-mono-num text-sm font-bold text-[#F4EFE6]"
               >
                 {profile.stats.totalKills.toLocaleString('tr-TR')}
               </div>
             </div>
             <div>
-              <div className="text-[10px] uppercase tracking-wider text-[#9c9282]">
+              <div className="text-xs uppercase tracking-wider text-[#B6B0A4]">
                 {isTr ? 'Keşfedilen Alan' : 'Areas'}
               </div>
               <div
                 data-testid="stat-total-areas"
-                className="font-mono-num text-sm font-bold text-[#7be0ad]"
+                className="font-mono-num text-sm font-bold text-[#66D9C3]"
               >
                 {profile.stats.totalAreasDiscovered.toLocaleString('tr-TR')}
               </div>
             </div>
             <div>
-              <div className="text-[10px] uppercase tracking-wider text-[#9c9282]">
+              <div className="text-xs uppercase tracking-wider text-[#B6B0A4]">
                 {isTr ? 'Hayatta Kalma' : 'Survival'}
               </div>
               <div
                 data-testid="stat-total-survival"
-                className="font-mono-num text-sm font-bold text-[#7cc8f7]"
+                className="font-mono-num text-sm font-bold text-[#66D9C3]"
               >
                 {formatSurvivalDuration(profile.stats.totalSurvivalSeconds, isTr)}
               </div>
             </div>
             <div>
-              <div className="text-[10px] uppercase tracking-wider text-[#9c9282]">
+              <div className="text-xs uppercase tracking-wider text-[#B6B0A4]">
                 {isTr ? 'En Yüksek Tur' : 'Best Round'}
               </div>
-              <div className="font-mono-num text-sm font-bold text-[#f2c864]">
+              <div className="font-mono-num text-sm font-bold text-[#FFC461]">
                 {profile.stats.highestRound}
               </div>
             </div>
@@ -328,7 +328,7 @@ export function AchievementsModal({
 
         {/* Category Filter Bar */}
         <div
-          className="px-4 sm:px-6 py-2.5 bg-[#14181b] border-b border-[#262522] flex items-center gap-1.5 overflow-x-auto shrink-0"
+          className="px-4 sm:px-6 py-2.5 bg-[#191E24] border-b border-[#F4EFE6]/10 flex items-center gap-1.5 overflow-x-auto shrink-0"
           role="tablist"
           aria-label={isTr ? 'Başarım kategorileri' : 'Achievement categories'}
         >
@@ -342,10 +342,10 @@ export function AchievementsModal({
                 aria-selected={active}
                 data-testid={`achievement-tab-${cat.id}`}
                 onClick={() => setCategory(cat.id)}
-                className={`min-h-[36px] px-3 py-1.5 rounded-md text-xs font-bold uppercase tracking-wider inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap border ${
+                className={`min-h-[44px] px-3.5 py-1.5 rounded-md text-xs font-bold uppercase tracking-wider inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap border ${
                   active
-                    ? 'bg-[#2a2417] border-[#e0ab43] text-[#ffdfa0]'
-                    : 'bg-[#191d21] border-[#302e2a] text-[#b5aa98] hover:border-[#5c5345] hover:text-[#f2eadb]'
+                    ? 'bg-[#20262D] border-[#FFC461] text-[#FFC461]'
+                    : 'bg-[#15191E] border-[#F4EFE6]/12 text-[#B6B0A4] hover:border-[#F4EFE6]/30 hover:text-[#F4EFE6]'
                 }`}
               >
                 {cat.icon}
@@ -371,8 +371,8 @@ export function AchievementsModal({
                 data-unlocked={unlocked ? 'true' : 'false'}
                 className={`rounded-md p-3.5 border flex items-start gap-3.5 transition-colors ${
                   unlocked
-                    ? `${tierStyle.cardBg} ${tierStyle.cardBorder}`
-                    : 'bg-[#14171a]/80 border-[#2b2a27]'
+                    ? `bg-[#20262D] ${tierStyle.cardBorder}`
+                    : 'bg-[#191E24] border-[#F4EFE6]/10'
                 }`}
               >
                 <div className="shrink-0 pt-0.5">
@@ -383,15 +383,15 @@ export function AchievementsModal({
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <div
-                        className={`text-[10px] font-bold uppercase tracking-wider ${
-                          unlocked ? tierStyle.accentText : 'text-[#857e73]'
+                        className={`text-xs font-bold uppercase tracking-wider ${
+                          unlocked ? tierStyle.accentText : 'text-[#B6B0A4]/75'
                         }`}
                       >
                         {isTr ? tierStyle.labelTr : tierStyle.labelEn}
                       </div>
                       <h3
                         className={`font-display text-lg font-bold tracking-wide leading-tight ${
-                          unlocked ? 'text-[#f6eedb]' : 'text-[#b5aca0]'
+                          unlocked ? 'text-[#F4EFE6]' : 'text-[#B6B0A4]'
                         }`}
                       >
                         {isTr ? spec.nameTr : spec.nameEn}
@@ -400,21 +400,21 @@ export function AchievementsModal({
 
                     <span
                       className={`font-mono-num text-xs font-bold shrink-0 ${
-                        unlocked ? 'text-[#62f0b8]' : 'text-[#7f8c86]'
+                        unlocked ? 'text-[#66D9C3]' : 'text-[#B6B0A4]/70'
                       }`}
                     >
                       +{formatTl(spec.rewardTl)}
                     </span>
                   </div>
 
-                  <p className="mt-0.5 text-xs text-[#aba292] leading-snug">
+                  <p className="mt-0.5 text-xs text-[#B6B0A4] leading-snug">
                     {isTr ? spec.descTr : spec.descEn}
                   </p>
 
                   {/* Progress bar */}
                   <div className="mt-2.5">
-                    <div className="flex items-center justify-between text-[11px] font-mono-num mb-1">
-                      <span className={unlocked ? 'text-[#70f2bc] font-semibold' : 'text-[#968e80]'}>
+                    <div className="flex items-center justify-between text-xs font-mono-num mb-1">
+                      <span className={unlocked ? 'text-[#66D9C3] font-semibold' : 'text-[#B6B0A4]'}>
                         {unlocked
                           ? isTr
                             ? 'Kazanıldı'
@@ -423,16 +423,16 @@ export function AchievementsModal({
                             ? 'İlerleme'
                             : 'Progress'}
                       </span>
-                      <span className="text-[#ded6c6] font-bold">
+                      <span className="text-[#F4EFE6] font-bold">
                         {formatProgressValue(spec, currentVal)}
                       </span>
                     </div>
-                    <div className="h-1.5 bg-[#0e1113] border border-[#242422] overflow-hidden">
+                    <div className="h-1.5 bg-[#15191E] border border-[#F4EFE6]/10 overflow-hidden">
                       <div
                         className={`h-full transition-[width] duration-200 ${
                           unlocked
-                            ? 'bg-gradient-to-r from-[#d4962a] to-[#ffd966]'
-                            : 'bg-[#4f6e62]'
+                            ? 'bg-[#FFC461]'
+                            : 'bg-[#66D9C3]/70'
                         }`}
                         style={{ width: `${unlocked ? 100 : pct}%` }}
                       />
@@ -440,12 +440,12 @@ export function AchievementsModal({
                   </div>
 
                   {/* Special Title & Equip Action */}
-                  <div className="mt-2.5 pt-2 border-t border-[#292723] flex items-center justify-between gap-2">
+                  <div className="mt-2.5 pt-2 border-t border-[#F4EFE6]/10 flex items-center justify-between gap-2">
                     <div className="min-w-0 text-xs truncate">
-                      <span className="text-[#8f877b]">{isTr ? 'Unvan: ' : 'Title: '}</span>
+                      <span className="text-[#B6B0A4]">{isTr ? 'Unvan: ' : 'Title: '}</span>
                       <span
                         className={`font-semibold ${
-                          unlocked ? tierStyle.accentText : 'text-[#9c958a]'
+                          unlocked ? tierStyle.accentText : 'text-[#B6B0A4]'
                         }`}
                       >
                         {isTr ? spec.titleTr : spec.titleEn}
@@ -457,10 +457,10 @@ export function AchievementsModal({
                         type="button"
                         data-testid={`equip-title-${spec.id}`}
                         onClick={() => onEquipTitle(isEquipped ? null : spec.id)}
-                        className={`min-h-[32px] px-3 py-1 rounded text-xs font-bold uppercase tracking-wider inline-flex items-center gap-1 cursor-pointer whitespace-nowrap transition-colors border shrink-0 ${
+                        className={`min-h-[40px] px-3 py-1 rounded text-xs font-bold uppercase tracking-wider inline-flex items-center gap-1 cursor-pointer whitespace-nowrap transition-colors border shrink-0 ${
                           isEquipped
-                            ? 'bg-[#1a3b2e] border-[#62f0b8] text-[#9ffce0]'
-                            : 'bg-[#2a2216] hover:bg-[#3a2e1d] border-[#c49237] text-[#ffe1a6]'
+                            ? 'bg-[#15191E] border-[#66D9C3] text-[#66D9C3]'
+                            : 'bg-[#FFC461] hover:bg-[#FFD07A] border-[#FFE0A3] text-[#15191E]'
                         }`}
                       >
                         {isEquipped && <Check className="w-3.5 h-3.5 shrink-0" />}
@@ -475,7 +475,7 @@ export function AchievementsModal({
                         </span>
                       </button>
                     ) : (
-                      <span className="text-[11px] font-semibold text-[#756f66] shrink-0">
+                      <span className="text-xs font-semibold text-[#B6B0A4]/60 shrink-0">
                         {isTr ? 'Kilitli' : 'Locked'}
                       </span>
                     )}

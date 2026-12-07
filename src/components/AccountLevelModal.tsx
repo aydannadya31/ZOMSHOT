@@ -146,23 +146,23 @@ export function AccountLevelModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-[#090c0e]/92 pointer-events-auto"
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-[#15191E]/92 pointer-events-auto"
       role="dialog"
       aria-modal="true"
       aria-labelledby="account-level-title"
       data-testid="account-level-modal"
     >
-      <div className="w-full max-w-2xl max-h-[92vh] flex flex-col bg-[#14171a] border-2 border-[#7a5d32] rounded-lg shadow-[0_24px_64px_rgba(0,0,0,0.92)] overflow-hidden">
+      <div className="w-full max-w-2xl max-h-[92vh] flex flex-col bg-[#15191E] border border-[#F4EFE6]/16 rounded-lg shadow-[0_24px_64px_rgba(0,0,0,0.92)] overflow-hidden">
         {/* Header */}
-        <div className="flex flex-wrap items-center justify-between gap-3 px-4 sm:px-6 py-4 bg-[#101316] border-b border-[#332c22]">
+        <div className="flex flex-wrap items-center justify-between gap-3 px-4 sm:px-6 py-4 bg-[#20262D] border-b border-[#F4EFE6]/12">
           <div className="min-w-0">
-            <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.16em] text-[#ffd15c]">
+            <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-[0.14em] text-[#FFC461]">
               <ArrowUpCircle className="w-3.5 h-3.5 shrink-0" />
               <span>{isTr ? 'KALICI AVCI GELİŞİMİ' : 'PERMANENT HUNTER PROGRESSION'}</span>
             </div>
             <h2
               id="account-level-title"
-              className="font-display text-2xl sm:text-3xl font-bold tracking-wide text-[#f6eedb] leading-tight mt-0.5"
+              className="font-display text-2xl sm:text-3xl font-bold tracking-wide text-[#F4EFE6] leading-tight mt-0.5"
             >
               {isTr ? 'PUANLA SEVİYE SATIN AL' : 'BUY PERMANENT LEVELS'}
             </h2>
@@ -170,12 +170,12 @@ export function AccountLevelModal({
 
           <div className="flex items-center gap-3">
             <div className="text-right">
-              <div className="text-[10px] font-semibold uppercase tracking-wider text-[#9f9585]">
+              <div className="text-xs font-semibold uppercase tracking-wider text-[#B6B0A4]">
                 {isTr ? 'Mevcut Puan' : 'Available Points'}
               </div>
               <div
                 data-testid="account-score-points"
-                className="font-mono-num text-xl sm:text-2xl font-bold text-[#ffd15c] leading-none"
+                className="font-mono-num text-xl sm:text-2xl font-bold text-[#FFC461] leading-none"
               >
                 {formatScorePoints(progression.scorePoints)} P
               </div>
@@ -186,7 +186,7 @@ export function AccountLevelModal({
               data-testid="close-account-level-btn"
               onClick={onClose}
               aria-label={isTr ? 'Kapat' : 'Close'}
-              className="w-10 h-10 rounded-md bg-[#1e2328] hover:bg-[#2a3138] border border-[#4a4236] text-[#e5dccb] flex items-center justify-center cursor-pointer shrink-0"
+              className="w-11 h-11 rounded-md bg-[#15191E] hover:bg-[#2A323B] border border-[#F4EFE6]/16 text-[#F4EFE6] flex items-center justify-center cursor-pointer shrink-0 transition-colors"
             >
               <X className="w-5 h-5" />
             </button>
@@ -196,20 +196,20 @@ export function AccountLevelModal({
         {/* Body */}
         <div className="flex-1 overflow-y-auto p-4 sm:p-6 flex flex-col gap-4">
           {/* Level Overview + Separate Advantage Explanation */}
-          <div className="rounded-lg bg-[#191d21] border border-[#4d4232] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="rounded-lg bg-[#20262D] border border-[#F4EFE6]/12 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <div className="flex items-baseline gap-2.5">
                 <span
                   data-testid="account-level-value"
-                  className="font-display text-3xl font-bold text-[#ffd15c] leading-none"
+                  className="font-display text-3xl font-bold text-[#FFC461] leading-none"
                 >
                   Lv.{progression.accountLevel}
                 </span>
-                <span className="font-mono-num text-xs text-[#6bf2c8] font-semibold">
+                <span className="font-mono-num text-xs text-[#66D9C3] font-semibold">
                   ∞ {isTr ? 'Sınırsız' : 'Unlimited'}
                 </span>
               </div>
-              <p className="mt-1.5 text-xs text-[#cfc6b6] leading-relaxed max-w-md">
+              <p className="mt-1.5 text-xs text-[#B6B0A4] leading-relaxed max-w-md">
                 {isTr
                   ? 'Satın aldığın kalıcı leveller, her yeni oyuna sıfırdan başlarken oyun içi geliştirmelerden (W·H·S·A) ayrı olarak ekstra başlangıç avantajı sağlar.'
                   : 'Purchased permanent levels grant an extra starting advantage on every fresh run, completely separate from in-game W·H·S·A upgrades.'}
@@ -217,10 +217,10 @@ export function AccountLevelModal({
             </div>
 
             <div className="text-left sm:text-right shrink-0">
-              <div className="text-[10px] uppercase tracking-wider text-[#9c9282]">
+              <div className="text-xs uppercase tracking-wider text-[#B6B0A4]">
                 {isTr ? 'Harcanan Toplam Puan' : 'Total Points Spent'}
               </div>
-              <div className="font-mono-num text-sm font-bold text-[#d9ccb6]">
+              <div className="font-mono-num text-sm font-bold text-[#F4EFE6]">
                 {formatScorePoints(progression.totalScoreSpent)} P
               </div>
             </div>
@@ -232,8 +232,8 @@ export function AccountLevelModal({
               data-testid="account-level-feedback"
               className={`px-3.5 py-2.5 rounded-md border text-xs sm:text-sm font-semibold ${
                 feedback.kind === 'success'
-                  ? 'bg-[#112920] border-[#42c994] text-[#c7ffe8]'
-                  : 'bg-[#2c1515] border-[#c44d43] text-[#ffd4ce]'
+                  ? 'bg-[#20262D] border-[#66D9C3]/55 text-[#66D9C3]'
+                  : 'bg-[#20262D] border-[#FF7465]/55 text-[#FF7465]'
               }`}
             >
               {feedback.text}
@@ -242,9 +242,9 @@ export function AccountLevelModal({
 
           {/* Separate Starting Bonus Grid */}
           <div>
-            <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-[#b5aa98] mb-2">
+            <div className="flex items-center justify-between text-xs font-bold uppercase tracking-wider text-[#B6B0A4] mb-2">
               <span>{isTr ? 'Oyun İçi Geliştirmelerden Ayrı Başlangıç Avantajları' : 'Separate Starting Advantages'}</span>
-              <span className="font-mono-num text-[#ffd15c]">
+              <span className="font-mono-num text-[#FFC461]">
                 Lv.{progression.accountLevel} → Lv.{progression.accountLevel + 1}
               </span>
             </div>
@@ -254,16 +254,16 @@ export function AccountLevelModal({
                 return (
                   <div
                     key={row.label}
-                    className="rounded-md bg-[#161a1d] border border-[#2f2c26] px-3 py-2.5 flex items-center justify-between gap-2"
+                    className="rounded-md bg-[#20262D] border border-[#F4EFE6]/10 px-3 py-2.5 flex items-center justify-between gap-2"
                   >
                     <div className="flex items-center gap-2 min-w-0">
                       <Icon className={`w-4 h-4 shrink-0 ${row.color}`} />
-                      <span className="text-xs text-[#d6cbb8] truncate">{row.label}</span>
+                      <span className="text-xs text-[#F4EFE6] truncate">{row.label}</span>
                     </div>
                     <div className="font-mono-num text-xs font-bold shrink-0">
-                      <span className="text-[#f5edd8]">{row.cur}</span>
-                      <span className="text-[#787065] mx-1">→</span>
-                      <span className="text-[#6bf2c8]">{row.next}</span>
+                      <span className="text-[#F4EFE6]">{row.cur}</span>
+                      <span className="text-[#B6B0A4]/60 mx-1">→</span>
+                      <span className="text-[#66D9C3]">{row.next}</span>
                     </div>
                   </div>
                 );
@@ -274,35 +274,35 @@ export function AccountLevelModal({
           {/* Leaderboard Impact Breakdown */}
           <div
             data-testid="account-level-leaderboard-impact"
-            className="rounded-lg bg-[#15181c] border border-[#363d45] p-3.5"
+            className="rounded-lg bg-[#20262D] border border-[#F4EFE6]/12 p-3.5"
           >
             <div className="flex items-center justify-between gap-2 mb-2">
-              <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#e8b454]">
+              <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#FFC461]">
                 <Trophy className="w-3.5 h-3.5 shrink-0" />
                 <span>{isTr ? 'Liderlik Tablosu Etkisi' : 'Leaderboard Ranking Impact'}</span>
               </div>
-              <span className="font-mono-num text-xs font-bold text-[#f7cf6a]">
+              <span className="font-mono-num text-xs font-bold text-[#FFC461]">
                 {formatScorePoints(currentRanking.rankingScore)}
-                <span className={rankingDelta < 0 ? 'text-[#ff8d7a] ml-1.5' : 'text-[#6bf2c8] ml-1.5'}>
+                <span className={rankingDelta < 0 ? 'text-[#FF7465] ml-1.5' : 'text-[#66D9C3] ml-1.5'}>
                   ({rankingDelta >= 0 ? `+${rankingDelta}` : rankingDelta})
                 </span>
               </span>
             </div>
-            <div className="grid grid-cols-3 gap-2 text-center text-[11px] font-mono-num">
-              <div className="rounded bg-[#1b1f24] border border-[#2c3138] py-1.5 px-2">
-                <div className="text-[#9e9585] text-[10px] uppercase">{isTr ? 'Başarım' : 'Medals'}</div>
-                <div className="font-bold text-[#ffd15c]">{formatScorePoints(currentRanking.achievementScore)}</div>
+            <div className="grid grid-cols-3 gap-2 text-center text-xs font-mono-num">
+              <div className="rounded bg-[#15191E] border border-[#F4EFE6]/10 py-1.5 px-2">
+                <div className="text-[#B6B0A4] text-xs uppercase">{isTr ? 'Başarım' : 'Medals'}</div>
+                <div className="font-bold text-[#FFC461]">{formatScorePoints(currentRanking.achievementScore)}</div>
               </div>
-              <div className="rounded bg-[#1b1f24] border border-[#2c3138] py-1.5 px-2">
-                <div className="text-[#9e9585] text-[10px] uppercase">{isTr ? 'Gelişim' : 'Progress'}</div>
-                <div className="font-bold text-[#6bf2c8]">{formatScorePoints(currentRanking.developmentScore)}</div>
+              <div className="rounded bg-[#15191E] border border-[#F4EFE6]/10 py-1.5 px-2">
+                <div className="text-[#B6B0A4] text-xs uppercase">{isTr ? 'Gelişim' : 'Progress'}</div>
+                <div className="font-bold text-[#66D9C3]">{formatScorePoints(currentRanking.developmentScore)}</div>
               </div>
-              <div className="rounded bg-[#1b1f24] border border-[#2c3138] py-1.5 px-2">
-                <div className="text-[#9e9585] text-[10px] uppercase">{isTr ? 'Mevcut Puan' : 'Points'}</div>
-                <div className="font-bold text-[#f5edd8]">{formatScorePoints(currentRanking.pointsScore)}</div>
+              <div className="rounded bg-[#15191E] border border-[#F4EFE6]/10 py-1.5 px-2">
+                <div className="text-[#B6B0A4] text-xs uppercase">{isTr ? 'Mevcut Puan' : 'Points'}</div>
+                <div className="font-bold text-[#F4EFE6]">{formatScorePoints(currentRanking.pointsScore)}</div>
               </div>
             </div>
-            <p className="mt-2 text-[11px] text-[#9c9282] leading-snug">
+            <p className="mt-2 text-xs text-[#B6B0A4] leading-snug">
               {isTr
                 ? isGoogleSignedIn
                   ? 'Puan harcadıkça mevcut puanın azalır ve liderlik sıralaman güncellenir; kalıcı gelişim puanın ise kalıcı olarak artar.'
@@ -315,16 +315,16 @@ export function AccountLevelModal({
         </div>
 
         {/* Footer CTA */}
-        <div className="px-4 sm:px-6 py-4 bg-[#101316] border-t border-[#2e2a23] flex flex-wrap items-center justify-between gap-3">
-          <div className="text-xs text-[#b5aa98]">
+        <div className="px-4 sm:px-6 py-4 bg-[#20262D] border-t border-[#F4EFE6]/12 flex flex-wrap items-center justify-between gap-3">
+          <div className="text-xs text-[#B6B0A4]">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
               <span>
                 {isTr ? 'Sonraki Seviye Bedeli:' : 'Next Level Cost:'}{' '}
-                <strong data-testid="account-next-cost" className="font-mono-num text-[#ffd15c]">
+                <strong data-testid="account-next-cost" className="font-mono-num text-[#FFC461]">
                   {formatScorePoints(nextCost)} P
                 </strong>
               </span>
-              <span className="text-[11px] font-mono-num text-[#9f9585]">
+              <span className="text-xs font-mono-num text-[#B6B0A4]">
                 (
                 {progression.accountLevel <= 50
                   ? isTr
@@ -345,8 +345,8 @@ export function AccountLevelModal({
             onTrigger={handleBuy}
             className={`min-h-[46px] px-5 py-2 rounded-md font-display text-lg font-bold tracking-wider uppercase border inline-flex items-center gap-2 whitespace-nowrap transition-all ${
               canAfford
-                ? 'bg-[#c95628] hover:bg-[#db6432] active:scale-[0.98] border-[#f09e54] text-[#fff6ea] cursor-pointer shadow-[0_6px_18px_rgba(0,0,0,0.6)]'
-                : 'bg-[#202428] border-[#36332d] text-[#7f786d] cursor-not-allowed'
+                ? 'bg-[#FFC461] hover:bg-[#FFD07A] active:scale-[0.98] border-[#FFE0A3] text-[#15191E] cursor-pointer shadow-[0_6px_18px_rgba(0,0,0,0.5)]'
+                : 'bg-[#15191E] border-[#F4EFE6]/12 text-[#B6B0A4]/50 cursor-not-allowed'
             }`}
           >
             <ArrowUpCircle className="w-4 h-4 shrink-0" />
