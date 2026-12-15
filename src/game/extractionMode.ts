@@ -1,4 +1,11 @@
-export type GameModeId = 'survival' | 'extraction' | 'weekly_challenge';
+export type GameModeId =
+  | 'survival'
+  | 'extraction'
+  | 'weekly_challenge'
+  | 'boss_rush'
+  | 'base_defense'
+  | 'sandbox'
+  | 'tournament';
 
 export interface ExtractionGenerator {
   id: number;

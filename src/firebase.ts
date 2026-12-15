@@ -118,6 +118,22 @@ export const app = appInstance;
 export const auth = authInstance;
 export const db = dbInstance;
 
+let realtimeDbPromise: Promise<import('firebase/firestore').Firestore | null> | null = null;
+export function getRealtimeDb(): Promise<import('firebase/firestore').Firestore | null> {
+  if (!appInstance) return Promise.resolve(null);
+  if (!realtimeDbPromise) {
+    realtimeDbPromise = import('firebase/firestore')
+      .then((mod) => {
+        const databaseId = firebaseConfig.firestoreDatabaseId || undefined;
+        return databaseId
+          ? mod.getFirestore(appInstance!, databaseId)
+          : mod.getFirestore(appInstance!);
+      })
+      .catch(() => null);
+  }
+  return realtimeDbPromise;
+}
+
 export function isFirestoreOfflineError(error: unknown): boolean {
   const code =
     typeof error === 'object' && error !== null && 'code' in error

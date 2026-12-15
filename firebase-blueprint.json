@@ -369,6 +369,286 @@
         "mapId",
         "updatedAt"
       ]
+    },
+    "ClanDocument": {
+      "title": "ClanDocument",
+      "description": "Public squad/clan summary with shared weekly kill and extraction goals.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 5, "maxLength": 20 },
+        "name": { "type": "string", "minLength": 3, "maxLength": 28 },
+        "tag": { "type": "string", "minLength": 2, "maxLength": 5, "pattern": "^[A-Z0-9]{2,5}$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ownerName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "memberCount": { "type": "number" },
+        "weeklyKills": { "type": "number" },
+        "weeklyExtractions": { "type": "number" },
+        "totalScore": { "type": "number" },
+        "weeklyGoalKills": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "name",
+        "tag",
+        "ownerUid",
+        "ownerName",
+        "memberCount",
+        "weeklyKills",
+        "weeklyExtractions",
+        "totalScore",
+        "weeklyGoalKills",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ClanMember": {
+      "title": "ClanMember",
+      "description": "Member roster record under a clan with personal contribution metrics.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "clanId": { "type": "string", "minLength": 5, "maxLength": 20 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "role": { "type": "string", "enum": ["owner", "member"] },
+        "contributedKills": { "type": "number" },
+        "contributedScore": { "type": "number" },
+        "joinedAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid",
+        "clanId",
+        "displayName",
+        "role",
+        "contributedKills",
+        "contributedScore",
+        "joinedAt",
+        "updatedAt"
+      ]
+    },
+    "GhostRunEntry": {
+      "title": "GhostRunEntry",
+      "description": "Public async ghost replay timeline for head-to-head pace racing.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "hunterId": {
+          "type": "string",
+          "enum": ["male", "female", "female2", "male3", "male2", "female3"]
+        },
+        "mapId": {
+          "type": "string",
+          "enum": [
+            "standard",
+            "industrial_foundry",
+            "toxic_harbor",
+            "frozen_outpost",
+            "crimson_desert",
+            "obsidian_citadel",
+            "ancient_jungle",
+            "cursed_swamp",
+            "sunken_temple",
+            "crystal_cavern",
+            "meteor_crater"
+          ]
+        },
+        "finalScore": { "type": "number" },
+        "finalKills": { "type": "number" },
+        "finalRound": { "type": "number" },
+        "durationSec": { "type": "number" },
+        "checkpoints": { "type": "array", "maxItems": 60 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "hunterId",
+        "mapId",
+        "finalScore",
+        "finalKills",
+        "finalRound",
+        "durationSec",
+        "checkpoints",
+        "updatedAt"
+      ]
+    },
+    "CoopRoom": {
+      "title": "CoopRoom",
+      "description": "Real-time 2-4 player Co-Op multiplayer room header keyed by 6-char room code.",
+      "type": "object",
+      "properties": {
+        "roomCode": { "type": "string", "minLength": 6, "maxLength": 6, "pattern": "^[A-Z0-9]{6}$" },
+        "hostUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "hostName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "mapId": {
+          "type": "string",
+          "enum": [
+            "standard",
+            "industrial_foundry",
+            "toxic_harbor",
+            "frozen_outpost",
+            "crimson_desert",
+            "obsidian_citadel",
+            "ancient_jungle",
+            "cursed_swamp",
+            "sunken_temple",
+            "crystal_cavern",
+            "meteor_crater"
+          ]
+        },
+        "worldSeed": { "type": "number" },
+        "status": { "type": "string", "enum": ["lobby", "playing", "ended"] },
+        "maxPlayers": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "roomCode",
+        "hostUid",
+        "hostName",
+        "mapId",
+        "worldSeed",
+        "status",
+        "maxPlayers",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CoopPlayer": {
+      "title": "CoopPlayer",
+      "description": "Live position, HP, downed/revive state, and kills of a player inside a Co-Op room.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "roomCode": { "type": "string", "minLength": 6, "maxLength": 6, "pattern": "^[A-Z0-9]{6}$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "hunterId": { "type": "string", "enum": ["male", "female", "female2", "male3", "male2", "female3"] },
+        "x": { "type": "number" },
+        "y": { "type": "number" },
+        "aimAngle": { "type": "number" },
+        "hp": { "type": "number" },
+        "maxHp": { "type": "number" },
+        "downed": { "type": "boolean" },
+        "reviveRequestedBy": { "type": "string", "maxLength": 128 },
+        "kills": { "type": "number" },
+        "score": { "type": "number" },
+        "ready": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid",
+        "roomCode",
+        "displayName",
+        "hunterId",
+        "x",
+        "y",
+        "aimAngle",
+        "hp",
+        "maxHp",
+        "downed",
+        "reviveRequestedBy",
+        "kills",
+        "score",
+        "ready",
+        "updatedAt"
+      ]
+    },
+    "CoopSupplyDrop": {
+      "title": "CoopSupplyDrop",
+      "description": "Shared ammo and medkit supply crate dropped by a Co-Op teammate.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 4, "maxLength": 64 },
+        "roomCode": { "type": "string", "minLength": 6, "maxLength": 6, "pattern": "^[A-Z0-9]{6}$" },
+        "dropperUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "dropperName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "x": { "type": "number" },
+        "y": { "type": "number" },
+        "claimedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "roomCode",
+        "dropperUid",
+        "dropperName",
+        "x",
+        "y",
+        "claimedBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "WorkshopMap": {
+      "title": "WorkshopMap",
+      "description": "Player-created custom Sandbox arena and wave configuration shareable by code.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "minLength": 4, "maxLength": 12, "pattern": "^[A-Z0-9-]{4,12}$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 28 },
+        "authorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "baseMapId": {
+          "type": "string",
+          "enum": [
+            "standard",
+            "industrial_foundry",
+            "toxic_harbor",
+            "frozen_outpost",
+            "crimson_desert",
+            "obsidian_citadel",
+            "ancient_jungle",
+            "cursed_swamp",
+            "sunken_temple",
+            "crystal_cavern",
+            "meteor_crater"
+          ]
+        },
+        "tileString": { "type": "string", "minLength": 140, "maxLength": 140 },
+        "waveCount": { "type": "number" },
+        "waveSummary": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "code",
+        "title",
+        "authorUid",
+        "authorName",
+        "baseMapId",
+        "tileString",
+        "waveCount",
+        "waveSummary",
+        "updatedAt"
+      ]
+    },
+    "TournamentEntry": {
+      "title": "TournamentEntry",
+      "description": "Public Weekend Cup 5-minute fixed-seed sprint score and league tier standing.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "cupId": { "type": "string", "minLength": 12, "maxLength": 12, "pattern": "^CUP-[0-9]{4}-W[0-9]{2}$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "score": { "type": "number" },
+        "kills": { "type": "number" },
+        "league": { "type": "string", "enum": ["bronze", "silver", "gold", "diamond", "legend"] },
+        "hunterId": { "type": "string", "enum": ["male", "female", "female2", "male3", "male2", "female3"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid",
+        "cupId",
+        "displayName",
+        "score",
+        "kills",
+        "league",
+        "hunterId",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -389,6 +669,54 @@
         "$ref": "#/entities/WeeklyChallengeEntry"
       },
       "description": "Public non-PII weekly challenge leaderboard entries keyed by ISO week ID and user UID."
+    },
+    "/clans/{clanId}": {
+      "schema": {
+        "$ref": "#/entities/ClanDocument"
+      },
+      "description": "Public squads/clans with shared weekly goals and cumulative rankings."
+    },
+    "/clans/{clanId}/members/{userId}": {
+      "schema": {
+        "$ref": "#/entities/ClanMember"
+      },
+      "description": "Per-member clan roster and contribution entries."
+    },
+    "/ghostRuns/{userId}": {
+      "schema": {
+        "$ref": "#/entities/GhostRunEntry"
+      },
+      "description": "Public compact ghost replay checkpoints for async pace comparison racing."
+    },
+    "/coopRooms/{roomId}": {
+      "schema": {
+        "$ref": "#/entities/CoopRoom"
+      },
+      "description": "Real-time Co-Op multiplayer rooms keyed by 6-char room code."
+    },
+    "/coopRooms/{roomId}/players/{userId}": {
+      "schema": {
+        "$ref": "#/entities/CoopPlayer"
+      },
+      "description": "Per-player synced combat state inside a Co-Op room."
+    },
+    "/coopRooms/{roomId}/drops/{dropId}": {
+      "schema": {
+        "$ref": "#/entities/CoopSupplyDrop"
+      },
+      "description": "Shared teammate ammo/medkit crates inside a Co-Op room."
+    },
+    "/workshopMaps/{mapCode}": {
+      "schema": {
+        "$ref": "#/entities/WorkshopMap"
+      },
+      "description": "Community-created custom Sandbox maps and wave definitions."
+    },
+    "/tournaments/{cupId}/entries/{userId}": {
+      "schema": {
+        "$ref": "#/entities/TournamentEntry"
+      },
+      "description": "Weekend Cup 5-minute fixed-seed sprint standings and league tiers."
     }
   }
 }

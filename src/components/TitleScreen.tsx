@@ -118,6 +118,20 @@ interface TitleScreenProps {
   weeklyLeaderboardStatus?: LeaderboardLoadStatus;
   onRefreshWeeklyLeaderboard?: () => void;
   onStartWeeklyChallenge?: () => void;
+  onOpenHideout?: () => void;
+  onOpenSeasonPass?: () => void;
+  onOpenBestiary?: () => void;
+  onOpenClanGhost?: () => void;
+  onOpenCoop?: () => void;
+  onOpenSandbox?: () => void;
+  onOpenCurses?: () => void;
+  onOpenStory?: () => void;
+  onOpenTournament?: () => void;
+  activeCursesCount?: number;
+  coopRoomCode?: string | null;
+  storyClaimableCount?: number;
+  seasonClaimableCount?: number;
+  hideoutPendingCoins?: number;
 }
 
 export function TitleScreen({
@@ -168,6 +182,20 @@ export function TitleScreen({
   weeklyLeaderboardStatus = 'loading',
   onRefreshWeeklyLeaderboard,
   onStartWeeklyChallenge,
+  onOpenHideout,
+  onOpenSeasonPass,
+  onOpenBestiary,
+  onOpenClanGhost,
+  onOpenCoop,
+  onOpenSandbox,
+  onOpenCurses,
+  onOpenStory,
+  onOpenTournament,
+  activeCursesCount = 0,
+  coopRoomCode = null,
+  storyClaimableCount = 0,
+  seasonClaimableCount = 0,
+  hideoutPendingCoins = 0,
 }: TitleScreenProps) {
   const isTr = language === 'tr';
   const isGoogleUser = isGoogleAuthUser(user);
@@ -462,11 +490,11 @@ export function TitleScreen({
             </button>
           </div>
 
-          {/* Game Mode Selector Strip: Survival | Extraction (+25 TL) | Weekly Challenge */}
+          {/* Game Mode Selector Strip: Survival | Extraction (+25 TL) | Weekly | Boss Rush */}
           {onSelectGameMode && (
             <div
               data-testid="title-mode-selector"
-              className="grid grid-cols-3 gap-1.5 bg-[#15191E]/88 border border-[#F4EFE6]/14 rounded-lg p-1"
+              className="grid grid-cols-2 sm:grid-cols-5 gap-1.5 bg-[#15191E]/88 border border-[#F4EFE6]/14 rounded-lg p-1"
             >
               {(
                 [
@@ -481,6 +509,11 @@ export function TitleScreen({
                     sub: isTr ? '3 Jeneratör · +25₺' : '3 Generators · +25₺',
                   },
                   {
+                    id: 'base_defense' as GameModeId,
+                    label: isTr ? 'Üs Savunma' : 'Base Defense',
+                    sub: isTr ? 'Kule Kur · +50₺' : 'Towers · +50₺',
+                  },
+                  {
                     id: 'weekly_challenge' as GameModeId,
                     label: isTr ? 'Haftalık' : 'Weekly',
                     sub: weeklyChallenge
@@ -488,6 +521,11 @@ export function TitleScreen({
                       : isTr
                         ? 'Özel Kurallar'
                         : 'Special Rules',
+                  },
+                  {
+                    id: 'boss_rush' as GameModeId,
+                    label: 'Boss Rush',
+                    sub: isTr ? '11 Patron · +40₺' : '11 Bosses · +40₺',
                   },
                 ] as const
               ).map((m) => {
@@ -502,11 +540,13 @@ export function TitleScreen({
                       onSelectGameMode(m.id);
                       if (m.id === 'weekly_challenge') setDrawerTab('weekly');
                     }}
-                    className={`min-h-[44px] px-2.5 py-1.5 rounded-md border text-left transition-colors cursor-pointer ${
+                    className={`min-h-[44px] px-2 py-1.5 rounded-md border text-left transition-colors cursor-pointer ${
                       selected
-                        ? m.id === 'extraction'
+                        ? m.id === 'extraction' || m.id === 'base_defense'
                           ? 'bg-[#20262D] border-[#66D9C3] text-[#66D9C3]'
-                          : 'bg-[#20262D] border-[#FFC461] text-[#FFC461]'
+                          : m.id === 'boss_rush'
+                            ? 'bg-[#20262D] border-[#FF7465] text-[#FF7465]'
+                            : 'bg-[#20262D] border-[#FFC461] text-[#FFC461]'
                         : 'bg-transparent border-transparent text-[#B6B0A4] hover:text-[#F4EFE6] hover:bg-[#20262D]/50'
                     }`}
                   >
@@ -745,6 +785,152 @@ export function TitleScreen({
                 {achievementsProfile.unlockedIds.length}/{ACHIEVEMENTS_CATALOG.length}
               </span>
             </button>
+
+            {onOpenHideout && (
+              <>
+                <span className="text-[#F4EFE6]/25 select-none" aria-hidden="true">·</span>
+                <button
+                  type="button"
+                  data-testid="open-hideout-btn"
+                  onClick={onOpenHideout}
+                  className="min-h-[40px] px-2.5 py-1.5 rounded-md hover:bg-[#20262D]/90 inline-flex items-center gap-1.5 text-[#F4EFE6] hover:text-[#66D9C3] transition-colors cursor-pointer"
+                >
+                  <span>{isTr ? 'Üs' : 'Base'}</span>
+                  {hideoutPendingCoins > 0 && (
+                    <span className="font-mono-num text-xs text-[#FFC461]">+{hideoutPendingCoins}</span>
+                  )}
+                </button>
+              </>
+            )}
+
+            {onOpenSeasonPass && (
+              <>
+                <span className="text-[#F4EFE6]/25 select-none" aria-hidden="true">·</span>
+                <button
+                  type="button"
+                  data-testid="open-season-btn"
+                  onClick={onOpenSeasonPass}
+                  className="min-h-[40px] px-2.5 py-1.5 rounded-md hover:bg-[#20262D]/90 inline-flex items-center gap-1.5 text-[#F4EFE6] hover:text-[#FFC461] transition-colors cursor-pointer"
+                >
+                  <span>{isTr ? 'Sezon' : 'Season'}</span>
+                  {seasonClaimableCount > 0 && (
+                    <span className="font-mono-num text-xs font-bold text-[#66D9C3]">
+                      ({seasonClaimableCount})
+                    </span>
+                  )}
+                </button>
+              </>
+            )}
+
+            {onOpenBestiary && (
+              <>
+                <span className="text-[#F4EFE6]/25 select-none" aria-hidden="true">·</span>
+                <button
+                  type="button"
+                  data-testid="open-bestiary-btn"
+                  onClick={onOpenBestiary}
+                  className="min-h-[40px] px-2.5 py-1.5 rounded-md hover:bg-[#20262D]/90 inline-flex items-center gap-1.5 text-[#F4EFE6] hover:text-[#FFC461] transition-colors cursor-pointer"
+                >
+                  <span>{isTr ? 'Rehber' : 'Bestiary'}</span>
+                </button>
+              </>
+            )}
+
+            {onOpenClanGhost && (
+              <>
+                <span className="text-[#F4EFE6]/25 select-none" aria-hidden="true">·</span>
+                <button
+                  type="button"
+                  data-testid="open-clan-ghost-btn"
+                  onClick={onOpenClanGhost}
+                  className="min-h-[40px] px-2.5 py-1.5 rounded-md hover:bg-[#20262D]/90 inline-flex items-center gap-1.5 text-[#F4EFE6] hover:text-[#66D9C3] transition-colors cursor-pointer"
+                >
+                  <Users className="w-4 h-4 text-[#66D9C3] shrink-0" />
+                  <span>{isTr ? 'Klan & Hayalet' : 'Squad & Ghost'}</span>
+                </button>
+              </>
+            )}
+
+            {onOpenCoop && (
+              <>
+                <span className="text-[#F4EFE6]/25 select-none" aria-hidden="true">·</span>
+                <button
+                  type="button"
+                  data-testid="open-coop-btn"
+                  onClick={onOpenCoop}
+                  className="min-h-[40px] px-2.5 py-1.5 rounded-md hover:bg-[#20262D]/90 inline-flex items-center gap-1.5 text-[#66D9C3] hover:text-[#FFC461] transition-colors cursor-pointer"
+                >
+                  <span>{coopRoomCode ? `Co-Op (${coopRoomCode})` : 'Co-Op 2–4'}</span>
+                </button>
+              </>
+            )}
+
+            {onOpenSandbox && (
+              <>
+                <span className="text-[#F4EFE6]/25 select-none" aria-hidden="true">·</span>
+                <button
+                  type="button"
+                  data-testid="open-sandbox-btn"
+                  onClick={onOpenSandbox}
+                  className="min-h-[40px] px-2.5 py-1.5 rounded-md hover:bg-[#20262D]/90 inline-flex items-center gap-1.5 text-[#F4EFE6] hover:text-[#FFC461] transition-colors cursor-pointer"
+                >
+                  <span>{isTr ? 'Atölye' : 'Workshop'}</span>
+                </button>
+              </>
+            )}
+
+            {onOpenCurses && (
+              <>
+                <span className="text-[#F4EFE6]/25 select-none" aria-hidden="true">·</span>
+                <button
+                  type="button"
+                  data-testid="open-curses-btn"
+                  onClick={onOpenCurses}
+                  className="min-h-[40px] px-2.5 py-1.5 rounded-md hover:bg-[#20262D]/90 inline-flex items-center gap-1.5 text-[#FF7465] hover:text-[#FFC461] transition-colors cursor-pointer"
+                >
+                  <span>{isTr ? 'Lanetler' : 'Curses'}</span>
+                  {activeCursesCount > 0 && (
+                    <span className="font-mono-num text-xs font-bold text-[#FFC461]">
+                      ({activeCursesCount})
+                    </span>
+                  )}
+                </button>
+              </>
+            )}
+
+            {onOpenStory && (
+              <>
+                <span className="text-[#F4EFE6]/25 select-none" aria-hidden="true">·</span>
+                <button
+                  type="button"
+                  data-testid="open-story-btn"
+                  onClick={onOpenStory}
+                  className="min-h-[40px] px-2.5 py-1.5 rounded-md hover:bg-[#20262D]/90 inline-flex items-center gap-1.5 text-[#F4EFE6] hover:text-[#66D9C3] transition-colors cursor-pointer"
+                >
+                  <span>{isTr ? 'Hikâye' : 'Story'}</span>
+                  {storyClaimableCount > 0 && (
+                    <span className="font-mono-num text-xs font-bold text-[#66D9C3]">
+                      ({storyClaimableCount})
+                    </span>
+                  )}
+                </button>
+              </>
+            )}
+
+            {onOpenTournament && (
+              <>
+                <span className="text-[#F4EFE6]/25 select-none" aria-hidden="true">·</span>
+                <button
+                  type="button"
+                  data-testid="open-tournament-btn"
+                  onClick={onOpenTournament}
+                  className="min-h-[40px] px-2.5 py-1.5 rounded-md hover:bg-[#20262D]/90 inline-flex items-center gap-1.5 text-[#FFC461] hover:text-[#66D9C3] transition-colors cursor-pointer"
+                >
+                  <Trophy className="w-3.5 h-3.5 shrink-0" />
+                  <span>{isTr ? 'Turnuva' : 'Cup'}</span>
+                </button>
+              </>
+            )}
           </nav>
         </div>
 

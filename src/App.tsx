@@ -32,6 +32,36 @@ const MapsModal = lazy(() =>
 const MarketModal = lazy(() =>
   import('./components/MarketModal').then((m) => ({ default: m.MarketModal }))
 );
+const HideoutModal = lazy(() =>
+  import('./components/HideoutModal').then((m) => ({ default: m.HideoutModal }))
+);
+const BestiaryModal = lazy(() =>
+  import('./components/BestiaryModal').then((m) => ({ default: m.BestiaryModal }))
+);
+const SeasonPassModal = lazy(() =>
+  import('./components/SeasonPassModal').then((m) => ({ default: m.SeasonPassModal }))
+);
+const ClanAndGhostModal = lazy(() =>
+  import('./components/ClanAndGhostModal').then((m) => ({ default: m.ClanAndGhostModal }))
+);
+const CoopLobbyModal = lazy(() =>
+  import('./components/CoopLobbyModal').then((m) => ({ default: m.CoopLobbyModal }))
+);
+const SandboxEditorModal = lazy(() =>
+  import('./components/SandboxEditorModal').then((m) => ({ default: m.SandboxEditorModal }))
+);
+const CurseModifiersModal = lazy(() =>
+  import('./components/CurseModifiersModal').then((m) => ({ default: m.CurseModifiersModal }))
+);
+const TournamentCupModal = lazy(() =>
+  import('./components/TournamentCupModal').then((m) => ({ default: m.TournamentCupModal }))
+);
+const PhotoReplayModal = lazy(() =>
+  import('./components/PhotoReplayModal').then((m) => ({ default: m.PhotoReplayModal }))
+);
+const SafeHouseStoryModal = lazy(() =>
+  import('./components/SafeHouseStoryModal').then((m) => ({ default: m.SafeHouseStoryModal }))
+);
 import {
   completeGoogleRedirectSignIn,
   signInWithGoogle,
@@ -91,7 +121,7 @@ import { GameEngine } from './game/engine';
 import { createInitialHordeState, toHordeHudState } from './game/hordeEvent';
 import type { HunterStatKey } from './game/hunters';
 import { getTranslations } from './game/i18n';
-import type { GameMapId } from './game/maps';
+import { getGameMapSpec, type GameMapId } from './game/maps';
 import {
   consumeOwnedExtraLife,
   convertAllCoinsToTl,
@@ -166,6 +196,122 @@ import {
   submitWeeklyChallengeScore,
   type WeeklyChallengeEntry,
 } from './game/weeklyChallenge';
+import {
+  createInitialDashState,
+  createInitialMeleeState,
+} from './game/combatActions';
+import {
+  claimHideoutPassiveCoins,
+  computePendingHideoutCoins,
+  loadHideoutState,
+  saveHideoutState,
+  upgradeHideoutFacility,
+  type HideoutFacilityId,
+  type HideoutState,
+} from './game/hideout';
+import {
+  addBossCores,
+  evolveWeapon,
+  loadWeaponEvolutionState,
+  saveWeaponEvolutionState,
+  type WeaponEvolutionState,
+} from './game/weaponEvolution';
+import { createInitialBossRushState } from './game/bossRush';
+import {
+  loadBestiaryState,
+  recordBestiaryKill,
+  saveBestiaryState,
+  type BestiaryEntryId,
+  type BestiaryState,
+} from './game/bestiary';
+import {
+  addSeasonXp,
+  claimDailyLoginReward,
+  claimSeasonTierReward,
+  countClaimableSeasonRewards,
+  loadSeasonPassState,
+  saveSeasonPassState,
+  type SeasonPassState,
+} from './game/seasonPass';
+import {
+  contributeRunToClan,
+  createClan,
+  fetchClanById,
+  fetchPublicGhostRuns,
+  fetchTopClans,
+  joinClan,
+  leaveClan,
+  loadLocalFallbackClan,
+  loadPersonalBestGhost,
+  loadSavedMyClanId,
+  savePersonalBestGhostIfHigher,
+  uploadGhostRun,
+  type ClanSummary,
+  type GhostRunRecord,
+} from './game/clansAndGhosts';
+import { downloadRunSummaryCard } from './game/runCardExport';
+import {
+  loadActiveCurses,
+  saveActiveCurses,
+  toggleCurseModifier,
+  type CurseModifierId,
+} from './game/curseModifiers';
+import {
+  assignSecondaryWeapon,
+  loadDualWieldLoadout,
+  saveDualWieldLoadout,
+  toggleDualWieldMode,
+  type DualWieldLoadout,
+} from './game/dualWield';
+import {
+  createInitialBaseDefenseState,
+  type DefenseTowerKind,
+} from './game/baseDefense';
+import {
+  createInitialVehicleNitroState,
+  loadVehicleTurretLoadout,
+  saveVehicleTurretLoadout,
+  unlockVehicleTurretModule,
+  type VehicleTurretLoadout,
+  type VehicleTurretModuleId,
+} from './game/vehicleTurrets';
+import {
+  SAFEHOUSE_STORY_CHAPTERS,
+  canClaimStoryChapter,
+  claimStoryChapter,
+  loadStoryState,
+  recordStoryProgress,
+  saveStoryState,
+  toggleStoryGear,
+  type SafeHouseStoryState,
+  type StoryGearSlotId,
+  type StoryObjectiveKind,
+} from './game/safehouseStory';
+import type { ReplayFrame } from './game/replayAndPhoto';
+import {
+  loadSavedSandboxMap,
+  publishWorkshopMap,
+  saveSandboxMapLocal,
+  type SandboxMapConfig,
+} from './game/sandboxEditor';
+import {
+  getActiveTournamentCup,
+  submitTournamentScore,
+} from './game/tournamentCup';
+import {
+  claimCoopSupplyCrate,
+  createCoopRoom,
+  dropCoopSupplyCrate,
+  joinCoopRoom,
+  leaveCoopRoom,
+  reviveCoopTeammate,
+  setCoopRoomStatus,
+  subscribeCoopRoom,
+  syncCoopPlayerState,
+  type CoopPlayerState,
+  type CoopRoomInfo,
+  type CoopSupplyDrop,
+} from './game/coopMultiplayer';
 import type { GamePhase, HudSnapshot, HunterId, RunSummary, UpgradeKey } from './game/types';
 
 const INITIAL_HUD: HudSnapshot = {
@@ -269,6 +415,34 @@ const INITIAL_HUD: HudSnapshot = {
   weather: createInitialWeatherState(false),
   weeklyChallengeTitle: null,
   weeklyChallengeWeekId: null,
+  dash: createInitialDashState(),
+  melee: createInitialMeleeState(),
+  worldEvent: null,
+  worldEventAngle: null,
+  worldEventDist: null,
+  bossRush: createInitialBossRushState(false),
+  ghostPaceDelta: null,
+  ghostName: null,
+  bossCores: 0,
+  weaponEvolved: false,
+  hideoutDamageBonusPct: 0,
+  secondaryWeaponId: null,
+  dualWieldActive: false,
+  canDualWield: false,
+  activeCurses: [],
+  curseScoreMult: 1,
+  baseDefense: createInitialBaseDefenseState(false),
+  activeBounty: null,
+  vehicleTurretModule: 'minigun',
+  vehicleNitro: createInitialVehicleNitroState(),
+  tournamentRemainingSec: null,
+  tournamentLeague: null,
+  coopRoomCode: null,
+  coopTeammateCount: 0,
+  coopSynergyPct: 0,
+  coopDownedRemaining: 0,
+  coopCanReviveTeammate: false,
+  replayFrameCount: 0,
 };
 
 function loadInitialMarketProfile(): MarketProfileState {
@@ -389,6 +563,72 @@ export default function App() {
   const [weeklyLeaderboardStatus, setWeeklyLeaderboardStatus] =
     useState<LeaderboardLoadStatus>('loading');
 
+  // Wave-2 expansion states
+  const [hideoutModalOpen, setHideoutModalOpen] = useState(false);
+  const [bestiaryModalOpen, setBestiaryModalOpen] = useState(false);
+  const [seasonModalOpen, setSeasonModalOpen] = useState(false);
+  const [clanGhostModalOpen, setClanGhostModalOpen] = useState(false);
+
+  const [hideoutState, setHideoutState] = useState<HideoutState>(() => loadHideoutState());
+  const hideoutStateRef = useRef<HideoutState>(hideoutState);
+  const [weaponEvolution, setWeaponEvolution] = useState<WeaponEvolutionState>(() =>
+    loadWeaponEvolutionState()
+  );
+  const weaponEvolutionRef = useRef<WeaponEvolutionState>(weaponEvolution);
+  const [bestiaryState, setBestiaryState] = useState<BestiaryState>(() => loadBestiaryState());
+  const bestiaryStateRef = useRef<BestiaryState>(bestiaryState);
+  const [seasonPassState, setSeasonPassState] = useState<SeasonPassState>(() =>
+    loadSeasonPassState()
+  );
+  const seasonPassStateRef = useRef<SeasonPassState>(seasonPassState);
+  const [personalGhost, setPersonalGhost] = useState<GhostRunRecord | null>(() =>
+    loadPersonalBestGhost()
+  );
+  const [publicGhosts, setPublicGhosts] = useState<GhostRunRecord[]>([]);
+  const [activeGhostRun, setActiveGhostRun] = useState<GhostRunRecord | null>(() =>
+    loadPersonalBestGhost()
+  );
+  const [myClan, setMyClan] = useState<ClanSummary | null>(() => loadLocalFallbackClan());
+  const myClanRef = useRef<ClanSummary | null>(myClan);
+  const [topClans, setTopClans] = useState<ClanSummary[]>([]);
+
+  // Wave-3 expansion states
+  const [coopModalOpen, setCoopModalOpen] = useState(false);
+  const [sandboxModalOpen, setSandboxModalOpen] = useState(false);
+  const [cursesModalOpen, setCursesModalOpen] = useState(false);
+  const [storyModalOpen, setStoryModalOpen] = useState(false);
+  const [tournamentModalOpen, setTournamentModalOpen] = useState(false);
+  const [photoReplayOpen, setPhotoReplayOpen] = useState(false);
+  const [replayFrames, setReplayFrames] = useState<ReplayFrame[]>([]);
+  const pausedByPhotoRef = useRef(false);
+
+  const [activeCurses, setActiveCurses] = useState<CurseModifierId[]>(() => loadActiveCurses());
+  const activeCursesRef = useRef<CurseModifierId[]>(activeCurses);
+  const [dualWieldLoadout, setDualWieldLoadout] = useState<DualWieldLoadout>(() =>
+    loadDualWieldLoadout('pipe_pistol')
+  );
+  const dualWieldLoadoutRef = useRef<DualWieldLoadout>(dualWieldLoadout);
+  const [sandboxMapConfig, setSandboxMapConfig] = useState<SandboxMapConfig>(() =>
+    loadSavedSandboxMap()
+  );
+  const sandboxMapConfigRef = useRef<SandboxMapConfig>(sandboxMapConfig);
+  const [vehicleTurretLoadout, setVehicleTurretLoadout] = useState<VehicleTurretLoadout>(() =>
+    loadVehicleTurretLoadout()
+  );
+  const vehicleTurretLoadoutRef = useRef<VehicleTurretLoadout>(vehicleTurretLoadout);
+  const [storyState, setStoryState] = useState<SafeHouseStoryState>(() => loadStoryState());
+  const storyStateRef = useRef<SafeHouseStoryState>(storyState);
+
+  const [coopRoom, setCoopRoom] = useState<CoopRoomInfo | null>(null);
+  const coopRoomRef = useRef<CoopRoomInfo | null>(null);
+  const [coopPlayers, setCoopPlayers] = useState<CoopPlayerState[]>([]);
+  const coopPlayersRef = useRef<CoopPlayerState[]>([]);
+  const [coopDrops, setCoopDrops] = useState<CoopSupplyDrop[]>([]);
+  const coopDropsRef = useRef<CoopSupplyDrop[]>([]);
+  const [coopBusy, setCoopBusy] = useState(false);
+  const [coopError, setCoopError] = useState<string | null>(null);
+  const coopAutoStartedRoomRef = useRef<string | null>(null);
+
   // Market Wallet (TL), Unlocked Maps, Extra Lives, Achievements, Permanent Levels & Saved Run state
   const [marketProfile, setMarketProfile] = useState<MarketProfileState>(() =>
     loadInitialMarketProfile()
@@ -490,6 +730,157 @@ export default function App() {
     accountProgressionRef.current = accountProgression;
     engineRef.current?.setAccountLevel(accountProgression.accountLevel);
   }, [accountProgression]);
+
+  useEffect(() => {
+    hideoutStateRef.current = hideoutState;
+    engineRef.current?.setHideoutState(hideoutState);
+  }, [hideoutState]);
+
+  useEffect(() => {
+    weaponEvolutionRef.current = weaponEvolution;
+    engineRef.current?.setWeaponEvolutionState(weaponEvolution);
+  }, [weaponEvolution]);
+
+  useEffect(() => {
+    bestiaryStateRef.current = bestiaryState;
+    engineRef.current?.setBestiaryState(bestiaryState);
+  }, [bestiaryState]);
+
+  useEffect(() => {
+    seasonPassStateRef.current = seasonPassState;
+  }, [seasonPassState]);
+
+  useEffect(() => {
+    myClanRef.current = myClan;
+  }, [myClan]);
+
+  useEffect(() => {
+    engineRef.current?.setActiveGhostRun(activeGhostRun);
+  }, [activeGhostRun]);
+
+  useEffect(() => {
+    activeCursesRef.current = activeCurses;
+    engineRef.current?.setActiveCurses(activeCurses);
+  }, [activeCurses]);
+
+  useEffect(() => {
+    dualWieldLoadoutRef.current = dualWieldLoadout;
+    engineRef.current?.setDualWieldLoadout(dualWieldLoadout);
+  }, [dualWieldLoadout]);
+
+  useEffect(() => {
+    sandboxMapConfigRef.current = sandboxMapConfig;
+    engineRef.current?.setSandboxMapConfig(sandboxMapConfig);
+  }, [sandboxMapConfig]);
+
+  useEffect(() => {
+    vehicleTurretLoadoutRef.current = vehicleTurretLoadout;
+    engineRef.current?.setVehicleTurretLoadout(vehicleTurretLoadout);
+  }, [vehicleTurretLoadout]);
+
+  useEffect(() => {
+    storyStateRef.current = storyState;
+    engineRef.current?.setStoryState(storyState);
+  }, [storyState]);
+
+  // Real-time Co-Op room subscription (2–4 players, live teammate positions & supply drops)
+  const activeCoopCode = coopRoom?.roomCode ?? null;
+  useEffect(() => {
+    if (!activeCoopCode) {
+      coopRoomRef.current = null;
+      coopPlayersRef.current = [];
+      coopDropsRef.current = [];
+      coopAutoStartedRoomRef.current = null;
+      engineRef.current?.setCoopSession(null, null, [], []);
+      return;
+    }
+
+    let cancelled = false;
+    let unsub: (() => void) | null = null;
+
+    const pushCoopToEngine = (
+      room: CoopRoomInfo | null,
+      players: CoopPlayerState[],
+      drops: CoopSupplyDrop[]
+    ) => {
+      const uid = userRef.current?.uid ?? null;
+      engineRef.current?.setCoopSession(
+        room ? room.roomCode : null,
+        uid,
+        players,
+        drops,
+        room?.worldSeed
+      );
+    };
+
+    void subscribeCoopRoom(activeCoopCode, {
+      onRoom: (nextRoom) => {
+        if (cancelled) return;
+        coopRoomRef.current = nextRoom;
+        setCoopRoom(nextRoom);
+        pushCoopToEngine(nextRoom, coopPlayersRef.current, coopDropsRef.current);
+
+        if (
+          nextRoom &&
+          nextRoom.status === 'playing' &&
+          coopAutoStartedRoomRef.current !== nextRoom.roomCode
+        ) {
+          coopAutoStartedRoomRef.current = nextRoom.roomCode;
+          setCoopModalOpen(false);
+          engineRef.current?.setSelectedMap(nextRoom.mapId);
+          engineRef.current?.setGameMode('survival');
+          engineRef.current?.setSelectedCharacter(selectedHunterRef.current, 'default');
+          engineRef.current?.applySettings(settingsRef.current);
+          engineRef.current?.startNewRun();
+          canvasRef.current?.focus();
+        }
+      },
+      onPlayers: (players) => {
+        if (cancelled) return;
+        coopPlayersRef.current = players;
+        setCoopPlayers(players);
+        pushCoopToEngine(coopRoomRef.current, players, coopDropsRef.current);
+      },
+      onDrops: (drops) => {
+        if (cancelled) return;
+        coopDropsRef.current = drops;
+        setCoopDrops(drops);
+        pushCoopToEngine(coopRoomRef.current, coopPlayersRef.current, drops);
+      },
+    }).then((cleanup) => {
+      if (cancelled) {
+        cleanup();
+      } else {
+        unsub = cleanup;
+      }
+    });
+
+    return () => {
+      cancelled = true;
+      if (unsub) unsub();
+    };
+  }, [activeCoopCode]);
+
+  useEffect(() => {
+    let active = true;
+    void (async () => {
+      const [clans, ghosts] = await Promise.all([fetchTopClans(20), fetchPublicGhostRuns(15)]);
+      if (!active) return;
+      setTopClans(clans);
+      setPublicGhosts(ghosts);
+      const savedClanId = loadSavedMyClanId();
+      if (savedClanId) {
+        const fetched = await fetchClanById(savedClanId);
+        if (active && fetched) {
+          setMyClan(fetched);
+          myClanRef.current = fetched;
+        }
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const persistCloudProgress = useCallback(
     async (overrides?: {
@@ -958,6 +1349,32 @@ export default function App() {
                 void refreshWeeklyLeaderboard();
               });
             }
+            if (myClanRef.current) {
+              void contributeRunToClan(
+                userRef.current,
+                myClanRef.current,
+                summary.kills,
+                summary.score,
+                Boolean(summary.extractedVictory)
+              ).then((updated) => {
+                if (updated) {
+                  setMyClan(updated);
+                  myClanRef.current = updated;
+                }
+              });
+            }
+            if (summary.gameMode === 'tournament' && userRef.current) {
+              const cup = getActiveTournamentCup();
+              const fallbackName = settingsRef.current.leaderboardNickname || 'Avcı';
+              void submitTournamentScore(
+                userRef.current,
+                cup.cupId,
+                summary.score,
+                summary.kills,
+                selectedHunterRef.current,
+                fallbackName
+              );
+            }
           } else if (nextPhase === 'shop') {
             void persistCloudProgress({
               bestScore: loadBestScore(),
@@ -1020,6 +1437,117 @@ export default function App() {
           setMarketProfile(updated);
           void persistCloudProgress({ marketProfile: updated });
         },
+        onBossCoreEarned: (count) => {
+          const nextEvo = addBossCores(weaponEvolutionRef.current, count);
+          weaponEvolutionRef.current = nextEvo;
+          saveWeaponEvolutionState(nextEvo);
+          setWeaponEvolution(nextEvo);
+          engineRef.current?.setWeaponEvolutionState(nextEvo);
+        },
+        onBestiaryKill: (entryId: BestiaryEntryId) => {
+          const nextBest = recordBestiaryKill(bestiaryStateRef.current, entryId, 1);
+          bestiaryStateRef.current = nextBest;
+          saveBestiaryState(nextBest);
+          setBestiaryState(nextBest);
+          engineRef.current?.setBestiaryState(nextBest);
+        },
+        onSeasonXpEarned: (xp) => {
+          const nextSeason = addSeasonXp(seasonPassStateRef.current, xp);
+          seasonPassStateRef.current = nextSeason;
+          saveSeasonPassState(nextSeason);
+          setSeasonPassState(nextSeason);
+        },
+        onBossRushVictory: (tl, cores) => {
+          const updatedMarket = creditTurkishLira(marketProfileRef.current, tl);
+          marketProfileRef.current = updatedMarket;
+          saveMarketProfile(updatedMarket);
+          setMarketProfile(updatedMarket);
+          const nextEvo = addBossCores(weaponEvolutionRef.current, cores);
+          weaponEvolutionRef.current = nextEvo;
+          saveWeaponEvolutionState(nextEvo);
+          setWeaponEvolution(nextEvo);
+          engineRef.current?.setWeaponEvolutionState(nextEvo);
+          void persistCloudProgress({ marketProfile: updatedMarket });
+        },
+        onRunGhostRecorded: (ghost) => {
+          const res = savePersonalBestGhostIfHigher(ghost);
+          setPersonalGhost(res.best);
+          if (res.saved) {
+            setActiveGhostRun((prev) => prev ?? res.best);
+            if (userRef.current) {
+              const fallbackName = settingsRef.current.leaderboardNickname || 'Avcı';
+              void uploadGhostRun(userRef.current, res.best, fallbackName).then(() => {
+                void fetchPublicGhostRuns(15).then(setPublicGhosts);
+              });
+            }
+          }
+        },
+        onFieldBountyReward: (tl, _coins, _completedCount) => {
+          if (tl > 0) {
+            const updated = creditTurkishLira(marketProfileRef.current, tl);
+            marketProfileRef.current = updated;
+            saveMarketProfile(updated);
+            setMarketProfile(updated);
+            scheduleDebouncedCloudSync();
+          }
+        },
+        onBaseDefenseVictory: (tl, cores) => {
+          if (tl > 0) {
+            const updatedMarket = creditTurkishLira(marketProfileRef.current, tl);
+            marketProfileRef.current = updatedMarket;
+            saveMarketProfile(updatedMarket);
+            setMarketProfile(updatedMarket);
+            void persistCloudProgress({ marketProfile: updatedMarket });
+          }
+          if (cores > 0) {
+            const nextEvo = addBossCores(weaponEvolutionRef.current, cores);
+            weaponEvolutionRef.current = nextEvo;
+            saveWeaponEvolutionState(nextEvo);
+            setWeaponEvolution(nextEvo);
+            engineRef.current?.setWeaponEvolutionState(nextEvo);
+          }
+        },
+        onStoryProgress: (kind: StoryObjectiveKind, delta: number) => {
+          const next = recordStoryProgress(storyStateRef.current, kind, delta);
+          storyStateRef.current = next;
+          saveStoryState(next);
+          setStoryState(next);
+          engineRef.current?.setStoryState(next);
+        },
+        onOpenPhotoReplay: (frames: ReplayFrame[]) => {
+          setReplayFrames(frames);
+          setPhotoReplayOpen(true);
+        },
+        onCoopSyncTick: (payload) => {
+          const room = coopRoomRef.current;
+          const activeUser = userRef.current;
+          if (!room || !activeUser) return;
+          const fallbackName =
+            settingsRef.current.leaderboardNickname || activeUser.displayName || 'Avcı';
+          void syncCoopPlayerState(activeUser, room.roomCode, {
+            displayName: fallbackName,
+            hunterId: selectedHunterRef.current,
+            ...payload,
+          });
+        },
+        onCoopReviveRequest: (targetUid) => {
+          const room = coopRoomRef.current;
+          if (!room || !userRef.current) return;
+          void reviveCoopTeammate(userRef.current, room.roomCode, targetUid);
+        },
+        onCoopDropSupply: (x, y) => {
+          const room = coopRoomRef.current;
+          const activeUser = userRef.current;
+          if (!room || !activeUser) return;
+          const fallbackName =
+            settingsRef.current.leaderboardNickname || activeUser.displayName || 'Avcı';
+          void dropCoopSupplyCrate(activeUser, room.roomCode, x, y, fallbackName);
+        },
+        onCoopClaimSupply: (dropId) => {
+          const room = coopRoomRef.current;
+          if (!room || !userRef.current) return;
+          void claimCoopSupplyCrate(userRef.current, room.roomCode, dropId);
+        },
       },
       {
         roundDuration: roundDurationOverride,
@@ -1052,6 +1580,11 @@ export default function App() {
     engine.setWeaponModLoadout(weaponModLoadoutRef.current);
     engine.setCompanionConfig(companionConfigRef.current);
     engine.setMobileControlLayout(mobileControlLayoutRef.current);
+    engine.setActiveCurses(activeCursesRef.current);
+    engine.setDualWieldLoadout(dualWieldLoadoutRef.current);
+    engine.setSandboxMapConfig(sandboxMapConfigRef.current);
+    engine.setVehicleTurretLoadout(vehicleTurretLoadoutRef.current);
+    engine.setStoryState(storyStateRef.current);
     engine.startLoop();
 
     const hunterParam = params.get('hunter');
@@ -1590,6 +2123,437 @@ export default function App() {
     canvasRef.current?.focus();
   };
 
+  const handleTriggerDash = () => {
+    engineRef.current?.triggerDashAction();
+    canvasRef.current?.focus();
+  };
+
+  const handleTriggerMelee = () => {
+    engineRef.current?.triggerMeleeAction();
+    canvasRef.current?.focus();
+  };
+
+  const handleUpgradeHideout = (facilityId: HideoutFacilityId) => {
+    const avail = hasLiveRunCoins ? activeRunCoinsRef.current : marketProfileRef.current.coinVault;
+    const res = upgradeHideoutFacility(hideoutStateRef.current, facilityId, avail);
+    if (!res.ok) return;
+    if (!spendAvailableModCoins(res.cost)) return;
+    hideoutStateRef.current = res.next;
+    saveHideoutState(res.next);
+    setHideoutState(res.next);
+    engineRef.current?.setHideoutState(res.next);
+  };
+
+  const handleClaimHideoutCoins = () => {
+    const res = claimHideoutPassiveCoins(hideoutStateRef.current, Date.now());
+    if (res.coinsClaimed <= 0) return;
+    hideoutStateRef.current = res.next;
+    saveHideoutState(res.next);
+    setHideoutState(res.next);
+    const updatedMarket = creditCoinVault(marketProfileRef.current, res.coinsClaimed);
+    marketProfileRef.current = updatedMarket;
+    saveMarketProfile(updatedMarket);
+    setMarketProfile(updatedMarket);
+    scheduleDebouncedCloudSync();
+  };
+
+  const handleEvolveWeapon = (weaponId: WeaponId) => {
+    const avail = hasLiveRunCoins ? activeRunCoinsRef.current : marketProfileRef.current.coinVault;
+    const weaponLv = hud.weaponLevels[weaponId] ?? marketProfileRef.current.weaponLevels[weaponId] ?? 0;
+    const res = evolveWeapon(weaponEvolutionRef.current, weaponId, weaponLv, avail);
+    if (!res.ok) return;
+    if (!spendAvailableModCoins(res.coinCost)) return;
+    weaponEvolutionRef.current = res.next;
+    saveWeaponEvolutionState(res.next);
+    setWeaponEvolution(res.next);
+    engineRef.current?.setWeaponEvolutionState(res.next);
+  };
+
+  const handleClaimDailySeason = () => {
+    const res = claimDailyLoginReward(seasonPassStateRef.current, Date.now());
+    if (!res.ok) return;
+    seasonPassStateRef.current = res.nextState;
+    saveSeasonPassState(res.nextState);
+    setSeasonPassState(res.nextState);
+    let m = marketProfileRef.current;
+    if (res.coinsAwarded > 0) m = creditCoinVault(m, res.coinsAwarded);
+    if (res.tlAwarded > 0) m = creditTurkishLira(m, res.tlAwarded);
+    if (m !== marketProfileRef.current) {
+      marketProfileRef.current = m;
+      saveMarketProfile(m);
+      setMarketProfile(m);
+    }
+    if (res.coresAwarded > 0) {
+      const nextEvo = addBossCores(weaponEvolutionRef.current, res.coresAwarded);
+      weaponEvolutionRef.current = nextEvo;
+      saveWeaponEvolutionState(nextEvo);
+      setWeaponEvolution(nextEvo);
+      engineRef.current?.setWeaponEvolutionState(nextEvo);
+    }
+  };
+
+  const handleClaimSeasonTier = (tier: number) => {
+    const res = claimSeasonTierReward(seasonPassStateRef.current, tier);
+    if (!res.ok) return;
+    seasonPassStateRef.current = res.nextState;
+    saveSeasonPassState(res.nextState);
+    setSeasonPassState(res.nextState);
+    let m = marketProfileRef.current;
+    if (res.coinsAwarded > 0) m = creditCoinVault(m, res.coinsAwarded);
+    if (res.tlAwarded > 0) m = creditTurkishLira(m, res.tlAwarded);
+    if (m !== marketProfileRef.current) {
+      marketProfileRef.current = m;
+      saveMarketProfile(m);
+      setMarketProfile(m);
+    }
+    if (res.coresAwarded > 0) {
+      const nextEvo = addBossCores(weaponEvolutionRef.current, res.coresAwarded);
+      weaponEvolutionRef.current = nextEvo;
+      saveWeaponEvolutionState(nextEvo);
+      setWeaponEvolution(nextEvo);
+      engineRef.current?.setWeaponEvolutionState(nextEvo);
+    }
+  };
+
+  const handleCreateClan = async (name: string, tag: string): Promise<string | null> => {
+    const fallbackName = settingsRef.current.leaderboardNickname || 'Avcı';
+    const res = await createClan(userRef.current, name, tag, fallbackName);
+    if (!res.ok || !res.clan) return res.error ?? 'Tim oluşturulamadı.';
+    setMyClan(res.clan);
+    myClanRef.current = res.clan;
+    void fetchTopClans(20).then(setTopClans);
+    return null;
+  };
+
+  const handleJoinClan = async (clan: ClanSummary): Promise<string | null> => {
+    const fallbackName = settingsRef.current.leaderboardNickname || 'Avcı';
+    const res = await joinClan(userRef.current, clan, fallbackName);
+    if (!res.ok || !res.clan) return res.error ?? 'Time katılınamadı.';
+    setMyClan(res.clan);
+    myClanRef.current = res.clan;
+    void fetchTopClans(20).then(setTopClans);
+    return null;
+  };
+
+  const handleLeaveClan = async (): Promise<void> => {
+    if (!myClanRef.current) return;
+    await leaveClan(userRef.current, myClanRef.current);
+    setMyClan(null);
+    myClanRef.current = null;
+    void fetchTopClans(20).then(setTopClans);
+  };
+
+  const handleDownloadRunSummaryCard = () => {
+    if (!runSummary) return;
+    const mapSpec = getGameMapSpec(hud.mapId);
+    const modeLabel =
+      runSummary.gameMode === 'boss_rush'
+        ? 'Boss Rush'
+        : runSummary.gameMode === 'extraction'
+          ? isTr
+            ? 'Tahliye'
+            : 'Extraction'
+          : runSummary.gameMode === 'base_defense'
+            ? isTr
+              ? 'Üs Savunma'
+              : 'Base Defense'
+            : runSummary.gameMode === 'sandbox'
+              ? isTr
+                ? 'Atölye Sandbox'
+                : 'Workshop Sandbox'
+              : runSummary.gameMode === 'tournament'
+                ? isTr
+                  ? 'Hafta Sonu Kupası'
+                  : 'Weekend Cup'
+                : runSummary.gameMode === 'weekly_challenge'
+                  ? isTr
+                    ? 'Haftalık Meydan Okuma'
+                    : 'Weekly Challenge'
+                  : isTr
+                    ? 'Hayatta Kalma'
+                    : 'Survival';
+    downloadRunSummaryCard(runSummary, {
+      playerName: settings.leaderboardNickname || user?.displayName || 'Avcı',
+      hunterName: HUNTER_PROFILES[selectedHunter]?.name ?? 'Kaan',
+      mapName: isTr ? mapSpec.nameTr : mapSpec.nameEn,
+      modeLabel,
+      clanTag: myClan?.tag ?? null,
+      lang: isTr ? 'tr' : 'en',
+    });
+  };
+
+  // Wave-3 handlers
+  const handleToggleCurse = (id: CurseModifierId) => {
+    const next = toggleCurseModifier(activeCursesRef.current, id);
+    activeCursesRef.current = next;
+    saveActiveCurses(next);
+    setActiveCurses(next);
+    engineRef.current?.setActiveCurses(next);
+  };
+
+  const handleClearCurses = () => {
+    activeCursesRef.current = [];
+    saveActiveCurses([]);
+    setActiveCurses([]);
+    engineRef.current?.setActiveCurses([]);
+  };
+
+  const handleAssignSecondaryWeapon = (weaponId: WeaponId | null) => {
+    const base: DualWieldLoadout = {
+      ...dualWieldLoadoutRef.current,
+      primaryWeaponId: hud.equippedWeaponId,
+    };
+    const next = assignSecondaryWeapon(base, weaponId);
+    dualWieldLoadoutRef.current = next;
+    saveDualWieldLoadout(next);
+    setDualWieldLoadout(next);
+    engineRef.current?.setDualWieldLoadout(next);
+  };
+
+  const handleSwapQuickWeapon = () => {
+    engineRef.current?.swapQuickWeapon();
+    setDualWieldLoadout((prev) => {
+      if (!prev.secondaryWeaponId) return prev;
+      const next: DualWieldLoadout = {
+        primaryWeaponId: prev.secondaryWeaponId,
+        secondaryWeaponId: prev.primaryWeaponId,
+        dualWieldActive: prev.dualWieldActive,
+      };
+      dualWieldLoadoutRef.current = next;
+      saveDualWieldLoadout(next);
+      return next;
+    });
+    canvasRef.current?.focus();
+  };
+
+  const handleToggleDualWield = () => {
+    const res = toggleDualWieldMode({
+      ...dualWieldLoadoutRef.current,
+      primaryWeaponId: hud.equippedWeaponId,
+    });
+    dualWieldLoadoutRef.current = res.next;
+    saveDualWieldLoadout(res.next);
+    setDualWieldLoadout(res.next);
+    engineRef.current?.setDualWieldLoadout(res.next);
+    canvasRef.current?.focus();
+  };
+
+  const handleSelectOrUnlockTurretModule = (
+    moduleId: VehicleTurretModuleId
+  ): { ok: boolean; tlCost: number } => {
+    const res = unlockVehicleTurretModule(
+      vehicleTurretLoadoutRef.current,
+      moduleId,
+      marketProfileRef.current.tlBalance
+    );
+    if (!res.ok) return { ok: false, tlCost: res.tlCost };
+    if (res.tlCost > 0) {
+      const updatedMarket: MarketProfileState = {
+        ...marketProfileRef.current,
+        tlBalance: Math.max(0, marketProfileRef.current.tlBalance - res.tlCost),
+        walletRevision: marketProfileRef.current.walletRevision + 1,
+      };
+      marketProfileRef.current = updatedMarket;
+      saveMarketProfile(updatedMarket);
+      setMarketProfile(updatedMarket);
+      scheduleDebouncedCloudSync();
+    }
+    vehicleTurretLoadoutRef.current = res.next;
+    saveVehicleTurretLoadout(res.next);
+    setVehicleTurretLoadout(res.next);
+    engineRef.current?.setVehicleTurretLoadout(res.next);
+    return { ok: true, tlCost: res.tlCost };
+  };
+
+  const handleTriggerVehicleNitro = () => {
+    engineRef.current?.triggerVehicleNitroAction();
+    canvasRef.current?.focus();
+  };
+
+  const handlePlaceDefenseTower = (kind: DefenseTowerKind) => {
+    engineRef.current?.placeDefenseTowerAtPlayer(kind);
+    canvasRef.current?.focus();
+  };
+
+  const handleRepairDefenseAsset = () => {
+    engineRef.current?.repairDefenseAsset();
+    canvasRef.current?.focus();
+  };
+
+  const handleClaimStoryChapter = (chapter: number) => {
+    const res = claimStoryChapter(storyStateRef.current, chapter);
+    if (!res.ok) return;
+    storyStateRef.current = res.next;
+    saveStoryState(res.next);
+    setStoryState(res.next);
+    engineRef.current?.setStoryState(res.next);
+    let m = marketProfileRef.current;
+    if (res.rewardTl > 0) m = creditTurkishLira(m, res.rewardTl);
+    if (res.rewardCoins > 0) m = creditCoinVault(m, res.rewardCoins);
+    if (m !== marketProfileRef.current) {
+      marketProfileRef.current = m;
+      saveMarketProfile(m);
+      setMarketProfile(m);
+      scheduleDebouncedCloudSync();
+    }
+  };
+
+  const handleToggleStoryGear = (gearId: StoryGearSlotId) => {
+    const next = toggleStoryGear(storyStateRef.current, gearId);
+    storyStateRef.current = next;
+    saveStoryState(next);
+    setStoryState(next);
+    engineRef.current?.setStoryState(next);
+  };
+
+  const handleSaveSandboxMap = (cfg: SandboxMapConfig) => {
+    sandboxMapConfigRef.current = cfg;
+    saveSandboxMapLocal(cfg);
+    setSandboxMapConfig(cfg);
+    engineRef.current?.setSandboxMapConfig(cfg);
+  };
+
+  const handlePublishSandboxMap = async (
+    cfg: SandboxMapConfig
+  ): Promise<{ ok: boolean; code: string; error?: string }> => {
+    const fallbackName = settingsRef.current.leaderboardNickname || userRef.current?.displayName || 'Avcı';
+    const res = await publishWorkshopMap(userRef.current, cfg, fallbackName);
+    if (res.ok) {
+      const updated = { ...cfg, code: res.code };
+      handleSaveSandboxMap(updated);
+    }
+    return res;
+  };
+
+  const handlePlaySandbox = (cfg: SandboxMapConfig) => {
+    handleSaveSandboxMap(cfg);
+    setSandboxModalOpen(false);
+    handleSelectGameMode('sandbox');
+    engineRef.current?.setSelectedMap(cfg.baseMapId);
+    engineRef.current?.setGameMode('sandbox');
+    engineRef.current?.setSandboxMapConfig(cfg);
+    engineRef.current?.setSelectedCharacter(selectedHunter, 'default');
+    engineRef.current?.applySettings(settings);
+    engineRef.current?.startNewRun();
+    canvasRef.current?.focus();
+  };
+
+  const handleStartTournament = () => {
+    const cup = getActiveTournamentCup();
+    setTournamentModalOpen(false);
+    handleSelectGameMode('tournament');
+    engineRef.current?.setSelectedMap(cup.mapId);
+    engineRef.current?.setGameMode('tournament');
+    engineRef.current?.setSelectedCharacter(selectedHunter, 'default');
+    engineRef.current?.applySettings(settings);
+    engineRef.current?.startNewRun();
+    canvasRef.current?.focus();
+  };
+
+  const handleOpenPhotoReplay = () => {
+    const frames = engineRef.current?.getReplayFrames() ?? [];
+    if (phase === 'playing') {
+      pausedByPhotoRef.current = true;
+      engineRef.current?.togglePause();
+    } else {
+      pausedByPhotoRef.current = false;
+    }
+    setReplayFrames(frames);
+    setPhotoReplayOpen(true);
+  };
+
+  const handleClosePhotoReplay = () => {
+    setPhotoReplayOpen(false);
+    if (pausedByPhotoRef.current) {
+      pausedByPhotoRef.current = false;
+      engineRef.current?.togglePause();
+      canvasRef.current?.focus();
+    }
+  };
+
+  const handleCreateCoopRoom = async () => {
+    setCoopError(null);
+    setCoopBusy(true);
+    try {
+      const fallbackName =
+        settingsRef.current.leaderboardNickname || userRef.current?.displayName || 'Avcı';
+      const res = await createCoopRoom(
+        userRef.current,
+        marketProfileRef.current.selectedMapId,
+        selectedHunterRef.current,
+        fallbackName
+      );
+      if (!res.ok || !res.room) {
+        setCoopError(res.error ?? 'Oda kurulamadı.');
+        return;
+      }
+      coopRoomRef.current = res.room;
+      setCoopRoom(res.room);
+    } finally {
+      setCoopBusy(false);
+    }
+  };
+
+  const handleJoinCoopRoom = async (code: string) => {
+    setCoopError(null);
+    setCoopBusy(true);
+    try {
+      const fallbackName =
+        settingsRef.current.leaderboardNickname || userRef.current?.displayName || 'Avcı';
+      const res = await joinCoopRoom(
+        userRef.current,
+        code,
+        selectedHunterRef.current,
+        fallbackName
+      );
+      if (!res.ok || !res.room) {
+        setCoopError(res.error ?? 'Odaya katılınamadı.');
+        return;
+      }
+      coopRoomRef.current = res.room;
+      setCoopRoom(res.room);
+    } finally {
+      setCoopBusy(false);
+    }
+  };
+
+  const handleStartCoopMatch = async () => {
+    const room = coopRoomRef.current;
+    if (!room) return;
+    setCoopBusy(true);
+    try {
+      await setCoopRoomStatus(userRef.current, room.roomCode, 'playing');
+    } finally {
+      setCoopBusy(false);
+    }
+  };
+
+  const handleLeaveCoopRoom = async () => {
+    const room = coopRoomRef.current;
+    if (room) {
+      await leaveCoopRoom(userRef.current, room.roomCode);
+    }
+    coopRoomRef.current = null;
+    setCoopRoom(null);
+    setCoopPlayers([]);
+    setCoopDrops([]);
+    setCoopError(null);
+  };
+
+  const handleCoopRevive = () => {
+    engineRef.current?.triggerCoopRevive();
+    canvasRef.current?.focus();
+  };
+
+  const handleCoopDropSupply = () => {
+    engineRef.current?.triggerCoopSupplyDrop();
+    canvasRef.current?.focus();
+  };
+
+  const storyClaimableCount = SAFEHOUSE_STORY_CHAPTERS.filter((ch) =>
+    canClaimStoryChapter(storyState, ch.chapter)
+  ).length;
+
   const handleSaveMobileControlLayout = (next: MobileControlLayout) => {
     mobileControlLayoutRef.current = next;
     saveMobileControlLayout(next);
@@ -1638,6 +2602,11 @@ export default function App() {
     engineRef.current?.setWeaponModLoadout(weaponModLoadoutRef.current);
     engineRef.current?.setCompanionConfig(companionConfigRef.current);
     engineRef.current?.setMobileControlLayout(mobileControlLayoutRef.current);
+    engineRef.current?.setActiveCurses(activeCursesRef.current);
+    engineRef.current?.setDualWieldLoadout(dualWieldLoadoutRef.current);
+    engineRef.current?.setSandboxMapConfig(sandboxMapConfigRef.current);
+    engineRef.current?.setVehicleTurretLoadout(vehicleTurretLoadoutRef.current);
+    engineRef.current?.setStoryState(storyStateRef.current);
     engineRef.current?.applySettings(settings);
     engineRef.current?.startNewRun();
     canvasRef.current?.focus();
@@ -1840,6 +2809,20 @@ export default function App() {
           weeklyLeaderboardStatus={weeklyLeaderboardStatus}
           onRefreshWeeklyLeaderboard={() => void refreshWeeklyLeaderboard()}
           onStartWeeklyChallenge={handleStartWeeklyChallenge}
+          onOpenHideout={() => setHideoutModalOpen(true)}
+          onOpenSeasonPass={() => setSeasonModalOpen(true)}
+          onOpenBestiary={() => setBestiaryModalOpen(true)}
+          onOpenClanGhost={() => setClanGhostModalOpen(true)}
+          onOpenCoop={() => setCoopModalOpen(true)}
+          onOpenSandbox={() => setSandboxModalOpen(true)}
+          onOpenCurses={() => setCursesModalOpen(true)}
+          onOpenStory={() => setStoryModalOpen(true)}
+          onOpenTournament={() => setTournamentModalOpen(true)}
+          activeCursesCount={activeCurses.length}
+          coopRoomCode={coopRoom?.roomCode ?? null}
+          storyClaimableCount={storyClaimableCount}
+          seasonClaimableCount={countClaimableSeasonRewards(seasonPassState)}
+          hideoutPendingCoins={computePendingHideoutCoins(hideoutState)}
         />
       )}
 
@@ -1862,6 +2845,16 @@ export default function App() {
           onActivateSkill={handleActivateSkill}
           onDeployTrap={handleDeployTrap}
           onCycleTrap={handleCycleTrap}
+          onTriggerDash={handleTriggerDash}
+          onTriggerMelee={handleTriggerMelee}
+          onSwapQuickWeapon={handleSwapQuickWeapon}
+          onToggleDualWield={handleToggleDualWield}
+          onTriggerVehicleNitro={handleTriggerVehicleNitro}
+          onPlaceDefenseTower={handlePlaceDefenseTower}
+          onRepairDefenseAsset={handleRepairDefenseAsset}
+          onOpenPhotoReplay={handleOpenPhotoReplay}
+          onCoopRevive={handleCoopRevive}
+          onCoopDropSupply={handleCoopDropSupply}
           onTouchMove={handleTouchMove}
           onTouchFire={handleTouchFire}
         />
@@ -1961,7 +2954,8 @@ export default function App() {
         !settingsOpen &&
         !arsenalModal.open &&
         !achievementsModalOpen &&
-        !marketModal.open && (
+        !marketModal.open &&
+        !photoReplayOpen && (
         <PauseModal
           hud={hud}
           t={t}
@@ -1986,6 +2980,8 @@ export default function App() {
           t={t}
           onOpenAccountLevel={() => setAccountLevelModalOpen(true)}
           onOpenMarket={() => handleOpenMarket('exchange')}
+          onDownloadSummaryCard={handleDownloadRunSummaryCard}
+          onOpenPhotoReplay={handleOpenPhotoReplay}
           onRestart={handleStart}
           onTitle={handleReturnTitle}
         />
@@ -2023,6 +3019,8 @@ export default function App() {
             onBuyWeaponUpgrade={handleBuyMarketWeaponUpgrade}
             onBuyOutfitUpgrade={handleBuyMarketOutfitUpgrade}
             onBuyVehicleUpgrade={handleBuyVehicleUpgrade}
+            vehicleTurretLoadout={vehicleTurretLoadout}
+            onSelectOrUnlockTurretModule={handleSelectOrUnlockTurretModule}
             onBuyMap={handleBuyMapLicense}
             onSelectMapAndClose={handleSelectMapAndCloseMarket}
             onClose={() => setMarketModal((prev) => ({ ...prev, open: false }))}
@@ -2081,6 +3079,13 @@ export default function App() {
             allowPurchasing={phase !== 'title'}
             weaponModLoadout={weaponModLoadout}
             companionConfig={companionConfig}
+            weaponEvolutionState={weaponEvolution}
+            dualWieldLoadout={{
+              ...dualWieldLoadout,
+              primaryWeaponId: hud.equippedWeaponId,
+            }}
+            onAssignSecondaryWeapon={handleAssignSecondaryWeapon}
+            onToggleDualWield={handleToggleDualWield}
             onEquipWeapon={handleEquipWeapon}
             onBuyOrUpgradeWeapon={handleBuyOrUpgradeWeapon}
             onEquipOutfit={handleEquipOutfit}
@@ -2089,7 +3094,124 @@ export default function App() {
             onSelectAttachment={handleSelectAttachment}
             onUpgradeDrone={handleUpgradeDrone}
             onSelectAllyHunter={handleSelectAllyHunter}
+            onEvolveWeapon={handleEvolveWeapon}
             onClose={handleCloseArsenal}
+          />
+        )}
+
+        {hideoutModalOpen && (
+          <HideoutModal
+            open={hideoutModalOpen}
+            onClose={() => setHideoutModalOpen(false)}
+            hideoutState={hideoutState}
+            availableCoins={hasLiveRunCoins ? hud.coins : marketProfile.coinVault}
+            onUpgradeFacility={handleUpgradeHideout}
+            onClaimPassiveCoins={handleClaimHideoutCoins}
+            lang={isTr ? 'tr' : 'en'}
+          />
+        )}
+
+        {bestiaryModalOpen && (
+          <BestiaryModal
+            open={bestiaryModalOpen}
+            onClose={() => setBestiaryModalOpen(false)}
+            bestiaryState={bestiaryState}
+            lang={isTr ? 'tr' : 'en'}
+          />
+        )}
+
+        {seasonModalOpen && (
+          <SeasonPassModal
+            open={seasonModalOpen}
+            onClose={() => setSeasonModalOpen(false)}
+            seasonState={seasonPassState}
+            onClaimDaily={handleClaimDailySeason}
+            onClaimTier={handleClaimSeasonTier}
+            lang={isTr ? 'tr' : 'en'}
+          />
+        )}
+
+        {clanGhostModalOpen && (
+          <ClanAndGhostModal
+            open={clanGhostModalOpen}
+            onClose={() => setClanGhostModalOpen(false)}
+            myClan={myClan}
+            topClans={topClans}
+            onCreateClan={handleCreateClan}
+            onJoinClan={handleJoinClan}
+            onLeaveClan={handleLeaveClan}
+            personalGhost={personalGhost}
+            publicGhosts={publicGhosts}
+            activeGhostRun={activeGhostRun}
+            onSelectGhostRun={(g) => setActiveGhostRun(g)}
+            lang={isTr ? 'tr' : 'en'}
+          />
+        )}
+
+        {coopModalOpen && (
+          <CoopLobbyModal
+            open={coopModalOpen}
+            isSignedIn={isGoogleAuthUser(user)}
+            selfUid={user?.uid ?? null}
+            selectedMapId={marketProfile.selectedMapId}
+            room={coopRoom}
+            players={coopPlayers}
+            busy={coopBusy}
+            errorMsg={coopError}
+            onCreateRoom={() => void handleCreateCoopRoom()}
+            onJoinRoom={(code) => void handleJoinCoopRoom(code)}
+            onStartMatch={() => void handleStartCoopMatch()}
+            onLeaveRoom={() => void handleLeaveCoopRoom()}
+            onSignIn={() => void handleSignInGoogle()}
+            onClose={() => setCoopModalOpen(false)}
+          />
+        )}
+
+        {sandboxModalOpen && (
+          <SandboxEditorModal
+            open={sandboxModalOpen}
+            config={sandboxMapConfig}
+            onSaveConfig={handleSaveSandboxMap}
+            onPublishConfig={handlePublishSandboxMap}
+            onPlaySandbox={handlePlaySandbox}
+            onClose={() => setSandboxModalOpen(false)}
+          />
+        )}
+
+        {cursesModalOpen && (
+          <CurseModifiersModal
+            open={cursesModalOpen}
+            activeCurses={activeCurses}
+            onToggleCurse={handleToggleCurse}
+            onClearAll={handleClearCurses}
+            onClose={() => setCursesModalOpen(false)}
+          />
+        )}
+
+        {storyModalOpen && (
+          <SafeHouseStoryModal
+            open={storyModalOpen}
+            storyState={storyState}
+            onClaimChapter={handleClaimStoryChapter}
+            onToggleGear={handleToggleStoryGear}
+            onClose={() => setStoryModalOpen(false)}
+          />
+        )}
+
+        {tournamentModalOpen && (
+          <TournamentCupModal
+            open={tournamentModalOpen}
+            selfUid={user?.uid ?? null}
+            onStartTournament={handleStartTournament}
+            onClose={() => setTournamentModalOpen(false)}
+          />
+        )}
+
+        {photoReplayOpen && (
+          <PhotoReplayModal
+            open={photoReplayOpen}
+            frames={replayFrames}
+            onClose={handleClosePhotoReplay}
           />
         )}
       </Suspense>

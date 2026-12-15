@@ -214,6 +214,58 @@ import {
   type GameModeId,
 } from './extractionMode';
 import {
+  DASH_SPEED_MULT,
+  MELEE_ARC_RADIUS,
+  MELEE_BASE_DAMAGE,
+  MELEE_KNOCKBACK,
+  createInitialDashState,
+  createInitialMeleeState,
+  isTargetInMeleeArc,
+  tickDashState,
+  tickMeleeState,
+  triggerDash,
+  triggerMelee,
+  type DashRuntimeState,
+  type MeleeRuntimeState,
+} from './combatActions';
+import {
+  computeHideoutBonuses,
+  loadHideoutState,
+  type HideoutState,
+} from './hideout';
+import {
+  WEAPON_EVOLUTIONS,
+  isWeaponEvolved,
+  loadWeaponEvolutionState,
+  type WeaponEvolutionState,
+} from './weaponEvolution';
+import {
+  createInitialWorldEventState,
+  stepWorldEvents,
+  type WorldEventRuntimeState,
+} from './worldEvents';
+import {
+  BOSS_RUSH_REWARD_CORES,
+  BOSS_RUSH_REWARD_SCORE,
+  BOSS_RUSH_REWARD_TL,
+  advanceBossRushOnKill,
+  createInitialBossRushState,
+  stepBossRushTimer,
+  type BossRushState,
+} from './bossRush';
+import {
+  computeBestiaryDamageMultiplier,
+  loadBestiaryState,
+  type BestiaryEntryId,
+  type BestiaryState,
+} from './bestiary';
+import {
+  compressGhostCheckpoints,
+  interpolateGhostAtTime,
+  type GhostCheckpoint,
+  type GhostRunRecord,
+} from './clansAndGhosts';
+import {
   createInitialWeatherState,
   stepWeatherState,
   type WeatherRuntimeState,
@@ -228,6 +280,78 @@ import {
   getActiveWeeklyChallenge,
   type WeeklyChallengeSpec,
 } from './weeklyChallenge';
+import {
+  computeCurseEffects,
+  loadActiveCurses,
+  saveActiveCurses,
+  type CurseModifierId,
+} from './curseModifiers';
+import {
+  canActivateDualWield,
+  computeDualWieldMultipliers,
+  loadDualWieldLoadout,
+  saveDualWieldLoadout,
+  swapPrimaryAndSecondary,
+  toggleDualWieldMode,
+  type DualWieldLoadout,
+} from './dualWield';
+import {
+  BASE_DEFENSE_REWARD_CORES,
+  BASE_DEFENSE_REWARD_SCORE,
+  BASE_DEFENSE_REWARD_TL,
+  DEFENSE_TOWER_SPECS,
+  createInitialBaseDefenseState,
+  damageBaseCore,
+  placeDefenseTower,
+  repairNearestDefenseAsset,
+  stepBaseDefenseWave,
+  type BaseDefenseState,
+  type DefenseTowerKind,
+} from './baseDefense';
+import {
+  createInitialFieldBountyState,
+  recordFieldBountyProgress,
+  stepFieldBountyTimer,
+  type ActiveFieldBounty,
+  type FieldBountyRuntimeState,
+} from './fieldBounties';
+import {
+  VEHICLE_NITRO_RAM_MULT,
+  VEHICLE_NITRO_SPEED_MULT,
+  VEHICLE_TURRET_MODULES,
+  createInitialVehicleNitroState,
+  loadVehicleTurretLoadout,
+  saveVehicleTurretLoadout,
+  tickVehicleNitro,
+  triggerVehicleNitro,
+  type VehicleNitroState,
+  type VehicleTurretLoadout,
+} from './vehicleTurrets';
+import {
+  computeStoryGearBonuses,
+  loadStoryState,
+  type SafeHouseStoryState,
+  type StoryObjectiveKind,
+} from './safehouseStory';
+import { ReplayRingBuffer, type ReplayFrame } from './replayAndPhoto';
+import {
+  loadSavedSandboxMap,
+  sandboxCellToWorld,
+  type SandboxMapConfig,
+} from './sandboxEditor';
+import {
+  TOURNAMENT_DURATION_SEC,
+  getActiveTournamentCup,
+  resolveLeagueTier,
+  type TournamentCupSpec,
+} from './tournamentCup';
+import {
+  COOP_DOWNED_DURATION_SEC,
+  COOP_REVIVE_RADIUS,
+  computeCoopSynergyMultiplier,
+  type CoopPlayerState,
+  type CoopSupplyDrop,
+} from './coopMultiplayer';
 import type {
   AchievementToast,
   AcidPool,
@@ -309,6 +433,28 @@ export interface EngineCallbacks {
   ) => void;
   onScorePointsEarned?: (delta: number) => void;
   onExtractionTlEarned?: (amountTl: number) => void;
+  onBossCoreEarned?: (count: number) => void;
+  onBestiaryKill?: (entryId: BestiaryEntryId) => void;
+  onSeasonXpEarned?: (xp: number) => void;
+  onBossRushVictory?: (tl: number, cores: number) => void;
+  onRunGhostRecorded?: (ghost: GhostRunRecord) => void;
+  onFieldBountyReward?: (tl: number, coins: number, completedCount: number) => void;
+  onBaseDefenseVictory?: (tl: number, cores: number) => void;
+  onStoryProgress?: (kind: StoryObjectiveKind, delta: number) => void;
+  onOpenPhotoReplay?: (frames: ReplayFrame[]) => void;
+  onCoopSyncTick?: (payload: {
+    x: number;
+    y: number;
+    aimAngle: number;
+    hp: number;
+    maxHp: number;
+    downed: boolean;
+    kills: number;
+    score: number;
+  }) => void;
+  onCoopReviveRequest?: (targetUid: string) => void;
+  onCoopDropSupply?: (x: number, y: number) => void;
+  onCoopClaimSupply?: (dropId: string) => void;
 }
 
 export class GameEngine {
@@ -462,6 +608,46 @@ export class GameEngine {
   private extractionState: ExtractionState = createInitialExtractionState(false);
   private weatherState: WeatherRuntimeState = createInitialWeatherState(false);
   private mobileControlLayout: MobileControlLayout = loadMobileControlLayout();
+  // Wave-2 expansion runtime state
+  private hideoutState: HideoutState = loadHideoutState();
+  private weaponEvolutionState: WeaponEvolutionState = loadWeaponEvolutionState();
+  private bestiaryState: BestiaryState = loadBestiaryState();
+  private dashState: DashRuntimeState = createInitialDashState();
+  private meleeState: MeleeRuntimeState = createInitialMeleeState();
+  private dashTrailFx: Array<{ x: number; y: number; life: number; maxLife: number }> = [];
+  private worldEventState: WorldEventRuntimeState = createInitialWorldEventState();
+  private bossRushState: BossRushState = createInitialBossRushState(false);
+  private activeGhostRun: GhostRunRecord | null = null;
+  private ghostCheckpoints: GhostCheckpoint[] = [];
+  private ghostSampleAccum = 0;
+  private runElapsedSec = 0;
+  private runBossCoresEarned = 0;
+  private runSeasonXpEarned = 0;
+  private radiationTickAccum = 0;
+  // Wave-3 expansion runtime state
+  private activeCurses: CurseModifierId[] = loadActiveCurses();
+  private dualWieldLoadout: DualWieldLoadout = loadDualWieldLoadout('pipe_pistol');
+  private baseDefenseState: BaseDefenseState = createInitialBaseDefenseState(false);
+  private fieldBountyState: FieldBountyRuntimeState = createInitialFieldBountyState();
+  private vehicleTurretLoadout: VehicleTurretLoadout = loadVehicleTurretLoadout();
+  private vehicleNitroState: VehicleNitroState = createInitialVehicleNitroState();
+  private storyState: SafeHouseStoryState = loadStoryState();
+  private replayBuffer: ReplayRingBuffer = new ReplayRingBuffer();
+  private sandboxMapConfig: SandboxMapConfig = loadSavedSandboxMap();
+  private activeTournamentCup: TournamentCupSpec = getActiveTournamentCup();
+  private tournamentRemainingSec = TOURNAMENT_DURATION_SEC;
+  private coopRoomCode: string | null = null;
+  private coopSelfUid: string | null = null;
+  private coopFixedSeed: number | null = null;
+  private coopTeammates: CoopPlayerState[] = [];
+  private coopTeammateRenderPos = new Map<string, { x: number; y: number; aimAngle: number }>();
+  private coopSupplyDrops: CoopSupplyDrop[] = [];
+  private coopDownedRemaining = 0;
+  private coopSyncAccum = 0;
+  private coopSupplyCooldown = 0;
+  private coopClaimedDropIds = new Set<string>();
+  private lastDamageSourceWasMelee = false;
+  private sandboxCustomBuildings: RectObstacle[] = [];
   private skillWaveFx: Array<{
     x: number;
     y: number;
@@ -1086,6 +1272,9 @@ export class GameEngine {
       inCrystalResonance: this.inCrystalResonance,
     });
     const rogueMods = computeRoguelikeModifiers(this.roguelikePerks);
+    const hideoutBonuses = computeHideoutBonuses(this.hideoutState);
+    const evolved = isWeaponEvolved(this.weaponEvolutionState, this.equippedWeaponId);
+    const evoSpec = evolved ? WEAPON_EVOLUTIONS[this.equippedWeaponId] : null;
     const attachmentSpec = getWeaponAttachmentSpec(this.weaponModLoadout.equippedAttachment);
     const elementSpec = getWeaponElementSpec(this.weaponModLoadout.equippedElement);
     const railBarrageActive =
@@ -1097,10 +1286,18 @@ export class GameEngine {
     const skillSpeedMult = juggernautActive ? 1.45 : railBarrageActive ? 1.3 : bladeStormActive ? 1.28 : 1;
     const skillDamageMult = railBarrageActive ? 1.55 : 1;
     const skillShieldRegenMult = bladeStormActive ? 2.4 : 1;
+    const curseFx = computeCurseEffects(this.activeCurses);
+    const dualActive = this.dualWieldLoadout.dualWieldActive && !curseFx.singleWeaponLocked;
+    const dualMods = computeDualWieldMultipliers(dualActive);
+    const storyBonuses = computeStoryGearBonuses(this.storyState);
+    const coopSynergy = this.coopRoomCode
+      ? computeCoopSynergyMultiplier(this.player.x, this.player.y, this.coopTeammates)
+      : { nearbyCount: 0, damageMult: 1 };
 
     const speedMult =
       (1 + outfitStats.bonusSpeedPct / 100) *
       (1 + accountBonus.bonusSpeedPct / 100) *
+      (1 + storyBonuses.speedMultBonus) *
       biomeMods.playerSpeedMult *
       rogueMods.moveSpeedMult *
       skillSpeedMult;
@@ -1109,18 +1306,32 @@ export class GameEngine {
       Math.round(
         (wStats.damage + hunterBonus.damageBonus) *
           (1 + accountBonus.bonusDamagePct / 100) *
+          hideoutBonuses.damageMult *
+          (evoSpec ? evoSpec.damageMult : 1) *
           rogueMods.damageMult *
           attachmentSpec.damageMult *
           elementSpec.damageMult *
-          skillDamageMult
+          skillDamageMult *
+          curseFx.playerDamageMult *
+          dualMods.damageMultPerHand *
+          coopSynergy.damageMult
       )
     );
+    const rawMaxHp =
+      base.maxHp +
+      hunterBonus.hpBonus +
+      outfitStats.bonusHp +
+      accountBonus.bonusMaxHp +
+      hideoutBonuses.bonusMaxHp;
+    const rawMaxShield =
+      base.maxShield + hunterBonus.shieldBonus + outfitStats.bonusShield + accountBonus.bonusMaxShield;
     return {
       ...base,
-      maxHp: base.maxHp + hunterBonus.hpBonus + outfitStats.bonusHp + accountBonus.bonusMaxHp,
-      maxShield:
-        base.maxShield + hunterBonus.shieldBonus + outfitStats.bonusShield + accountBonus.bonusMaxShield,
-      shieldRegenRate: base.shieldRegenRate * biomeMods.shieldRegenMult * skillShieldRegenMult,
+      maxHp: Math.max(30, Math.round(rawMaxHp * curseFx.playerMaxHpMult)),
+      maxShield: curseFx.noShield ? 0 : rawMaxShield,
+      shieldRegenRate: curseFx.noShield
+        ? 0
+        : base.shieldRegenRate * biomeMods.shieldRegenMult * skillShieldRegenMult,
       moveSpeed: Math.round((base.moveSpeed + hunterBonus.speedBonus) * speedMult),
       passiveDamageReduction: Math.min(
         0.78,
@@ -1128,30 +1339,35 @@ export class GameEngine {
       ),
       damage: damageWithAccountBonus,
       fireInterval: Math.max(
-        0.06,
+        0.055,
         wStats.fireInterval *
           biomeMods.fireIntervalMult *
           rogueMods.fireIntervalMult *
           attachmentSpec.fireIntervalMult *
-          (railBarrageActive ? 0.8 : 1)
+          (evoSpec ? evoSpec.fireIntervalMult : 1) *
+          (railBarrageActive ? 0.8 : 1) *
+          dualMods.fireIntervalMult
       ),
-      pellets: wStats.pellets + rogueMods.extraPellets,
-      spreadRad: wStats.spreadRad,
+      pellets: wStats.pellets + rogueMods.extraPellets + (evoSpec ? evoSpec.extraPellets : 0),
+      spreadRad: wStats.spreadRad + dualMods.spreadAddRad,
       bulletSpeed: Math.round(wStats.bulletSpeed * biomeMods.bulletSpeedMult),
       pierce:
         wStats.pierce +
         biomeMods.extraPierce +
         rogueMods.extraPierce +
         attachmentSpec.extraPierce +
+        (evoSpec ? evoSpec.extraPierce : 0) +
         (railBarrageActive ? 3 : 0),
-      weaponName: wStats.weaponName,
-      splashRadius: wStats.splashRadius,
+      weaponName: evoSpec ? evoSpec.evolvedNameTr : wStats.weaponName,
+      splashRadius: wStats.splashRadius + (evoSpec ? evoSpec.splashBonus : 0),
       bulletColor:
         this.weaponModLoadout.equippedElement !== 'standard'
           ? elementSpec.bulletTint
-          : railBarrageActive
-            ? '#66D9C3'
-            : wStats.bulletColor,
+          : evoSpec
+            ? evoSpec.projectileColor
+            : railBarrageActive
+              ? '#66D9C3'
+              : wStats.bulletColor,
     };
   }
 
@@ -1161,6 +1377,335 @@ export class GameEngine {
     if (scaled !== null) {
       triggerHaptic(scaled, true);
     }
+  }
+
+  public setHideoutState(state: HideoutState): void {
+    this.hideoutState = state;
+    this.pushHudSnapshot();
+  }
+
+  public setWeaponEvolutionState(state: WeaponEvolutionState): void {
+    this.weaponEvolutionState = state;
+    this.pushHudSnapshot();
+  }
+
+  public setBestiaryState(state: BestiaryState): void {
+    this.bestiaryState = state;
+  }
+
+  public setActiveGhostRun(ghost: GhostRunRecord | null): void {
+    this.activeGhostRun = ghost;
+    this.pushHudSnapshot();
+  }
+
+  public triggerDashAction(): boolean {
+    if (this.phase !== 'playing' || this.activeHouseInterior || this.activeVehicle || this.pendingGameOver) {
+      return false;
+    }
+    let dx = this.touchMoveX;
+    let dy = this.touchMoveY;
+    if (this.keysPressed.has('KeyW') || this.keysPressed.has('ArrowUp')) dy -= 1;
+    if (this.keysPressed.has('KeyS') || this.keysPressed.has('ArrowDown')) dy += 1;
+    if (this.keysPressed.has('KeyA') || this.keysPressed.has('ArrowLeft')) dx -= 1;
+    if (this.keysPressed.has('KeyD') || this.keysPressed.has('ArrowRight')) dx += 1;
+    if (Math.hypot(dx, dy) < 0.05) {
+      dx = Math.cos(this.player.aimAngle);
+      dy = Math.sin(this.player.aimAngle);
+    }
+    const hideoutBonuses = computeHideoutBonuses(this.hideoutState);
+    const res = triggerDash(this.dashState, dx, dy, hideoutBonuses.cooldownMult);
+    if (!res.triggered) return false;
+    this.dashState = res.next;
+    this.sound.playDash();
+    this.fireHaptic(24);
+    this.burstParticles(
+      this.player.x,
+      this.player.y,
+      10,
+      ['#66D9C3', '#F4EFE6', '#FFC461'],
+      45,
+      150,
+      2,
+      4.5,
+      0.16,
+      0.32
+    );
+    this.pushHudSnapshot();
+    return true;
+  }
+
+  public triggerMeleeAction(): boolean {
+    if (this.phase !== 'playing' || this.activeHouseInterior || this.activeVehicle || this.pendingGameOver) {
+      return false;
+    }
+    const hideoutBonuses = computeHideoutBonuses(this.hideoutState);
+    const res = triggerMelee(this.meleeState, this.player.aimAngle, hideoutBonuses.cooldownMult);
+    if (!res.triggered) return false;
+    this.meleeState = res.next;
+    this.sound.playMeleeSlash();
+    this.fireHaptic([20, 15, 32]);
+    const stats = this.getEffectivePlayerStats(
+      this.player.weaponBoostTimer > 0,
+      this.player.speedBoostTimer > 0
+    );
+    const meleeDmg = Math.round((MELEE_BASE_DAMAGE + stats.damage * 1.15) * hideoutBonuses.damageMult);
+    let hits = 0;
+    for (let i = 0; i < this.zombies.length; i++) {
+      const z = this.zombies[i];
+      if (z.aiState === 'ko') continue;
+      if (isTargetInMeleeArc(this.player.x, this.player.y, this.meleeState.swingAngle, z.x, z.y, z.radius)) {
+        const dx = z.x - this.player.x;
+        const dy = z.y - this.player.y;
+        const d = Math.hypot(dx, dy) || 1;
+        this.lastDamageSourceWasMelee = true;
+        this.hitZombie(z, meleeDmg, (dx / d) * MELEE_KNOCKBACK, (dy / d) * MELEE_KNOCKBACK, false, 0.25);
+        this.lastDamageSourceWasMelee = false;
+        hits += 1;
+      }
+    }
+    if (hits > 0) {
+      this.trauma = Math.min(0.65, this.trauma + 0.16);
+      this.addFloatingText(this.player.x, this.player.y - 44, `DARBE x${hits}!`, '#FFC461', 1.08);
+    }
+    this.pushHudSnapshot();
+    return true;
+  }
+
+  // ---- Wave-3 Expansion Public Controls ----
+  public setActiveCurses(ids: CurseModifierId[]): void {
+    this.activeCurses = [...ids];
+    saveActiveCurses(this.activeCurses);
+    this.pushHudSnapshot();
+  }
+
+  public setDualWieldLoadout(loadout: DualWieldLoadout): void {
+    this.dualWieldLoadout = { ...loadout };
+    if (isWeaponUnlocked(this.weaponLevels, loadout.primaryWeaponId)) {
+      this.equippedWeaponId = loadout.primaryWeaponId;
+    }
+    saveDualWieldLoadout(this.dualWieldLoadout);
+    this.pushHudSnapshot();
+  }
+
+  public swapQuickWeapon(): boolean {
+    const curseFx = computeCurseEffects(this.activeCurses);
+    if (curseFx.singleWeaponLocked) {
+      this.addFloatingText(this.player.x, this.player.y - 42, 'TEK SİLAH YEMİNİ AKTİF!', '#FF7465', 1.04);
+      return false;
+    }
+    const res = swapPrimaryAndSecondary(this.dualWieldLoadout, false);
+    if (!res.swapped || !isWeaponUnlocked(this.weaponLevels, res.next.primaryWeaponId)) {
+      return false;
+    }
+    this.dualWieldLoadout = res.next;
+    this.equippedWeaponId = res.next.primaryWeaponId;
+    saveDualWieldLoadout(this.dualWieldLoadout);
+    const spec = WEAPONS_CATALOG.find((w) => w.id === this.equippedWeaponId);
+    if (spec && this.phase === 'playing') {
+      this.addFloatingText(this.player.x, this.player.y - 42, `HIZLI GEÇİŞ: ${spec.nameTr.toUpperCase()}`, '#FFC461', 1.05);
+    }
+    this.pushHudSnapshot();
+    return true;
+  }
+
+  public toggleDualWield(): boolean {
+    const curseFx = computeCurseEffects(this.activeCurses);
+    const res = toggleDualWieldMode(this.dualWieldLoadout, curseFx.singleWeaponLocked);
+    if (res.next.dualWieldActive === this.dualWieldLoadout.dualWieldActive) {
+      if (this.phase === 'playing') {
+        this.addFloatingText(
+          this.player.x,
+          this.player.y - 42,
+          curseFx.singleWeaponLocked ? 'TEK SİLAH YEMİNİ!' : 'UYUMLU 2. SİLAH SEÇ!',
+          '#FF7465',
+          1.0
+        );
+      }
+      return false;
+    }
+    this.dualWieldLoadout = res.next;
+    saveDualWieldLoadout(this.dualWieldLoadout);
+    if (this.phase === 'playing') {
+      this.addFloatingText(
+        this.player.x,
+        this.player.y - 44,
+        res.active ? 'İKİLİ KULLANIM AÇIK!' : 'TEK EL MODU',
+        res.active ? '#66D9C3' : '#F4EFE6',
+        1.1
+      );
+    }
+    this.pushHudSnapshot();
+    return true;
+  }
+
+  public setSandboxMapConfig(cfg: SandboxMapConfig): void {
+    this.sandboxMapConfig = {
+      ...cfg,
+      tiles: [...cfg.tiles],
+      waves: cfg.waves.map((w) => ({ ...w })),
+    };
+    this.pushHudSnapshot();
+  }
+
+  public setVehicleTurretLoadout(loadout: VehicleTurretLoadout): void {
+    this.vehicleTurretLoadout = {
+      equippedModule: loadout.equippedModule,
+      unlockedModules: [...loadout.unlockedModules],
+    };
+    saveVehicleTurretLoadout(this.vehicleTurretLoadout);
+    this.pushHudSnapshot();
+  }
+
+  public triggerVehicleNitroAction(): boolean {
+    if (this.phase !== 'playing' || !this.activeVehicle || this.pendingGameOver) return false;
+    const res = triggerVehicleNitro(this.vehicleNitroState);
+    if (!res.triggered) return false;
+    this.vehicleNitroState = res.next;
+    this.sound.playDash();
+    this.fireHaptic([24, 20, 36]);
+    this.trauma = Math.min(0.65, this.trauma + 0.16);
+    this.addFloatingText(this.player.x, this.player.y - 48, 'NİTRO KALKAN AKTİF!', '#7BE8FF', 1.2);
+    this.pushHudSnapshot();
+    return true;
+  }
+
+  public setStoryState(state: SafeHouseStoryState): void {
+    this.storyState = {
+      counters: { ...state.counters },
+      claimedChapters: [...state.claimedChapters],
+      equippedGearIds: [...state.equippedGearIds],
+    };
+    this.pushHudSnapshot();
+  }
+
+  public selectDefenseTower(kind: DefenseTowerKind): void {
+    this.baseDefenseState = { ...this.baseDefenseState, selectedTowerKind: kind };
+    this.pushHudSnapshot();
+  }
+
+  public placeDefenseTowerAtPlayer(kind?: DefenseTowerKind): boolean {
+    if (this.phase !== 'playing' || !this.baseDefenseState.active) return false;
+    const towerKind = kind ?? this.baseDefenseState.selectedTowerKind;
+    const tx = this.player.x + Math.cos(this.player.aimAngle) * 58;
+    const ty = this.player.y + Math.sin(this.player.aimAngle) * 58;
+    const res = placeDefenseTower(
+      this.baseDefenseState,
+      towerKind,
+      tx,
+      ty,
+      this.materials,
+      this.coins
+    );
+    if (!res.ok) {
+      const msg =
+        res.reason === 'cost'
+          ? 'YETERSİZ MALZEME / COIN!'
+          : res.reason === 'limit'
+            ? 'MAKS. KULE LİMİTİ!'
+            : 'BURAYA KURULAMAZ!';
+      this.addFloatingText(this.player.x, this.player.y - 42, msg, '#FF7465', 1.0);
+      return false;
+    }
+    this.materials = Math.max(0, this.materials - res.materialsCost);
+    this.coins = Math.max(0, this.coins - res.coinsCost);
+    this.baseDefenseState = res.next;
+    this.sound.playUpgradeBuy();
+    this.fireHaptic(22);
+    this.addFloatingText(tx, ty - 28, `${DEFENSE_TOWER_SPECS[towerKind].nameTr.toUpperCase()} KURULDU!`, '#66D9C3', 1.12);
+    this.pushHudSnapshot();
+    return true;
+  }
+
+  public repairDefenseAsset(): boolean {
+    if (this.phase !== 'playing' || !this.baseDefenseState.active) return false;
+    const res = repairNearestDefenseAsset(
+      this.baseDefenseState,
+      this.player.x,
+      this.player.y,
+      this.materials
+    );
+    if (!res.repaired) {
+      this.addFloatingText(
+        this.player.x,
+        this.player.y - 40,
+        this.materials < 1 ? '1 MALZEME GEREKLİ!' : 'YAKINDA HASARLI YAPI YOK',
+        '#FFC461',
+        0.96
+      );
+      return false;
+    }
+    this.materials = Math.max(0, this.materials - res.materialsSpent);
+    this.baseDefenseState = res.next;
+    this.sound.playChestOpen();
+    this.addFloatingText(this.player.x, this.player.y - 44, res.targetLabel ?? 'ONARILDI!', '#66D9C3', 1.12);
+    this.pushHudSnapshot();
+    return true;
+  }
+
+  public setCoopSession(
+    roomCode: string | null,
+    selfUid: string | null,
+    teammates: CoopPlayerState[],
+    drops: CoopSupplyDrop[],
+    worldSeed: number | null = null
+  ): void {
+    this.coopRoomCode = roomCode;
+    this.coopSelfUid = selfUid;
+    if (worldSeed !== null) {
+      this.coopFixedSeed = worldSeed;
+    } else if (!roomCode) {
+      this.coopFixedSeed = null;
+    }
+    // Check if our own remote doc was revived by a teammate!
+    if (selfUid && this.coopDownedRemaining > 0) {
+      const selfRemote = teammates.find((p) => p.uid === selfUid);
+      if (selfRemote && !selfRemote.downed && selfRemote.reviveRequestedBy && selfRemote.reviveRequestedBy !== selfUid) {
+        this.coopDownedRemaining = 0;
+        this.player.hp = Math.round(this.player.maxHp * 0.6);
+        this.player.displayHp = this.player.hp;
+        this.player.invulnTimer = 2.5;
+        this.addFloatingText(this.player.x, this.player.y - 48, 'TAKIM ARKADAŞI SENİ KALDIRDI!', '#66D9C3', 1.25);
+        this.sound.playChestOpen();
+      }
+    }
+    this.coopTeammates = teammates.filter((p) => !selfUid || p.uid !== selfUid);
+    this.coopSupplyDrops = drops.filter((d) => !this.coopClaimedDropIds.has(d.id));
+    this.pushHudSnapshot();
+  }
+
+  public triggerCoopRevive(): boolean {
+    if (!this.coopRoomCode || this.phase !== 'playing' || this.coopDownedRemaining > 0) return false;
+    const downedMate = this.coopTeammates.find(
+      (m) => m.downed && Math.hypot(m.x - this.player.x, m.y - this.player.y) <= COOP_REVIVE_RADIUS
+    );
+    if (!downedMate) return false;
+    this.callbacks.onCoopReviveRequest?.(downedMate.uid);
+    this.sound.playChestOpen();
+    this.addFloatingText(downedMate.x, downedMate.y - 42, `${downedMate.displayName} KALDIRILDI!`, '#66D9C3', 1.18);
+    this.pushHudSnapshot();
+    return true;
+  }
+
+  public triggerCoopSupplyDrop(): boolean {
+    if (!this.coopRoomCode || this.phase !== 'playing' || this.coopSupplyCooldown > 0) return false;
+    this.coopSupplyCooldown = 20;
+    this.callbacks.onCoopDropSupply?.(this.player.x, this.player.y);
+    this.sound.playAirdropChime();
+    this.addFloatingText(this.player.x, this.player.y - 44, 'TAKIM İKMAL SANDIĞI BIRAKILDI!', '#FFC461', 1.12);
+    this.pushHudSnapshot();
+    return true;
+  }
+
+  public getReplayFrames(): ReplayFrame[] {
+    return this.replayBuffer.getFrames();
+  }
+
+  public openPhotoReplayMode(): boolean {
+    if (this.phase === 'playing') {
+      this.togglePause();
+    }
+    this.callbacks.onOpenPhotoReplay?.(this.replayBuffer.getFrames());
+    return true;
   }
 
   public setGameMode(mode: GameModeId): void {
@@ -1440,7 +1985,20 @@ export class GameEngine {
 
   public equipWeapon(weaponId: WeaponId): boolean {
     if (!isWeaponUnlocked(this.weaponLevels, weaponId)) return false;
+    const curseFx = computeCurseEffects(this.activeCurses);
+    if (this.phase === 'playing' && curseFx.singleWeaponLocked && weaponId !== this.equippedWeaponId) {
+      this.addFloatingText(this.player.x, this.player.y - 42, 'TEK SİLAH YEMİNİ AKTİF!', '#FF7465', 1.0);
+      return false;
+    }
     this.equippedWeaponId = weaponId;
+    this.dualWieldLoadout = {
+      ...this.dualWieldLoadout,
+      primaryWeaponId: weaponId,
+      secondaryWeaponId:
+        this.dualWieldLoadout.secondaryWeaponId === weaponId
+          ? null
+          : this.dualWieldLoadout.secondaryWeaponId,
+    };
     if (this.phase === 'playing') {
       const spec = WEAPONS_CATALOG.find((w) => w.id === weaponId);
       if (spec) {
@@ -1846,12 +2404,24 @@ export class GameEngine {
     if (this.gameMode === 'weekly_challenge') {
       this.activeWeeklyChallenge = getActiveWeeklyChallenge();
       this.activeRunMapId = this.activeWeeklyChallenge.mapId;
+    } else if (this.gameMode === 'boss_rush') {
+      this.activeRunMapId = 'standard';
+    } else if (this.gameMode === 'tournament') {
+      this.activeTournamentCup = getActiveTournamentCup();
+      this.activeRunMapId = this.activeTournamentCup.mapId;
+    } else if (this.gameMode === 'sandbox') {
+      this.activeRunMapId = this.sandboxMapConfig.baseMapId;
     } else {
       this.activeRunMapId = this.selectedMapId;
     }
     const mapSpec = getGameMapSpec(this.activeRunMapId);
     this.cityRenderer.setMapId(this.activeRunMapId);
-    this.worldSeed = mapSpec.worldSeedSalt + Math.floor(Math.random() * 5000);
+    this.worldSeed =
+      this.gameMode === 'tournament'
+        ? this.activeTournamentCup.fixedSeed
+        : this.coopRoomCode && this.coopFixedSeed !== null
+          ? this.coopFixedSeed
+          : mapSpec.worldSeedSalt + Math.floor(Math.random() * 5000);
     this.chunks.clear();
     this.nearbyStaticObsCache.clear();
     this.cityRenderer.clearCache();
@@ -1862,8 +2432,16 @@ export class GameEngine {
     this.materialPickups.clear();
     this.explosiveBarrels.clear();
     this.playerBarricades = [];
+    this.sandboxCustomBuildings = [];
     const accountBonus = computeAccountLevelBonus(this.accountLevel);
-    this.materials = 2 + accountBonus.bonusStartingMaterials;
+    const hideoutBonuses = computeHideoutBonuses(this.hideoutState);
+    const storyBonuses = computeStoryGearBonuses(this.storyState);
+    this.materials =
+      2 +
+      accountBonus.bonusStartingMaterials +
+      hideoutBonuses.bonusStartMaterials +
+      storyBonuses.bonusStartMaterials +
+      (this.gameMode === 'base_defense' ? 6 : 0);
     this.nearbySafeHouse = null;
     this.isRestingOnRoof = false;
     this.restingBuilding = null;
@@ -1904,6 +2482,10 @@ export class GameEngine {
     } else if (!isWeaponUnlocked(this.weaponLevels, this.equippedWeaponId)) {
       this.equippedWeaponId = 'pipe_pistol';
     }
+    const curseFx = computeCurseEffects(this.activeCurses);
+    if (curseFx.singleWeaponLocked && this.dualWieldLoadout.dualWieldActive) {
+      this.dualWieldLoadout = { ...this.dualWieldLoadout, dualWieldActive: false };
+    }
     // Reset 10-feature expansion run state
     this.activeSkill = createInitialActiveSkillState(this.hunterId);
     this.roguelikePerks = {};
@@ -1915,17 +2497,41 @@ export class GameEngine {
     this.companionConfig = loadCompanionConfig();
     this.mobileControlLayout = loadMobileControlLayout();
     const forcedBlackout =
-      this.gameMode === 'weekly_challenge' && this.activeWeeklyChallenge.forcedBlackout;
+      (this.gameMode === 'weekly_challenge' && this.activeWeeklyChallenge.forcedBlackout) ||
+      curseFx.forceBlackout;
     this.weatherState = createInitialWeatherState(forcedBlackout);
     this.extractionState = createInitialExtractionState(
       this.gameMode === 'extraction',
       this.worldSeed
     );
-    this.timeRemaining = this.roundDuration;
+    // Reset Wave-2 run state
+    this.dashState = createInitialDashState();
+    this.meleeState = createInitialMeleeState();
+    this.dashTrailFx = [];
+    this.worldEventState = createInitialWorldEventState();
+    this.bossRushState = createInitialBossRushState(this.gameMode === 'boss_rush');
+    // Reset Wave-3 run state
+    this.baseDefenseState = createInitialBaseDefenseState(this.gameMode === 'base_defense');
+    this.fieldBountyState = createInitialFieldBountyState();
+    this.vehicleNitroState = createInitialVehicleNitroState();
+    this.replayBuffer.reset();
+    this.tournamentRemainingSec = TOURNAMENT_DURATION_SEC;
+    this.coopDownedRemaining = 0;
+    this.coopSyncAccum = 0;
+    this.coopSupplyCooldown = 0;
+    this.coopClaimedDropIds.clear();
+    this.ghostCheckpoints = [{ t: 0, score: 0, kills: 0, round: this.round }];
+    this.ghostSampleAccum = 0;
+    this.runElapsedSec = 0;
+    this.runBossCoresEarned = 0;
+    this.runSeasonXpEarned = 0;
+    this.radiationTickAccum = 0;
+    this.sound.setAdaptiveIntensity(0, false, forcedBlackout);
+    this.timeRemaining = this.gameMode === 'tournament' ? TOURNAMENT_DURATION_SEC : this.roundDuration;
     this.elapsedInRound = 0;
     this.score = 0;
     this.bankedRunScore = 0;
-    this.coins = this.startCoinsOverride + accountBonus.startingCoins;
+    this.coins = this.startCoinsOverride + accountBonus.startingCoins + (this.gameMode === 'base_defense' ? 160 : 0);
     this.kills = 0;
     this.roundKills = 0;
     this.combo = 0;
@@ -1934,6 +2540,87 @@ export class GameEngine {
     this.lives = this.maxLivesForRun;
     this.bossDefeated = false;
     this.bossVictoryTimer = 0;
+    // Populate Sandbox Workshop entities if in Sandbox mode
+    if (this.gameMode === 'sandbox') {
+      const sbBarrels: ExplosiveBarrel[] = [];
+      for (let r = 0; r < this.sandboxMapConfig.rows; r++) {
+        for (let c = 0; c < this.sandboxMapConfig.cols; c++) {
+          const tile = this.sandboxMapConfig.tiles[r * this.sandboxMapConfig.cols + c];
+          if (!tile || tile === 'empty') continue;
+          const pos = sandboxCellToWorld(c, r);
+          if (tile === 'barricade') {
+            this.playerBarricades.push({
+              id: this.nextEntityId++,
+              x: pos.x - 42,
+              y: pos.y - 11,
+              w: 84,
+              h: 22,
+              horizontal: true,
+              hp: 180,
+              maxHp: 180,
+              hitFlash: 0,
+            });
+          } else if (tile === 'barrel') {
+            sbBarrels.push({
+              id: this.nextEntityId++,
+              x: pos.x,
+              y: pos.y,
+              radius: 17,
+              chunkKey: 'sandbox',
+              exploded: false,
+            });
+          } else if (tile === 'vehicle') {
+            this.vehicles.push({
+              id: this.nextEntityId++,
+              x: pos.x,
+              y: pos.y,
+              length: 84,
+              width: 44,
+              angle: 0,
+              vx: 0,
+              vy: 0,
+              speed: 0,
+              fuel: VEHICLE_MAX_FUEL,
+              maxFuel: VEHICLE_MAX_FUEL,
+              variant: (c + r) % 4,
+              chunkKey: 'sandbox',
+              hitFlash: 0,
+              depleted: false,
+              ramCooldowns: {},
+            });
+          } else if (tile === 'building') {
+            this.sandboxCustomBuildings.push({
+              x: pos.x - 48,
+              y: pos.y - 48,
+              w: 96,
+              h: 96,
+              kind: 'building',
+              variant: (c + r) % 4,
+              roofTone: (c * 3 + r) % 3,
+              floors: 2,
+            });
+          } else if (tile === 'turret_pad') {
+            // Spawn a ready auto turret pad in sandbox mode!
+            this.baseDefenseState.towers.push({
+              id: this.baseDefenseState.nextTowerId++,
+              kind: 'auto_turret',
+              x: pos.x,
+              y: pos.y,
+              hp: 260,
+              maxHp: 260,
+              level: 1,
+              cooldown: 0,
+              angle: 0,
+              hitFlash: 0,
+              pulseFx: 0,
+            });
+          }
+        }
+      }
+      if (sbBarrels.length > 0) {
+        this.explosiveBarrels.set('sandbox', sbBarrels);
+      }
+    }
     this.upgrades =
       this.startUpgradeOverride > 1
         ? {
@@ -2026,6 +2713,14 @@ export class GameEngine {
         '#FFC461',
         1.25
       );
+    } else if (this.gameMode === 'boss_rush') {
+      this.addFloatingText(
+        this.player.x,
+        this.player.y - 62,
+        'BOSS RUSH: 11 BİYOM PATRONU PEŞ PEŞE!',
+        '#FF7465',
+        1.28
+      );
     }
     this.populatedChunks.add(getChunkKey(0, 0));
     this.ensureSurroundingChunks(this.player.x, this.player.y, 2, true, true);
@@ -2054,18 +2749,42 @@ export class GameEngine {
   private getEffectiveWaveDifficulty(elapsed: number) {
     const base = computeWaveDifficulty(this.round, elapsed);
     const mapScaled = applyMapDifficultyToWave(base, getGameMapSpec(this.activeRunMapId));
-    const userScaled = applyUserSpawnRateToWave(mapScaled, getZombieSpawnRatePreset(this.zombieSpawnRate));
+    let out = applyUserSpawnRateToWave(mapScaled, getZombieSpawnRatePreset(this.zombieSpawnRate));
     if (this.gameMode === 'weekly_challenge') {
       const wc = this.activeWeeklyChallenge;
-      return {
-        ...userScaled,
-        hpScale: userScaled.hpScale * wc.zombieHpMult,
-        speedScale: userScaled.speedScale * wc.zombieSpeedMult,
-        spawnInterval: Math.max(0.28, userScaled.spawnInterval / Math.max(0.5, wc.spawnRateMult)),
-        maxActiveZombies: Math.min(68, Math.round(userScaled.maxActiveZombies * wc.spawnRateMult)),
+      out = {
+        ...out,
+        hpScale: out.hpScale * wc.zombieHpMult,
+        speedScale: out.speedScale * wc.zombieSpeedMult,
+        spawnInterval: Math.max(0.28, out.spawnInterval / Math.max(0.5, wc.spawnRateMult)),
+        maxActiveZombies: Math.min(68, Math.round(out.maxActiveZombies * wc.spawnRateMult)),
+      };
+    } else if (this.gameMode === 'sandbox') {
+      const waveIdx = Math.max(0, Math.min(this.sandboxMapConfig.waves.length - 1, this.round - 1));
+      const sbWave = this.sandboxMapConfig.waves[waveIdx];
+      if (sbWave) {
+        out = {
+          ...out,
+          speedScale: out.speedScale * sbWave.speedMult,
+          maxActiveZombies: Math.min(68, Math.max(6, sbWave.zombieCount)),
+        };
+      }
+    } else if (this.gameMode === 'base_defense') {
+      const w = this.baseDefenseState.wave;
+      out = {
+        ...out,
+        speedScale: out.speedScale * (1 + (w - 1) * 0.045),
+        spawnInterval: Math.max(0.26, out.spawnInterval * Math.pow(0.94, w - 1)),
+        maxActiveZombies: Math.min(68, 16 + w * 4),
       };
     }
-    return userScaled;
+    const curseFx = computeCurseEffects(this.activeCurses);
+    return {
+      ...out,
+      speedScale: out.speedScale * curseFx.zombieSpeedMult,
+      spawnInterval: Math.max(0.22, out.spawnInterval / curseFx.zombieCountMult),
+      maxActiveZombies: Math.min(72, Math.round(out.maxActiveZombies * curseFx.zombieCountMult)),
+    };
   }
 
   private getEffectiveHordeConfig(): HordeConfig {
@@ -3294,6 +4013,10 @@ export class GameEngine {
       );
       this.houseVisitCount += 1;
       this.houseSessions.set(buildingKey, session);
+      this.callbacks.onStoryProgress?.('houses_visited', 1);
+      if (this.storyState.equippedGearIds.includes('sanctuary_charm')) {
+        this.coins += 35;
+      }
     }
     this.activeHouseInterior = session;
     this.clearInputs();
@@ -3340,6 +4063,7 @@ export class GameEngine {
 
     this.applyHouseLootOutcome(outcome, `${survivor.name} · Güçlü Sürpriz Hediye!`);
     this.recordAchievementDelta({ houseDiscoveriesDelta: 1 });
+    this.callbacks.onStoryProgress?.('survivors_kissed', 1);
     this.sound.playKissReward();
     triggerHaptic([22, 30, 28], this.vibrationEnabled);
     this.pushHudSnapshot();
@@ -3655,6 +4379,44 @@ export class GameEngine {
         this.deployTacticalTrap();
         return;
       }
+      if (code === 'ShiftLeft' || code === 'ShiftRight') {
+        e.preventDefault();
+        if (this.activeVehicle) {
+          this.triggerVehicleNitroAction();
+        } else {
+          this.triggerDashAction();
+        }
+        return;
+      }
+      if (code === 'Tab') {
+        e.preventDefault();
+        this.swapQuickWeapon();
+        return;
+      }
+      if (code === 'KeyX') {
+        e.preventDefault();
+        this.toggleDualWield();
+        return;
+      }
+      if (code === 'KeyP') {
+        e.preventDefault();
+        this.openPhotoReplayMode();
+        return;
+      }
+      if (code === 'KeyH' && this.coopRoomCode) {
+        e.preventDefault();
+        this.triggerCoopSupplyDrop();
+        return;
+      }
+      if (code === 'KeyF') {
+        e.preventDefault();
+        if (this.activeVehicle || (!this.isRestingOnRoof && this.nearbyVehicle)) {
+          this.toggleVehicle();
+        } else {
+          this.triggerMeleeAction();
+        }
+        return;
+      }
       if (code === 'KeyV') {
         e.preventDefault();
         this.cycleTrapKind();
@@ -3672,6 +4434,9 @@ export class GameEngine {
       }
       if (code === 'KeyE') {
         e.preventDefault();
+        if (this.coopRoomCode && this.triggerCoopRevive()) {
+          return;
+        }
         if (this.isRestingOnRoof) {
           this.enterSafeHouseInterior();
           return;
@@ -3689,32 +4454,30 @@ export class GameEngine {
         this.toggleBarricadePlacementMode();
         return;
       }
-      if (code === 'KeyR' && this.barricadePlacementMode) {
-        e.preventDefault();
-        const worldPt = this.hasMouseMoved
-          ? this.screenToWorld(this.mouseClientX, this.mouseClientY)
-          : {
-              x: this.player.x + Math.cos(this.player.aimAngle) * 58,
-              y: this.player.y + Math.sin(this.player.aimAngle) * 58,
-            };
-        const current = computeBarricadePlacement(
-          worldPt.x,
-          worldPt.y,
-          this.player.x,
-          this.player.y,
-          this.barricadeOrientationOverride
-        );
-        this.barricadeOrientationOverride = !current.horizontal;
-        return;
-      }
-      if (code === 'KeyF') {
-        e.preventDefault();
-        if (this.activeVehicle || (!this.isRestingOnRoof && this.nearbyVehicle)) {
-          this.toggleVehicle();
-        } else {
-          this.toggleRoofRest();
+      if (code === 'KeyR') {
+        if (this.barricadePlacementMode) {
+          e.preventDefault();
+          const worldPt = this.hasMouseMoved
+            ? this.screenToWorld(this.mouseClientX, this.mouseClientY)
+            : {
+                x: this.player.x + Math.cos(this.player.aimAngle) * 58,
+                y: this.player.y + Math.sin(this.player.aimAngle) * 58,
+              };
+          const current = computeBarricadePlacement(
+            worldPt.x,
+            worldPt.y,
+            this.player.x,
+            this.player.y,
+            this.barricadeOrientationOverride
+          );
+          this.barricadeOrientationOverride = !current.horizontal;
+          return;
         }
-        return;
+        if (this.baseDefenseState.active) {
+          e.preventDefault();
+          this.repairDefenseAsset();
+          return;
+        }
       }
       if (
         code === 'ArrowUp' ||
@@ -4092,6 +4855,9 @@ export class GameEngine {
           }
         }
       }
+    }
+    for (let i = 0; i < this.sandboxCustomBuildings.length; i++) {
+      out.push(this.sandboxCustomBuildings[i]);
     }
     this.nearbyStaticObsCache.set(cacheKey, out);
     return out;
@@ -4496,6 +5262,22 @@ export class GameEngine {
         this.pendingGameOver = false;
         const prevBest = this.bestScore;
         this.bestScore = saveBestScore(this.score);
+        const ghostRecord: GhostRunRecord = {
+          uid: 'local',
+          displayName: 'Kişisel Rekor',
+          hunterId: this.hunterId,
+          mapId: this.activeRunMapId,
+          finalScore: Math.round(this.score),
+          finalKills: this.kills,
+          finalRound: this.round,
+          durationSec: Math.max(1, Math.round(this.runElapsedSec)),
+          checkpoints: compressGhostCheckpoints([
+            ...this.ghostCheckpoints,
+            { t: Math.round(this.runElapsedSec), score: Math.round(this.score), kills: this.kills, round: this.round },
+          ]),
+        };
+        this.callbacks.onRunGhostRecorded?.(ghostRecord);
+        const curseFx = computeCurseEffects(this.activeCurses);
         const summary: RunSummary = {
           score: this.score,
           bestScore: this.bestScore,
@@ -4509,7 +5291,17 @@ export class GameEngine {
           weeklyChallengeWeekId:
             this.gameMode === 'weekly_challenge' ? this.activeWeeklyChallenge.weekId : null,
           perksPicked: Object.keys(this.roguelikePerks) as RoguelikePerkId[],
+          bossRushVictory: false,
+          bossRushElapsedSec: this.bossRushState.active ? Math.round(this.bossRushState.elapsedSec) : undefined,
+          bossCoresEarned: this.runBossCoresEarned,
+          seasonXpEarned: this.runSeasonXpEarned,
+          ghostRecord,
+          baseDefenseVictory: false,
+          tournamentCupId: this.gameMode === 'tournament' ? this.activeTournamentCup.cupId : null,
+          tournamentLeague: this.gameMode === 'tournament' ? resolveLeagueTier(this.score).id : null,
+          curseScoreMult: curseFx.scoreMult,
         };
+        this.sound.setAdaptiveIntensity(0, false, false);
         this.setPhase('gameover', summary);
         this.pushHudSnapshot();
       }
@@ -4576,10 +5368,12 @@ export class GameEngine {
       return;
     }
 
-    // Countdown 2-minute round timer
+    // Countdown 2-minute round timer (Boss Rush bypasses standard 2-min round countdown)
     this.elapsedInRound += dt;
-    this.timeRemaining = Math.max(0, this.timeRemaining - dt);
-    if (this.timeRemaining <= 0) {
+    if (this.gameMode !== 'boss_rush') {
+      this.timeRemaining = Math.max(0, this.timeRemaining - dt);
+    }
+    if (this.gameMode !== 'boss_rush' && this.timeRemaining <= 0) {
       if (this.gameMode === 'extraction' && this.extractionState.active && this.extractionState.phase !== 'extracted') {
         // In Extraction mode, escalate round intensity and award a mid-mission Roguelike Perk choice
         this.round += 1;
@@ -5122,7 +5916,12 @@ export class GameEngine {
     p.maxHp = stats.maxHp;
     p.maxShield = stats.maxShield;
 
-    // Shield regeneration after brief out-of-combat delay
+    // Shield regeneration after brief out-of-combat delay + Hideout Medbay passive HP regen
+    const hideoutBonuses = computeHideoutBonuses(this.hideoutState);
+    if (hideoutBonuses.passiveHpRegenPerSec > 0 && p.hp < p.maxHp && !this.pendingGameOver) {
+      p.hp = Math.min(p.maxHp, p.hp + hideoutBonuses.passiveHpRegenPerSec * dt);
+      p.displayHp = Math.max(p.displayHp, p.hp);
+    }
     if (p.shieldRegenDelay > 0) {
       p.shieldRegenDelay = Math.max(0, p.shieldRegenDelay - dt);
     } else if (p.shield < p.maxShield) {
@@ -5144,7 +5943,12 @@ export class GameEngine {
     }
 
     const mLen = Math.hypot(mx, my);
-    if (mLen > 0.01) {
+    if (this.dashState.activeRemaining > 0) {
+      p.vx = this.dashState.dirX * stats.moveSpeed * DASH_SPEED_MULT;
+      p.vy = this.dashState.dirY * stats.moveSpeed * DASH_SPEED_MULT;
+      this.dashTrailFx.push({ x: p.x, y: p.y, life: 0.22, maxLife: 0.22 });
+      if (this.dashTrailFx.length > 14) this.dashTrailFx.shift();
+    } else if (mLen > 0.01) {
       const scale = mLen > 1 ? 1 / mLen : 1;
       p.vx = mx * scale * stats.moveSpeed;
       p.vy = my * scale * stats.moveSpeed;
@@ -5234,6 +6038,7 @@ export class GameEngine {
     const vehBonus = computeVehicleUpgradeBonus(this.marketVehicleUpgrades);
 
     const prevAngle = v.angle;
+    const nitroActive = this.vehicleNitroState.activeRemaining > 0;
     const kin = stepVehicleKinematics({
       angle: v.angle,
       vx: v.vx,
@@ -5242,8 +6047,8 @@ export class GameEngine {
       inputX: mx,
       inputY: my,
       dt,
-      maxSpeedMult: spec.speedMult * vehBonus.speedMult,
-      accelMult: vehBonus.accelMult,
+      maxSpeedMult: spec.speedMult * vehBonus.speedMult * (nitroActive ? VEHICLE_NITRO_SPEED_MULT : 1),
+      accelMult: vehBonus.accelMult * (nitroActive ? 1.45 : 1),
       fuelBurnMult: vehBonus.fuelBurnMult,
     });
     v.angle = kin.angle;
@@ -5257,34 +6062,60 @@ export class GameEngine {
     const targetSteer = dt > 0.0001 ? Math.max(-0.42, Math.min(0.42, (deltaAngle / dt) * 0.14)) : 0;
     this.vehicleSteerVisual += (targetSteer - this.vehicleSteerVisual) * Math.min(1, dt * 12);
 
-    // Roof-mounted machine-gun turret on armored war vehicles OR any vehicle once Turret Upgrade Lv.1+ is owned
-    if ((spec.hasTurret || vehBonus.unlockTurretAll) && !v.depleted) {
+    // Roof-mounted 360° Turret Modules (Minigun / Flamer / Tesla Shock Coil)
+    const turretMod = VEHICLE_TURRET_MODULES[this.vehicleTurretLoadout.equippedModule] ?? VEHICLE_TURRET_MODULES.minigun;
+    if ((spec.hasTurret || vehBonus.unlockTurretAll || this.vehicleTurretLoadout.unlockedModules.length > 0) && !v.depleted) {
       v.turretCooldown = Math.max(0, (v.turretCooldown ?? 0) - dt);
       if (v.turretCooldown <= 0) {
         const allMaxed = hasAllFourUpgradesMaxed(this.upgrades);
-        const target = this.findNearestVisibleZombie(440);
+        const target = this.findNearestVisibleZombie(Math.max(440, turretMod.range));
         if (target) {
-          v.turretCooldown = Math.max(0.09, 0.24 * vehBonus.turretFireIntervalMult);
+          v.turretCooldown = Math.max(0.09, turretMod.fireInterval * vehBonus.turretFireIntervalMult);
           const a = Math.atan2(target.y - v.y, target.x - v.x);
-          const dmg = Math.round(34 + this.upgrades.weapon * 4.5 + vehBonus.turretDamageBonus);
-          const life = allMaxed ? 0.85 : 0.62;
-          this.projectiles.push({
-            id: this.nextEntityId++,
-            fromPlayer: true,
-            x: v.x + Math.cos(a) * 18,
-            y: v.y - 12 + Math.sin(a) * 18,
-            vx: Math.cos(a) * 920,
-            vy: Math.sin(a) * 920,
-            radius: 4.5,
-            damage: dmg,
-            life,
-            maxLife: life,
-            pierceLeft: 1 + vehBonus.turretExtraPierce,
-            hitIds: [],
-            color: allMaxed ? '#8af7ff' : '#66f0ff',
-            pierceWalls: allMaxed,
-          });
-          this.sound.playShot(Math.max(2, this.upgrades.weapon), 'female');
+          const dmg = Math.round(turretMod.baseDamage + this.upgrades.weapon * 4.5 + vehBonus.turretDamageBonus);
+          if (turretMod.id === 'shock_coil') {
+            // Tesla Shock Coil: chain-lightning zap across up to 3 nearby zombies with stun!
+            const hitTargets = this.zombies
+              .filter((z) => z.aiState !== 'ko' && Math.hypot(z.x - v.x, z.y - v.y) <= turretMod.range + 40)
+              .sort((aZ, bZ) => Math.hypot(aZ.x - v.x, aZ.y - v.y) - Math.hypot(bZ.x - v.x, bZ.y - v.y))
+              .slice(0, 3);
+            for (const zt of hitTargets) {
+              zt.stunTimer = Math.max(zt.stunTimer ?? 0, 0.75);
+              this.hitZombie(zt, dmg, 0, 0, true);
+              this.biomeArcs.push({
+                x1: v.x,
+                y1: v.y - 12,
+                x2: zt.x,
+                y2: zt.y,
+                life: 0.18,
+                maxLife: 0.18,
+                color: '#7BE8FF',
+              });
+            }
+            this.sound.playShot(Math.max(3, this.upgrades.weapon), 'female');
+          } else {
+            const isFlamer = turretMod.id === 'flamer';
+            const life = allMaxed ? 0.85 : isFlamer ? 0.56 : 0.62;
+            this.projectiles.push({
+              id: this.nextEntityId++,
+              fromPlayer: true,
+              x: v.x + Math.cos(a) * 18,
+              y: v.y - 12 + Math.sin(a) * 18,
+              vx: Math.cos(a) * (isFlamer ? 680 : 920),
+              vy: Math.sin(a) * (isFlamer ? 680 : 920),
+              radius: isFlamer ? 7.5 : 4.5,
+              damage: dmg,
+              life,
+              maxLife: life,
+              pierceLeft: 1 + vehBonus.turretExtraPierce,
+              hitIds: [],
+              color: isFlamer ? '#FF7465' : allMaxed ? '#8af7ff' : '#FFC461',
+              splashRadius: isFlamer ? 72 : 0,
+              element: isFlamer ? 'fire' : 'standard',
+              pierceWalls: allMaxed,
+            });
+            this.sound.playShot(Math.max(2, this.upgrades.weapon), 'female');
+          }
         }
       }
     }
@@ -5396,7 +6227,8 @@ export class GameEngine {
           const pushX = (fwdX * 0.8 + -fwdY * sideSign * 0.55) * ram.knockbackSpeed;
           const pushY = (fwdY * 0.8 + fwdX * sideSign * 0.55) * ram.knockbackSpeed;
 
-          this.hitZombie(z, ram.damage, pushX, pushY, true);
+          const nitroMult = this.vehicleNitroState.activeRemaining > 0 ? VEHICLE_NITRO_RAM_MULT : 1;
+          this.hitZombie(z, Math.round(ram.damage * nitroMult), pushX, pushY, true);
           const ramMix = computeSpatialAudioMix(z.x, z.y, v.x, v.y, 700);
           this.sound.playVehicleRam(ramMix.pan);
           this.trauma = Math.min(0.85, this.trauma + (z.isBoss ? 0.34 : 0.16));
@@ -5483,9 +6315,11 @@ export class GameEngine {
     const railActive =
       this.activeSkill.skillId === 'rail_barrage' && this.activeSkill.activeRemaining > 0;
     this.shotsFiredCounter += 1;
+    const storyBonuses = computeStoryGearBonuses(this.storyState);
     const guaranteedCrit =
       rogueMods.critEveryN > 0 && this.shotsFiredCounter % rogueMods.critEveryN === 0;
-    const isCrit = guaranteedCrit || Math.random() < attSpec.critChanceBonus;
+    const isCrit =
+      guaranteedCrit || Math.random() < attSpec.critChanceBonus + storyBonuses.critChanceBonus;
     if (isCrit && rogueMods.critShieldRestore > 0) {
       p.shield = Math.min(p.maxShield, p.shield + rogueMods.critShieldRestore);
     }
@@ -5496,37 +6330,48 @@ export class GameEngine {
       ? 1
       : Math.min(0.95, rogueMods.armorIgnoreFrac);
 
+    const curseFx = computeCurseEffects(this.activeCurses);
+    const dualBarrels = this.dualWieldLoadout.dualWieldActive && !curseFx.singleWeaponLocked;
+    const barrelOffsets = dualBarrels ? [-9, 9] : [0];
+    const perpX = -Math.sin(p.aimAngle);
+    const perpY = Math.cos(p.aimAngle);
+
     const count = stats.pellets;
-    for (let i = 0; i < count; i++) {
-      const t = count === 1 ? 0 : i / (count - 1) - 0.5;
-      const jitter = (Math.random() - 0.5) * 0.04;
-      const angle = p.aimAngle + t * stats.spreadRad + jitter;
-      this.projectiles.push({
-        id: this.nextEntityId++,
-        fromPlayer: true,
-        x: mx,
-        y: my,
-        vx: Math.cos(angle) * stats.bulletSpeed,
-        vy: Math.sin(angle) * stats.bulletSpeed,
-        radius: isCrit
-          ? Math.max(5.5, stats.splashRadius > 0 ? 7.5 : 5.5)
-          : stats.splashRadius > 0
-            ? 7
-            : this.upgrades.weapon >= 5
-              ? 5
-              : 4,
-        damage: shotDamage,
-        life: bulletLife,
-        maxLife: bulletLife,
-        pierceLeft: stats.pierce,
-        hitIds: [],
-        color: isCrit ? '#FFC461' : p.weaponBoostTimer > 0 ? '#ffcf56' : stats.bulletColor,
-        splashRadius: stats.splashRadius,
-        pierceWalls: allMaxed,
-        element: this.weaponModLoadout.equippedElement,
-        isCrit,
-        armorIgnoreFrac,
-      });
+    for (let bIdx = 0; bIdx < barrelOffsets.length; bIdx++) {
+      const lat = barrelOffsets[bIdx];
+      const bx = mx + perpX * lat;
+      const by = my + perpY * lat;
+      for (let i = 0; i < count; i++) {
+        const t = count === 1 ? 0 : i / (count - 1) - 0.5;
+        const jitter = (Math.random() - 0.5) * 0.04;
+        const angle = p.aimAngle + t * stats.spreadRad + jitter;
+        this.projectiles.push({
+          id: this.nextEntityId++,
+          fromPlayer: true,
+          x: bx,
+          y: by,
+          vx: Math.cos(angle) * stats.bulletSpeed,
+          vy: Math.sin(angle) * stats.bulletSpeed,
+          radius: isCrit
+            ? Math.max(5.5, stats.splashRadius > 0 ? 7.5 : 5.5)
+            : stats.splashRadius > 0
+              ? 7
+              : this.upgrades.weapon >= 5
+                ? 5
+                : 4,
+          damage: shotDamage,
+          life: bulletLife,
+          maxLife: bulletLife,
+          pierceLeft: stats.pierce,
+          hitIds: [],
+          color: isCrit ? '#FFC461' : p.weaponBoostTimer > 0 ? '#ffcf56' : stats.bulletColor,
+          splashRadius: stats.splashRadius,
+          pierceWalls: allMaxed,
+          element: this.weaponModLoadout.equippedElement,
+          isCrit,
+          armorIgnoreFrac,
+        });
+      }
     }
 
     // Muzzle sparks + per-weapon distinct bouncing ejected shell casing
@@ -6307,7 +7152,8 @@ export class GameEngine {
     if (p.invulnTimer > 0 || this.pendingGameOver || this.isRestingOnRoof || this.bossVictoryTimer > 0) return;
     // Steel car cabin shields the hunter from zombie bites & acid while driving
     if (this.activeVehicle) return;
-    // Demir's Juggernaut Charge renders the hunter completely unstoppable
+    // Dash invulnerability i-frames & Demir's Juggernaut Charge
+    if (this.dashState.activeRemaining > 0) return;
     if (this.activeSkill.skillId === 'juggernaut_charge' && this.activeSkill.activeRemaining > 0) return;
 
     const stats = this.getEffectivePlayerStats(
@@ -6327,6 +7173,7 @@ export class GameEngine {
       if (this.continuousMission.kind === 'no_damage_streak') {
         this.recordMissionEvent({ type: 'no_damage_reset' });
       }
+      this.fieldBountyState = recordFieldBountyProgress(this.fieldBountyState, 'player_damaged').next;
     }
     p.hp = res.hp;
     p.shield = res.shield;
@@ -6462,6 +7309,27 @@ export class GameEngine {
           detail: 'Can ve kalkan yenilendi · 3sn dokunulmazlık aktif!',
         };
         this.toastTimer = 3.5;
+      } else if (
+        this.coopRoomCode &&
+        this.coopTeammates.some((m) => !m.downed && m.hp > 0) &&
+        this.coopDownedRemaining <= 0
+      ) {
+        // Co-Op Downed State: teammates have 20s to run close and press [E] to revive!
+        this.coopDownedRemaining = COOP_DOWNED_DURATION_SEC;
+        p.hp = 1;
+        p.displayHp = 1;
+        p.invulnTimer = 1.2;
+        this.addFloatingText(p.x, p.y - 46, 'YERE DÜŞTÜN! TAKIMDAN YARDIM BEKLENİYOR (20s)', '#FF7465', 1.22);
+        this.callbacks.onCoopSyncTick?.({
+          x: p.x,
+          y: p.y,
+          aimAngle: p.aimAngle,
+          hp: 0,
+          maxHp: p.maxHp,
+          downed: true,
+          kills: this.kills,
+          score: Math.round(this.score),
+        });
       } else {
         this.pendingGameOver = true;
         this.defeatDelayTimer = 0.55;
@@ -6666,9 +7534,21 @@ export class GameEngine {
     fromVehicleRam = false,
     armorIgnoreFrac = 0
   ): void {
+    const bestiaryEntryId: BestiaryEntryId = z.isBoss
+      ? (`boss_${this.activeRunMapId}` as BestiaryEntryId)
+      : (z.archetype as BestiaryEntryId);
+    const bestiaryDmg = computeBestiaryDamageMultiplier(
+      this.bestiaryState,
+      bestiaryEntryId,
+      this.weaponModLoadout.equippedElement
+    );
+    const boostedDamage = Math.round(damage * bestiaryDmg.totalMult);
+    if (bestiaryDmg.weaknessTriggered && (z.isBoss || z.archetype === 'brute') && Math.random() < 0.28) {
+      this.addFloatingText(z.x, z.y - 34, 'ZAYIF NOKTA +30%', '#66D9C3', 0.96);
+    }
     const baseArmor = fromVehicleRam && !z.isBoss ? 0 : z.armor;
     const effectiveArmor = baseArmor * Math.max(0, 1 - Math.max(0, Math.min(1, armorIgnoreFrac)));
-    const dmgRes = applyDamageToZombie(z.hp, damage, effectiveArmor);
+    const dmgRes = applyDamageToZombie(z.hp, boostedDamage, effectiveArmor);
     z.hp = dmgRes.hp;
     z.hitFlash = 0.08;
 
@@ -6732,11 +7612,55 @@ export class GameEngine {
       const weatherMult = this.weatherState.scoreBonusMult;
       const weeklyMult =
         this.gameMode === 'weekly_challenge' ? this.activeWeeklyChallenge.scoreBonusMult : 1;
-      const gainedScore = Math.round(calculateKillScore(z.scoreValue, this.combo) * weatherMult * weeklyMult);
+      const hideoutScoreMult = computeHideoutBonuses(this.hideoutState).scoreMult;
+      const radMult =
+        this.worldEventState.activeEvent?.kind === 'radiation_zone' &&
+        Math.hypot(
+          this.player.x - this.worldEventState.activeEvent.x,
+          this.player.y - this.worldEventState.activeEvent.y
+        ) <= this.worldEventState.activeEvent.radius
+          ? 2
+          : 1;
+      const curseFx = computeCurseEffects(this.activeCurses);
+      const gainedScore = Math.round(
+        calculateKillScore(z.scoreValue, this.combo) *
+          weatherMult *
+          weeklyMult *
+          hideoutScoreMult *
+          radMult *
+          curseFx.scoreMult
+      );
       this.score += gainedScore;
       if (this.score > this.bestScore) {
         this.bestScore = this.score;
       }
+      // Bestiary kill tracking + Season XP award + Story & Field Bounty progress
+      this.callbacks.onBestiaryKill?.(bestiaryEntryId);
+      this.callbacks.onStoryProgress?.('zombies_slain', 1);
+      if (z.isBoss) {
+        this.callbacks.onStoryProgress?.('bosses_defeated', 1);
+        if (curseFx.bonusBossCores > 0) {
+          this.runBossCoresEarned += curseFx.bonusBossCores;
+          this.callbacks.onBossCoreEarned?.(curseFx.bonusBossCores);
+        }
+      }
+      // Field Bounty live kill progress
+      const bountyEvents: Array<'melee_kill' | 'any_kill' | 'vehicle_or_blast_kill' | 'elemental_or_crit_kill'> = ['any_kill'];
+      if (this.lastDamageSourceWasMelee) bountyEvents.push('melee_kill');
+      if (fromVehicleRam) bountyEvents.push('vehicle_or_blast_kill');
+      if (this.weaponModLoadout.equippedElement !== 'standard' || z.burnTimer || z.chillTimer || z.stunTimer) {
+        bountyEvents.push('elemental_or_crit_kill');
+      }
+      for (const bEvt of bountyEvents) {
+        const bRes = recordFieldBountyProgress(this.fieldBountyState, bEvt, 1);
+        this.fieldBountyState = bRes.next;
+        if (bRes.justCompleted) {
+          this.grantFieldBountyReward(bRes.justCompleted);
+        }
+      }
+      const killSeasonXp = z.isBoss ? 120 : z.archetype === 'brute' ? 18 : 8;
+      this.runSeasonXpEarned += killSeasonXp;
+      this.callbacks.onSeasonXpEarned?.(killSeasonXp);
 
       // Roguelike Vampiric Rounds heal on kill
       if (rogueMods.vampiricHealOnKill > 0 && !this.pendingGameOver && this.player.hp < this.player.maxHp) {
@@ -6858,20 +7782,94 @@ export class GameEngine {
 
       const zAudioMix = computeSpatialAudioMix(z.x, z.y, this.player.x, this.player.y, 820);
       if (z.isBoss) {
-        this.bossDefeated = true;
-        this.bossVictoryTimer = 1.45;
+        this.runBossCoresEarned += 1;
+        this.callbacks.onBossCoreEarned?.(1);
         this.hitstopTimer = 0.08;
         this.trauma = 0.9;
         this.sound.playZombieKill('boss', z.variant, zAudioMix.pan, 1);
         this.sound.playRoundComplete();
-        this.activeToast = {
-          id: this.nextToastId++,
-          type: 'weapon',
-          title: 'Ana Boss Yok Edildi!',
-          detail: 'Kıyamet Tiranı devrildi! İkmal mağazasına geçiliyor...',
-        };
-        this.toastTimer = 3.2;
-        this.pushHudSnapshot();
+
+        if (this.gameMode === 'boss_rush' && this.bossRushState.active) {
+          const rushAdv = advanceBossRushOnKill(this.bossRushState);
+          this.bossRushState = rushAdv.state;
+          if (rushAdv.justCompletedAll) {
+            this.score += BOSS_RUSH_REWARD_SCORE;
+            this.runBossCoresEarned += BOSS_RUSH_REWARD_CORES;
+            this.flushEarnedScorePoints();
+            this.callbacks.onBossRushVictory?.(BOSS_RUSH_REWARD_TL, BOSS_RUSH_REWARD_CORES);
+            this.flushSurvivalSeconds(true);
+            this.flushDeferredPersistence(true);
+            const prevBest = this.bestScore;
+            this.bestScore = saveBestScore(this.score);
+            const ghostRecord: GhostRunRecord = {
+              uid: 'local',
+              displayName: 'Kişisel Rekor',
+              hunterId: this.hunterId,
+              mapId: this.activeRunMapId,
+              finalScore: Math.round(this.score),
+              finalKills: this.kills,
+              finalRound: this.round,
+              durationSec: Math.max(1, Math.round(this.runElapsedSec)),
+              checkpoints: compressGhostCheckpoints([
+                ...this.ghostCheckpoints,
+                { t: Math.round(this.runElapsedSec), score: Math.round(this.score), kills: this.kills, round: this.round },
+              ]),
+            };
+            this.callbacks.onRunGhostRecorded?.(ghostRecord);
+            const summary: RunSummary = {
+              score: Math.round(this.score),
+              bestScore: this.bestScore,
+              round: this.round,
+              kills: this.kills,
+              coins: Math.round(this.coins),
+              chunksDiscovered: this.discoveredChunks.size,
+              isNewBest: this.score > prevBest && this.score > 0,
+              gameMode: 'boss_rush',
+              extractedVictory: false,
+              bossRushVictory: true,
+              bossRushElapsedSec: Math.round(this.bossRushState.elapsedSec),
+              bossCoresEarned: this.runBossCoresEarned,
+              seasonXpEarned: this.runSeasonXpEarned,
+              perksPicked: Object.keys(this.roguelikePerks) as RoguelikePerkId[],
+              ghostRecord,
+            };
+            this.clearInputs();
+            this.sound.setAdaptiveIntensity(0, false, false);
+            this.setPhase('gameover', summary);
+            this.pushHudSnapshot();
+          } else if (rushAdv.nextMapId) {
+            this.round += 1;
+            this.activeRunMapId = rushAdv.nextMapId;
+            this.player.hp = Math.min(this.player.maxHp, this.player.hp + Math.round(this.player.maxHp * 0.4));
+            this.player.displayHp = this.player.hp;
+            this.player.shield = this.player.maxShield;
+            const perkChoices = rollRoguelikePerkChoices(
+              this.roguelikePerks,
+              this.worldSeed + this.bossRushState.defeatedCount * 149,
+              3
+            );
+            this.pendingPerkChoices = perkChoices.length > 0 ? perkChoices : null;
+            this.addFloatingText(
+              this.player.x,
+              this.player.y - 54,
+              `BOSS ${this.bossRushState.defeatedCount}/11 DEVİRLDİ! +1 ÇEKİRDEK`,
+              '#66D9C3',
+              1.3
+            );
+            this.pushHudSnapshot();
+          }
+        } else {
+          this.bossDefeated = true;
+          this.bossVictoryTimer = 1.45;
+          this.activeToast = {
+            id: this.nextToastId++,
+            type: 'weapon',
+            title: 'Ana Boss Yok Edildi! (+1 Boss Çekirdeği)',
+            detail: 'Kıyamet Tiranı devrildi! İkmal mağazasına geçiliyor...',
+          };
+          this.toastTimer = 3.2;
+          this.pushHudSnapshot();
+        }
       } else {
         this.hitstopTimer = z.archetype === 'brute' ? 0.055 : 0.03;
         this.trauma = Math.min(0.85, this.trauma + (z.archetype === 'brute' ? 0.36 : 0.16));
@@ -7342,6 +8340,21 @@ export class GameEngine {
         this.flushDeferredPersistence(true);
         const prevBest = this.bestScore;
         this.bestScore = saveBestScore(this.score);
+        const ghostRecord: GhostRunRecord = {
+          uid: 'local',
+          displayName: 'Kişisel Rekor',
+          hunterId: this.hunterId,
+          mapId: this.activeRunMapId,
+          finalScore: Math.round(this.score),
+          finalKills: this.kills,
+          finalRound: this.round,
+          durationSec: Math.max(1, Math.round(this.runElapsedSec)),
+          checkpoints: compressGhostCheckpoints([
+            ...this.ghostCheckpoints,
+            { t: Math.round(this.runElapsedSec), score: Math.round(this.score), kills: this.kills, round: this.round },
+          ]),
+        };
+        this.callbacks.onRunGhostRecorded?.(ghostRecord);
         const summary: RunSummary = {
           score: Math.round(this.score),
           bestScore: this.bestScore,
@@ -7354,12 +8367,438 @@ export class GameEngine {
           extractedVictory: true,
           weeklyChallengeWeekId: null,
           perksPicked: Object.keys(this.roguelikePerks) as RoguelikePerkId[],
+          bossCoresEarned: this.runBossCoresEarned,
+          seasonXpEarned: this.runSeasonXpEarned,
+          ghostRecord,
         };
         this.clearInputs();
+        this.sound.setAdaptiveIntensity(0, false, false);
         this.setPhase('gameover', summary);
         this.pushHudSnapshot();
       }
     }
+
+    // 8. Wave-2: Dash & Melee timers + afterimage trail
+    this.dashState = tickDashState(this.dashState, dt);
+    this.meleeState = tickMeleeState(this.meleeState, dt);
+    for (let i = this.dashTrailFx.length - 1; i >= 0; i--) {
+      this.dashTrailFx[i].life -= dt;
+      if (this.dashTrailFx[i].life <= 0) this.dashTrailFx.splice(i, 1);
+    }
+
+    // 9. Wave-2: Ghost Replay checkpoint recorder (every 5s)
+    this.runElapsedSec += dt;
+    this.ghostSampleAccum += dt;
+    if (this.ghostSampleAccum >= 5) {
+      this.ghostSampleAccum -= 5;
+      this.ghostCheckpoints.push({
+        t: Math.round(this.runElapsedSec),
+        score: Math.round(this.score),
+        kills: this.kills,
+        round: this.round,
+      });
+      if (this.ghostCheckpoints.length > 180) {
+        this.ghostCheckpoints = compressGhostCheckpoints(this.ghostCheckpoints);
+      }
+    }
+
+    // 10. Wave-2: Dynamic Mid-Run World Events (Airdrop / Armored Convoy / Radiation Zone)
+    if (this.gameMode !== 'boss_rush') {
+      const weRes = stepWorldEvents(this.worldEventState, p.x, p.y, dt, !this.activeHouseInterior);
+      this.worldEventState = weRes.next;
+      if (weRes.justSpawned) {
+        this.sound.playAirdropChime();
+        this.addFloatingText(
+          p.x,
+          p.y - 60,
+          `OLAY: ${weRes.justSpawned.titleTr.toUpperCase()}`,
+          '#FFC461',
+          1.22
+        );
+        this.pushHudSnapshot();
+      }
+      if (weRes.justCompleted) {
+        this.coins += weRes.justCompleted.rewardCoins;
+        this.materials += weRes.justCompleted.rewardMaterials;
+        this.score += weRes.justCompleted.rewardScore;
+        this.runSeasonXpEarned += 80;
+        this.callbacks.onSeasonXpEarned?.(80);
+        if (weRes.justCompleted.kind === 'airdrop') {
+          this.player.hp = Math.min(this.player.maxHp, this.player.hp + Math.round(this.player.maxHp * 0.25));
+          this.player.displayHp = this.player.hp;
+        }
+        this.sound.playRoundComplete();
+        this.addFloatingText(
+          p.x,
+          p.y - 54,
+          `${weRes.justCompleted.titleTr.toUpperCase()} TAMAM! +${weRes.justCompleted.rewardCoins} COIN`,
+          '#66D9C3',
+          1.26
+        );
+        this.pushHudSnapshot();
+      }
+      if (weRes.playerInsideRadiation) {
+        this.radiationTickAccum += dt;
+        if (this.radiationTickAccum >= 1.4) {
+          this.radiationTickAccum = 0;
+          if (this.player.shield > 0) {
+            this.player.shield = Math.max(0, this.player.shield - 4);
+          } else if (this.player.hp > 15) {
+            this.player.hp = Math.max(15, this.player.hp - 3);
+          }
+        }
+      } else {
+        this.radiationTickAccum = 0;
+      }
+    }
+
+    // 11. Wave-2: Boss Rush Mode sequential 11-boss spawner
+    if (this.gameMode === 'boss_rush' && this.bossRushState.active && !this.bossRushState.completed) {
+      const hasLivingBoss = this.zombies.some((z) => z.isBoss && z.aiState !== 'ko');
+      const rushStep = stepBossRushTimer(this.bossRushState, dt);
+      this.bossRushState = rushStep.state;
+      if (rushStep.shouldSpawnBossNow && !hasLivingBoss) {
+        this.activeRunMapId = this.bossRushState.currentMapId;
+        this.spawnRoundBoss();
+        this.pushHudSnapshot();
+      }
+    }
+
+    // 12. Wave-2: Adaptive Soundtrack Intensity
+    const activeBoss = this.zombies.find((z) => z.isBoss && z.aiState !== 'ko');
+    const livingCount = this.zombies.length;
+    const rawIntensity = Math.min(
+      1,
+      (livingCount / 28) * 0.65 +
+        (this.hordeState.phase === 'active' ? 0.45 : 0) +
+        (activeBoss ? 0.35 : 0)
+    );
+    this.sound.setAdaptiveIntensity(
+      rawIntensity,
+      Boolean(activeBoss?.bossEnraged),
+      this.weatherState.kind === 'blackout'
+    );
+
+    // 13. Wave-3: Vehicle Nitro timer + exhaust glow
+    this.vehicleNitroState = tickVehicleNitro(this.vehicleNitroState, dt);
+    if (this.activeVehicle && this.vehicleNitroState.activeRemaining > 0 && Math.random() < dt * 28) {
+      const av = this.activeVehicle;
+      this.spawnParticle(
+        av.x - Math.cos(av.angle) * 34,
+        av.y - Math.sin(av.angle) * 34,
+        -Math.cos(av.angle) * 160,
+        -Math.sin(av.angle) * 160,
+        4.6,
+        Math.random() < 0.5 ? '#7BE8FF' : '#FFC461',
+        0.22,
+        0.86
+      );
+    }
+
+    // 14. Wave-3: Live Field Bounties (Saha Kontratları)
+    const fbRes = stepFieldBountyTimer(
+      this.fieldBountyState,
+      dt,
+      this.gameMode !== 'boss_rush' && !this.activeHouseInterior
+    );
+    this.fieldBountyState = fbRes.next;
+    if (fbRes.justSpawned) {
+      this.sound.playAirdropChime();
+      this.addFloatingText(p.x, p.y - 56, `KONTRAT: ${fbRes.justSpawned.titleTr.toUpperCase()}`, '#FFC461', 1.15);
+      this.pushHudSnapshot();
+    }
+    if (fbRes.justCompleted) {
+      this.grantFieldBountyReward(fbRes.justCompleted);
+    }
+
+    // 15. Wave-3: Base Defense / Fortress Siege (Towers + Core Generator + 10-Wave Victory)
+    if (this.baseDefenseState.active || this.baseDefenseState.towers.length > 0) {
+      for (let ti = this.baseDefenseState.towers.length - 1; ti >= 0; ti--) {
+        const tower = this.baseDefenseState.towers[ti];
+        const spec = DEFENSE_TOWER_SPECS[tower.kind];
+        tower.cooldown = Math.max(0, tower.cooldown - dt);
+        tower.hitFlash = Math.max(0, tower.hitFlash - dt);
+        tower.pulseFx = Math.max(0, tower.pulseFx - dt);
+        if (tower.cooldown <= 0) {
+          let nearest: ZombieEntity | null = null;
+          let nearestD = spec.range;
+          for (let zi = 0; zi < this.zombies.length; zi++) {
+            const z = this.zombies[zi];
+            if (z.aiState === 'ko') continue;
+            const d = Math.hypot(z.x - tower.x, z.y - tower.y);
+            if (d <= nearestD) {
+              nearestD = d;
+              nearest = z;
+            }
+          }
+          if (nearest) {
+            tower.angle = Math.atan2(nearest.y - tower.y, nearest.x - tower.x);
+            tower.cooldown = spec.fireInterval;
+            tower.pulseFx = 0.25;
+            if (tower.kind === 'mine_field') {
+              // Detonate mine field blast!
+              this.detonateSplashShell(tower.x, tower.y, 120, spec.damage);
+              this.baseDefenseState.towers.splice(ti, 1);
+              continue;
+            } else if (tower.kind === 'tesla_pylon') {
+              const zapList = this.zombies
+                .filter((z) => z.aiState !== 'ko' && Math.hypot(z.x - tower.x, z.y - tower.y) <= spec.range)
+                .slice(0, 3);
+              for (const zt of zapList) {
+                zt.stunTimer = Math.max(zt.stunTimer ?? 0, 0.65);
+                this.hitZombie(zt, spec.damage, 0, 0);
+                this.biomeArcs.push({
+                  x1: tower.x,
+                  y1: tower.y - 16,
+                  x2: zt.x,
+                  y2: zt.y,
+                  life: 0.2,
+                  maxLife: 0.2,
+                  color: '#7BE8FF',
+                });
+              }
+            } else {
+              const isFlame = tower.kind === 'flame_tower';
+              this.projectiles.push({
+                id: this.nextEntityId++,
+                fromPlayer: true,
+                x: tower.x + Math.cos(tower.angle) * 16,
+                y: tower.y - 8 + Math.sin(tower.angle) * 16,
+                vx: Math.cos(tower.angle) * (isFlame ? 580 : 860),
+                vy: Math.sin(tower.angle) * (isFlame ? 580 : 860),
+                radius: isFlame ? 7 : 4.2,
+                damage: spec.damage,
+                life: isFlame ? 0.45 : 0.65,
+                maxLife: isFlame ? 0.45 : 0.65,
+                pierceLeft: isFlame ? 1 : 0,
+                hitIds: [],
+                color: spec.accentHex,
+                splashRadius: isFlame ? 62 : 0,
+                element: isFlame ? 'fire' : 'standard',
+              });
+            }
+          }
+        }
+      }
+
+      if (this.baseDefenseState.active && !this.baseDefenseState.victory && !this.baseDefenseState.coreDestroyed) {
+        // Zombies reaching the Core Generator at (0, 0) damage it!
+        for (let zi = 0; zi < this.zombies.length; zi++) {
+          const z = this.zombies[zi];
+          if (z.aiState === 'ko') continue;
+          const dc = Math.hypot(z.x - this.baseDefenseState.coreX, z.y - this.baseDefenseState.coreY);
+          if (dc <= 68 + z.radius) {
+            const dmgRes = damageBaseCore(this.baseDefenseState, z.damage * dt * 0.85);
+            this.baseDefenseState = dmgRes.next;
+            if (dmgRes.justDestroyed) {
+              this.addFloatingText(0, -40, 'ANA JENERATÖR YOK EDİLDİ!', '#FF7465', 1.38);
+              this.pendingGameOver = true;
+              this.defeatDelayTimer = 0.55;
+              this.clearInputs();
+              this.sound.playGameOver();
+              break;
+            }
+          }
+        }
+        const waveStep = stepBaseDefenseWave(this.baseDefenseState, dt);
+        this.baseDefenseState = waveStep.next;
+        if (waveStep.waveAdvancedTo !== null) {
+          this.round = waveStep.waveAdvancedTo;
+          this.materials += 2;
+          this.coins += 90;
+          this.sound.playRoundComplete();
+          this.addFloatingText(
+            p.x,
+            p.y - 54,
+            `ÜS SAVUNMA DALGA ${waveStep.waveAdvancedTo}/${this.baseDefenseState.totalWaves}! +2 MALZEME`,
+            '#FFC461',
+            1.22
+          );
+          if (waveStep.waveAdvancedTo % 5 === 0) {
+            this.spawnRoundBoss();
+          }
+          this.pushHudSnapshot();
+        }
+        if (waveStep.justWon) {
+          const prevBest = this.bestScore;
+          this.score += BASE_DEFENSE_REWARD_SCORE;
+          this.bestScore = saveBestScore(this.score);
+          this.runBossCoresEarned += BASE_DEFENSE_REWARD_CORES;
+          this.callbacks.onBaseDefenseVictory?.(BASE_DEFENSE_REWARD_TL, BASE_DEFENSE_REWARD_CORES);
+          this.sound.playRoundComplete();
+          const curseFx = computeCurseEffects(this.activeCurses);
+          const summary: RunSummary = {
+            score: Math.round(this.score),
+            bestScore: this.bestScore,
+            round: this.baseDefenseState.totalWaves,
+            kills: this.kills,
+            coins: Math.round(this.coins),
+            chunksDiscovered: this.discoveredChunks.size,
+            isNewBest: this.score > prevBest && this.score > 0,
+            gameMode: 'base_defense',
+            extractedVictory: false,
+            weeklyChallengeWeekId: null,
+            perksPicked: Object.keys(this.roguelikePerks) as RoguelikePerkId[],
+            bossCoresEarned: this.runBossCoresEarned,
+            seasonXpEarned: this.runSeasonXpEarned,
+            baseDefenseVictory: true,
+            curseScoreMult: curseFx.scoreMult,
+          };
+          this.clearInputs();
+          this.setPhase('gameover', summary);
+          this.pushHudSnapshot();
+          return;
+        }
+      }
+    }
+
+    // 16. Wave-3: Weekend Tournament 5-Minute Fixed-Seed Sprint Cup Countdown
+    if (this.gameMode === 'tournament' && !this.pendingGameOver) {
+      this.tournamentRemainingSec = Math.max(0, this.tournamentRemainingSec - dt);
+      if (this.tournamentRemainingSec <= 0) {
+        const prevBest = this.bestScore;
+        this.bestScore = saveBestScore(this.score);
+        const curseFx = computeCurseEffects(this.activeCurses);
+        const league = resolveLeagueTier(this.score);
+        const summary: RunSummary = {
+          score: Math.round(this.score),
+          bestScore: this.bestScore,
+          round: this.round,
+          kills: this.kills,
+          coins: Math.round(this.coins),
+          chunksDiscovered: this.discoveredChunks.size,
+          isNewBest: this.score > prevBest && this.score > 0,
+          gameMode: 'tournament',
+          extractedVictory: false,
+          weeklyChallengeWeekId: null,
+          perksPicked: Object.keys(this.roguelikePerks) as RoguelikePerkId[],
+          bossCoresEarned: this.runBossCoresEarned,
+          seasonXpEarned: this.runSeasonXpEarned,
+          tournamentCupId: this.activeTournamentCup.cupId,
+          tournamentLeague: league.id,
+          curseScoreMult: curseFx.scoreMult,
+        };
+        this.clearInputs();
+        this.sound.playRoundComplete();
+        this.setPhase('gameover', summary);
+        this.pushHudSnapshot();
+        return;
+      }
+    }
+
+    // 17. Wave-3: Real-Time Co-Op Sync Throttle, Downed Timer, Teammate Lerp & Shared Supply Pickup
+    if (this.coopRoomCode) {
+      if (this.coopSupplyCooldown > 0) {
+        this.coopSupplyCooldown = Math.max(0, this.coopSupplyCooldown - dt);
+      }
+      if (this.coopDownedRemaining > 0) {
+        this.coopDownedRemaining = Math.max(0, this.coopDownedRemaining - dt);
+        this.player.vx = 0;
+        this.player.vy = 0;
+        if (this.coopDownedRemaining <= 0 && !this.pendingGameOver) {
+          this.pendingGameOver = true;
+          this.defeatDelayTimer = 0.45;
+          this.clearInputs();
+          this.sound.playGameOver();
+        }
+      }
+      // Smoothly interpolate remote teammates at 60 FPS
+      for (const mate of this.coopTeammates) {
+        const cur = this.coopTeammateRenderPos.get(mate.uid);
+        if (!cur) {
+          this.coopTeammateRenderPos.set(mate.uid, { x: mate.x, y: mate.y, aimAngle: mate.aimAngle });
+        } else {
+          const tLerp = Math.min(1, dt * 8);
+          cur.x += (mate.x - cur.x) * tLerp;
+          cur.y += (mate.y - cur.y) * tLerp;
+          cur.aimAngle = mate.aimAngle;
+        }
+      }
+      // Check shared supply crate proximity pickup
+      for (let di = this.coopSupplyDrops.length - 1; di >= 0; di--) {
+        const drop = this.coopSupplyDrops[di];
+        if (Math.hypot(drop.x - p.x, drop.y - p.y) <= 44) {
+          this.coopClaimedDropIds.add(drop.id);
+          this.coopSupplyDrops.splice(di, 1);
+          this.player.hp = Math.min(this.player.maxHp, this.player.hp + Math.round(this.player.maxHp * 0.45));
+          this.player.displayHp = this.player.hp;
+          this.player.shield = Math.min(this.player.maxShield, this.player.shield + Math.round(this.player.maxShield * 0.4));
+          this.player.weaponBoostTimer = Math.max(this.player.weaponBoostTimer, 6);
+          this.sound.playChestOpen();
+          this.addFloatingText(p.x, p.y - 44, 'TAKIM İKMALİ ALINDI! (+CAN & GÜÇ)', '#66D9C3', 1.18);
+          this.callbacks.onCoopClaimSupply?.(drop.id);
+        }
+      }
+      // Throttled Firestore sync (~0.95s)
+      this.coopSyncAccum += dt;
+      if (this.coopSyncAccum >= 0.95) {
+        this.coopSyncAccum = 0;
+        this.callbacks.onCoopSyncTick?.({
+          x: p.x,
+          y: p.y,
+          aimAngle: p.aimAngle,
+          hp: p.hp,
+          maxHp: p.maxHp,
+          downed: this.coopDownedRemaining > 0,
+          kills: this.kills,
+          score: Math.round(this.score),
+        });
+      }
+    }
+
+    // 18. Wave-3: 15-Second 10Hz Circular Slow-Mo Replay Buffer Snapshot
+    if (this.replayBuffer.shouldSample(dt)) {
+      const stats = this.getEffectivePlayerStats(p.weaponBoostTimer > 0, p.speedBoostTimer > 0);
+      this.replayBuffer.push({
+        t: Number(this.runElapsedSec.toFixed(1)),
+        playerX: Math.round(p.x),
+        playerY: Math.round(p.y),
+        aimAngle: Number(p.aimAngle.toFixed(2)),
+        hpFrac: p.maxHp > 0 ? Number((p.hp / p.maxHp).toFixed(2)) : 0,
+        score: Math.round(this.score),
+        combo: this.combo,
+        round: this.round,
+        weaponName: stats.weaponName,
+        zombies: this.zombies
+          .filter((z) => z.aiState !== 'ko' && Math.hypot(z.x - p.x, z.y - p.y) <= 780)
+          .slice(0, 40)
+          .map((z) => ({
+            x: Math.round(z.x),
+            y: Math.round(z.y),
+            r: z.radius,
+            isBoss: Boolean(z.isBoss),
+            archetype: z.archetype,
+            hpFrac: z.maxHp > 0 ? Number((z.hp / z.maxHp).toFixed(2)) : 0,
+          })),
+        bullets: this.projectiles.slice(0, 35).map((b) => ({
+          x: Math.round(b.x),
+          y: Math.round(b.y),
+          color: b.color,
+          fromPlayer: b.fromPlayer,
+        })),
+      });
+    }
+  }
+
+  private grantFieldBountyReward(done: ActiveFieldBounty): void {
+    const curseFx = computeCurseEffects(this.activeCurses);
+    const tlReward = Math.max(1, Math.round(done.rewardTl * curseFx.tlMult));
+    this.coins += done.rewardCoins;
+    this.materials += done.rewardMaterials;
+    this.player.hp = Math.min(this.player.maxHp, this.player.hp + Math.round(this.player.maxHp * 0.35));
+    this.player.displayHp = this.player.hp;
+    this.player.weaponBoostTimer = Math.max(this.player.weaponBoostTimer, 6);
+    this.sound.playRoundComplete();
+    this.addFloatingText(
+      this.player.x,
+      this.player.y - 54,
+      `KONTRAT TAMAM! +${tlReward} TL · +${done.rewardCoins} COIN`,
+      '#66D9C3',
+      1.26
+    );
+    this.callbacks.onFieldBountyReward?.(tlReward, done.rewardCoins, this.fieldBountyState.completedCount);
+    this.callbacks.onStoryProgress?.('bounties_done', 1);
+    this.pushHudSnapshot();
   }
 
   private updateParticlesAndTexts(dt: number): void {
@@ -7584,6 +9023,47 @@ export class GameEngine {
         });
       }
     }
+    if (this.worldEventState.activeEvent) {
+      const ev = this.worldEventState.activeEvent;
+      const dx = ev.x - p.x;
+      const dy = ev.y - p.y;
+      const clampedDist = Math.hypot(dx, dy) || 1;
+      const factor = clampedDist > radarRange ? radarRange / clampedDist : 1;
+      minimapBlips.push({
+        dx: (dx * factor) / radarRange,
+        dy: (dy * factor) / radarRange,
+        kind: ev.kind === 'convoy_rescue' ? 'convoy' : 'airdrop',
+      });
+    }
+    // Wave-3 Minimap Blips: Base Defense Core/Towers & Co-Op Teammates/Drops
+    if (this.baseDefenseState.active) {
+      const dx = this.baseDefenseState.coreX - p.x;
+      const dy = this.baseDefenseState.coreY - p.y;
+      const d = Math.hypot(dx, dy) || 1;
+      const factor = d > radarRange ? radarRange / d : 1;
+      minimapBlips.push({ dx: (dx * factor) / radarRange, dy: (dy * factor) / radarRange, kind: 'core' });
+    }
+    for (const tw of this.baseDefenseState.towers) {
+      const dx = tw.x - p.x;
+      const dy = tw.y - p.y;
+      if (dx * dx + dy * dy <= radarRange * radarRange) {
+        minimapBlips.push({ dx: dx / radarRange, dy: dy / radarRange, kind: 'tower' });
+      }
+    }
+    for (const mate of this.coopTeammates) {
+      const dx = mate.x - p.x;
+      const dy = mate.y - p.y;
+      const d = Math.hypot(dx, dy) || 1;
+      const factor = d > radarRange ? radarRange / d : 1;
+      minimapBlips.push({ dx: (dx * factor) / radarRange, dy: (dy * factor) / radarRange, kind: 'teammate' });
+    }
+    for (const drop of this.coopSupplyDrops) {
+      const dx = drop.x - p.x;
+      const dy = drop.y - p.y;
+      if (dx * dx + dy * dy <= radarRange * radarRange) {
+        minimapBlips.push({ dx: dx / radarRange, dy: dy / radarRange, kind: 'coop_drop' });
+      }
+    }
 
     const nearbyObs = this.getNearbyObstacles(p.x, p.y);
     const minimapObstacles: Array<{ dx: number; dy: number; w: number; h: number; isSafeHouse?: boolean }> = [];
@@ -7742,6 +9222,56 @@ export class GameEngine {
         this.gameMode === 'weekly_challenge' ? this.activeWeeklyChallenge.titleTr : null,
       weeklyChallengeWeekId:
         this.gameMode === 'weekly_challenge' ? this.activeWeeklyChallenge.weekId : null,
+      dash: { ...this.dashState },
+      melee: { ...this.meleeState },
+      worldEvent: this.worldEventState.activeEvent ? { ...this.worldEventState.activeEvent } : null,
+      worldEventAngle: this.worldEventState.activeEvent
+        ? Math.atan2(this.worldEventState.activeEvent.y - p.y, this.worldEventState.activeEvent.x - p.x)
+        : null,
+      worldEventDist: this.worldEventState.activeEvent
+        ? Math.round(
+            Math.hypot(this.worldEventState.activeEvent.x - p.x, this.worldEventState.activeEvent.y - p.y)
+          )
+        : null,
+      bossRush: { ...this.bossRushState },
+      ghostPaceDelta: (() => {
+        const interp = interpolateGhostAtTime(this.activeGhostRun, this.runElapsedSec);
+        return interp ? Math.round(this.score - interp.score) : null;
+      })(),
+      ghostName: this.activeGhostRun ? this.activeGhostRun.displayName : null,
+      bossCores: this.weaponEvolutionState.bossCores,
+      weaponEvolved: isWeaponEvolved(this.weaponEvolutionState, this.equippedWeaponId),
+      hideoutDamageBonusPct: Math.round((computeHideoutBonuses(this.hideoutState).damageMult - 1) * 100),
+      secondaryWeaponId: this.dualWieldLoadout.secondaryWeaponId,
+      dualWieldActive: this.dualWieldLoadout.dualWieldActive,
+      canDualWield: canActivateDualWield(
+        this.equippedWeaponId,
+        this.dualWieldLoadout.secondaryWeaponId,
+        computeCurseEffects(this.activeCurses).singleWeaponLocked
+      ),
+      activeCurses: [...this.activeCurses],
+      curseScoreMult: computeCurseEffects(this.activeCurses).scoreMult,
+      baseDefense: {
+        ...this.baseDefenseState,
+        towers: this.baseDefenseState.towers.map((t) => ({ ...t })),
+      },
+      activeBounty: this.fieldBountyState.activeBounty ? { ...this.fieldBountyState.activeBounty } : null,
+      vehicleTurretModule: this.vehicleTurretLoadout.equippedModule,
+      vehicleNitro: { ...this.vehicleNitroState },
+      tournamentRemainingSec: this.gameMode === 'tournament' ? Math.ceil(this.tournamentRemainingSec) : null,
+      tournamentLeague: this.gameMode === 'tournament' ? resolveLeagueTier(this.score).id : null,
+      coopRoomCode: this.coopRoomCode,
+      coopTeammateCount: this.coopTeammates.length,
+      coopSynergyPct: this.coopRoomCode
+        ? Math.round((computeCoopSynergyMultiplier(p.x, p.y, this.coopTeammates).damageMult - 1) * 100)
+        : 0,
+      coopDownedRemaining: Math.ceil(this.coopDownedRemaining),
+      coopCanReviveTeammate: Boolean(
+        this.coopRoomCode &&
+          this.coopDownedRemaining <= 0 &&
+          this.coopTeammates.some((m) => m.downed && Math.hypot(m.x - p.x, m.y - p.y) <= COOP_REVIVE_RADIUS)
+      ),
+      replayFrameCount: this.replayBuffer.size(),
     });
   }
 
@@ -9798,6 +11328,235 @@ export class GameEngine {
         ctx.fillText('H', hx, hy + 18);
         ctx.restore();
       }
+    }
+
+    // 6. Wave-2: Dash Ghost Afterimages
+    if (this.dashTrailFx.length > 0) {
+      ctx.save();
+      for (let i = 0; i < this.dashTrailFx.length; i++) {
+        const fx = this.dashTrailFx[i];
+        const alpha = Math.max(0, (fx.life / fx.maxLife) * 0.42);
+        ctx.fillStyle = `rgba(102, 217, 195, ${alpha.toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(fx.x, fx.y, 16, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    // 7. Wave-2: Melee 140-deg Sweeping Slash Arc
+    if (this.meleeState.swingTimer > 0) {
+      const alpha = Math.min(1, this.meleeState.swingTimer / 0.24);
+      const a = this.meleeState.swingAngle;
+      ctx.save();
+      ctx.translate(this.player.x, this.player.y);
+      ctx.fillStyle = `rgba(255, 196, 97, ${(alpha * 0.26).toFixed(3)})`;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.arc(0, 0, MELEE_ARC_RADIUS, a - 1.22, a + 1.22);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = `rgba(244, 239, 230, ${(alpha * 0.9).toFixed(3)})`;
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.arc(0, 0, MELEE_ARC_RADIUS - 4, a - 1.22, a + 1.22);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 8. Wave-2: Dynamic Mid-Run World Events (Airdrop / Convoy / Radiation Zone)
+    if (this.worldEventState.activeEvent) {
+      const ev = this.worldEventState.activeEvent;
+      ctx.save();
+      if (ev.kind === 'radiation_zone') {
+        ctx.fillStyle = 'rgba(255, 116, 101, 0.14)';
+        ctx.beginPath();
+        ctx.arc(ev.x, ev.y, ev.radius, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#FF7465';
+        ctx.lineWidth = 3;
+        ctx.setLineDash([10, 8]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = '#FFC461';
+        ctx.font = '700 14px "Barlow Condensed", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('2× SKOR · RADYASYON', ev.x, ev.y - ev.radius + 22);
+      } else {
+        const ringColor = ev.kind === 'airdrop' ? '#FFC461' : '#66D9C3';
+        ctx.fillStyle = ev.kind === 'airdrop' ? 'rgba(255, 196, 97, 0.14)' : 'rgba(102, 217, 195, 0.14)';
+        ctx.beginPath();
+        ctx.arc(ev.x, ev.y, ev.radius, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = ringColor;
+        ctx.lineWidth = 2.6;
+        ctx.stroke();
+        if (ev.progress > 0) {
+          ctx.strokeStyle = '#66D9C3';
+          ctx.lineWidth = 5.5;
+          ctx.beginPath();
+          ctx.arc(ev.x, ev.y, ev.radius - 6, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * ev.progress);
+          ctx.stroke();
+        }
+        ctx.fillStyle = '#20262D';
+        ctx.strokeStyle = ringColor;
+        ctx.lineWidth = 2.2;
+        ctx.fillRect(ev.x - 16, ev.y - 14, 32, 28);
+        ctx.strokeRect(ev.x - 16, ev.y - 14, 32, 28);
+        ctx.fillStyle = ringColor;
+        ctx.font = '800 12px "Barlow Condensed", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(ev.kind === 'airdrop' ? 'İKMAL' : 'KONVOY', ev.x, ev.y + 4);
+      }
+      ctx.restore();
+    }
+
+    // 9. Wave-3: Base Defense Core Generator & Placed Defense Towers
+    if (this.baseDefenseState.active || this.baseDefenseState.towers.length > 0) {
+      ctx.save();
+      if (this.baseDefenseState.active) {
+        const cx = this.baseDefenseState.coreX;
+        const cy = this.baseDefenseState.coreY;
+        const hpFrac = this.baseDefenseState.coreMaxHp > 0
+          ? this.baseDefenseState.coreHp / this.baseDefenseState.coreMaxHp
+          : 0;
+        ctx.fillStyle = 'rgba(102, 217, 195, 0.14)';
+        ctx.beginPath();
+        ctx.arc(cx, cy, 62, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = hpFrac > 0.35 ? '#66D9C3' : '#FF7465';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.arc(cx, cy, 52, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * Math.max(0, hpFrac));
+        ctx.stroke();
+        ctx.fillStyle = '#20262D';
+        ctx.beginPath();
+        ctx.arc(cx, cy, 34, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#FFC461';
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
+        ctx.fillStyle = '#F4EFE6';
+        ctx.font = '800 12px "Barlow Condensed", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('ÇEKİRDEK', cx, cy + 4);
+      }
+      for (const tw of this.baseDefenseState.towers) {
+        const spec = DEFENSE_TOWER_SPECS[tw.kind];
+        ctx.save();
+        ctx.translate(tw.x, tw.y);
+        if (tw.pulseFx > 0) {
+          ctx.strokeStyle = spec.accentHex;
+          ctx.globalAlpha = Math.min(0.45, tw.pulseFx * 1.5);
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(0, 0, Math.min(spec.range * 0.4, 72), 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.globalAlpha = 1;
+        }
+        ctx.fillStyle = '#20262D';
+        ctx.strokeStyle = spec.accentHex;
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.arc(0, 0, 18, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.rotate(tw.angle);
+        ctx.fillStyle = spec.accentHex;
+        ctx.fillRect(4, -3.5, 18, 7);
+        ctx.restore();
+      }
+      ctx.restore();
+    }
+
+    // 9b. Wave-3: Sandbox Workshop Custom Structures
+    if (this.sandboxCustomBuildings.length > 0) {
+      ctx.save();
+      for (const b of this.sandboxCustomBuildings) {
+        ctx.fillStyle = '#242B34';
+        ctx.strokeStyle = '#FFC461';
+        ctx.lineWidth = 2;
+        ctx.fillRect(b.x, b.y, b.w, b.h);
+        ctx.strokeRect(b.x, b.y, b.w, b.h);
+        ctx.fillStyle = 'rgba(255, 196, 97, 0.14)';
+        ctx.fillRect(b.x + 8, b.y + 8, b.w - 16, b.h - 16);
+      }
+      ctx.restore();
+    }
+
+    // 10. Wave-3: Vehicle Nitro Frontal Ramming Shield Glow
+    if (this.activeVehicle && this.vehicleNitroState.activeRemaining > 0) {
+      const av = this.activeVehicle;
+      ctx.save();
+      ctx.translate(av.x, av.y);
+      ctx.rotate(av.angle);
+      ctx.strokeStyle = '#7BE8FF';
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.arc(10, 0, 40, -0.9, 0.9);
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(255, 196, 97, 0.75)';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(14, 0, 44, -0.7, 0.7);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 11. Wave-3: Real-Time Co-Op Remote Teammates & Shared Supply Crates
+    if (this.coopRoomCode) {
+      ctx.save();
+      for (const drop of this.coopSupplyDrops) {
+        ctx.fillStyle = 'rgba(255, 196, 97, 0.2)';
+        ctx.beginPath();
+        ctx.arc(drop.x, drop.y, 26, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#20262D';
+        ctx.strokeStyle = '#FFC461';
+        ctx.lineWidth = 2.2;
+        ctx.fillRect(drop.x - 14, drop.y - 12, 28, 24);
+        ctx.strokeRect(drop.x - 14, drop.y - 12, 28, 24);
+        ctx.fillStyle = '#FFC461';
+        ctx.font = '800 11px "Barlow Condensed", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('+İKMAL', drop.x, drop.y + 4);
+      }
+      for (const mate of this.coopTeammates) {
+        const pos = this.coopTeammateRenderPos.get(mate.uid) ?? { x: mate.x, y: mate.y, aimAngle: mate.aimAngle };
+        ctx.save();
+        ctx.translate(pos.x, pos.y);
+        if (mate.downed) {
+          ctx.strokeStyle = '#FF7465';
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.arc(0, 0, 30 + Math.sin(this.worldTime * 8) * 4, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        ctx.fillStyle = mate.downed ? '#FF7465' : '#66D9C3';
+        ctx.beginPath();
+        ctx.arc(0, 0, 16, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#F4EFE6';
+        ctx.lineWidth = 2.4;
+        ctx.stroke();
+        ctx.save();
+        ctx.rotate(pos.aimAngle);
+        ctx.fillStyle = '#FFC461';
+        ctx.fillRect(10, -3, 18, 6);
+        ctx.restore();
+        // Teammate nameplate & mini HP bar
+        ctx.fillStyle = '#15191E';
+        ctx.fillRect(-26, -32, 52, 5);
+        const mFrac = mate.maxHp > 0 ? Math.max(0, Math.min(1, mate.hp / mate.maxHp)) : 0;
+        ctx.fillStyle = mate.downed ? '#FF7465' : '#66D9C3';
+        ctx.fillRect(-26, -32, 52 * mFrac, 5);
+        ctx.fillStyle = '#F4EFE6';
+        ctx.font = '700 12px "Barlow Condensed", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(mate.downed ? `SOS [E] · ${mate.displayName}` : mate.displayName, 0, -37);
+        ctx.restore();
+      }
+      ctx.restore();
     }
   }
 

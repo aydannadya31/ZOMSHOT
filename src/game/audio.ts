@@ -34,6 +34,9 @@ export class SoundEngine {
   private musicGain: GainNode | null = null;
   private musicTimer: number | null = null;
   private musicStep = 0;
+  private adaptiveIntensity = 0;
+  private adaptiveBossPhase2 = false;
+  private adaptiveBlackout = false;
 
   // High-tempo tense Zombie Horde quarantine alarm loop
   private hordeAlarmActive = false;
@@ -132,22 +135,25 @@ export class SoundEngine {
       const barIdx = this.musicStep % chords.length;
       this.musicStep++;
 
-      // Warm low-pass filtered pad chord
+      // Warm low-pass filtered pad chord modulated by adaptive tension
+      const tension = Math.max(0, Math.min(1, this.adaptiveIntensity));
       const chord = chords[barIdx];
       const lp = this.ctx.createBiquadFilter();
       lp.type = 'lowpass';
-      lp.frequency.setValueAtTime(520, now);
-      lp.frequency.linearRampToValueAtTime(760, now + 1.6);
-      lp.frequency.linearRampToValueAtTime(420, now + 3.4);
+      const baseCut = this.adaptiveBlackout ? 360 : 520 + tension * 620 + (this.adaptiveBossPhase2 ? 320 : 0);
+      lp.frequency.setValueAtTime(baseCut, now);
+      lp.frequency.linearRampToValueAtTime(baseCut + 280 + tension * 340, now + 1.5);
+      lp.frequency.linearRampToValueAtTime(Math.max(280, baseCut - 100), now + 3.4);
       lp.connect(this.musicGain);
 
       chord.forEach((freq, idx) => {
         const osc = this.ctx!.createOscillator();
-        osc.type = idx === 0 ? 'triangle' : 'sine';
+        osc.type = this.adaptiveBossPhase2 && idx === 0 ? 'sawtooth' : idx === 0 ? 'triangle' : 'sine';
         osc.frequency.setValueAtTime(freq, now);
         const g = this.ctx!.createGain();
         g.gain.setValueAtTime(0.0001, now);
-        g.gain.linearRampToValueAtTime(idx === 0 ? 0.22 : 0.12, now + 0.55);
+        const peak = (idx === 0 ? 0.22 : 0.12) * (1 + tension * 0.35);
+        g.gain.linearRampToValueAtTime(peak, now + 0.5);
         g.gain.setTargetAtTime(0.0008, now + 2.4, 0.55);
         osc.connect(g);
         g.connect(lp);
@@ -155,25 +161,41 @@ export class SoundEngine {
         osc.stop(now + 3.7);
       });
 
-      // Subtle heartbeat sub-bass pulse on beat 1 and beat 3
+      // Adaptive pulse bass: 2 beats in calm patrol, 4-8 tense pulses in high danger / Boss Phase 2
       const bassHz = bassNotes[barIdx];
-      [0, 1.8].forEach((offset) => {
+      const pulseOffsets = this.adaptiveBossPhase2
+        ? [0, 0.45, 0.9, 1.35, 1.8, 2.25, 2.7, 3.15]
+        : tension > 0.55
+          ? [0, 0.9, 1.8, 2.7]
+          : [0, 1.8];
+      pulseOffsets.forEach((offset, pIdx) => {
         const sub = this.ctx!.createOscillator();
-        sub.type = 'sine';
-        sub.frequency.setValueAtTime(bassHz, now + offset);
+        sub.type = this.adaptiveBossPhase2 && pIdx % 2 === 1 ? 'triangle' : 'sine';
+        sub.frequency.setValueAtTime(pIdx % 2 === 1 && this.adaptiveBossPhase2 ? bassHz * 1.5 : bassHz, now + offset);
         const sg = this.ctx!.createGain();
         sg.gain.setValueAtTime(0.0001, now + offset);
-        sg.gain.linearRampToValueAtTime(0.32, now + offset + 0.08);
-        sg.gain.exponentialRampToValueAtTime(0.001, now + offset + 1.35);
+        const pulseAmp = 0.28 + tension * 0.16;
+        sg.gain.linearRampToValueAtTime(pulseAmp, now + offset + 0.05);
+        sg.gain.exponentialRampToValueAtTime(0.001, now + offset + (this.adaptiveBossPhase2 ? 0.38 : 1.15));
         sub.connect(sg);
         sg.connect(this.musicGain!);
         sub.start(now + offset);
-        sub.stop(now + offset + 1.45);
+        sub.stop(now + offset + (this.adaptiveBossPhase2 ? 0.42 : 1.25));
       });
     };
 
     playMusicBar();
     this.musicTimer = window.setInterval(playMusicBar, 3600);
+  }
+
+  public setAdaptiveIntensity(intensity01: number, isBossPhase2: boolean, isBlackout: boolean): void {
+    this.adaptiveIntensity = Math.max(0, Math.min(1, intensity01));
+    this.adaptiveBossPhase2 = isBossPhase2;
+    this.adaptiveBlackout = isBlackout;
+    if (this.musicGain && this.ctx && !this.muted && this.musicEnabled) {
+      const target = 0.15 + this.adaptiveIntensity * 0.09 + (isBossPhase2 ? 0.05 : 0);
+      this.musicGain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.35);
+    }
   }
 
   public dispose(): void {
@@ -1493,6 +1515,81 @@ export class SoundEngine {
       gain.connect(out);
       osc.start(t);
       osc.stop(t + 0.44);
+    });
+  }
+
+  public playDash(): void {
+    const ctx = this.ready();
+    if (!ctx || !this.pinkNoiseBuffer) return;
+    const now = ctx.currentTime;
+    const out = this.getOutputNode()!;
+    const src = ctx.createBufferSource();
+    src.buffer = this.pinkNoiseBuffer;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(1400, now);
+    bp.frequency.exponentialRampToValueAtTime(340, now + 0.17);
+    bp.Q.setValueAtTime(1.8, now);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.22, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+    src.connect(bp);
+    bp.connect(g);
+    g.connect(out);
+    src.start(now, Math.random() * 0.4, 0.2);
+  }
+
+  public playMeleeSlash(): void {
+    const ctx = this.ready();
+    if (!ctx || !this.whiteNoiseBuffer) return;
+    const now = ctx.currentTime;
+    const out = this.getOutputNode()!;
+    const whoosh = ctx.createBufferSource();
+    whoosh.buffer = this.whiteNoiseBuffer;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(2200, now);
+    bp.frequency.exponentialRampToValueAtTime(480, now + 0.14);
+    bp.Q.setValueAtTime(2.6, now);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.26, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+    whoosh.connect(bp);
+    bp.connect(g);
+    g.connect(out);
+    whoosh.start(now, Math.random() * 0.3, 0.16);
+
+    const clang = ctx.createOscillator();
+    clang.type = 'triangle';
+    clang.frequency.setValueAtTime(760, now);
+    clang.frequency.exponentialRampToValueAtTime(190, now + 0.12);
+    const cg = ctx.createGain();
+    cg.gain.setValueAtTime(0.14, now);
+    cg.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
+    clang.connect(cg);
+    cg.connect(out);
+    clang.start(now);
+    clang.stop(now + 0.14);
+  }
+
+  public playAirdropChime(): void {
+    const ctx = this.ready();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const out = this.getOutputNode()!;
+    [523.25, 659.25, 783.99, 1046.5].forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      const t = now + i * 0.08;
+      osc.frequency.setValueAtTime(freq, t);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.linearRampToValueAtTime(0.13, t + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.32);
+      osc.connect(g);
+      g.connect(out);
+      osc.start(t);
+      osc.stop(t + 0.35);
     });
   }
 }

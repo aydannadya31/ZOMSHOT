@@ -17,6 +17,7 @@ import {
 import { computeAccountLevelBonus } from '../game/accountLevel';
 import { getEquippedTitleLabel } from '../game/achievements';
 import { getHunterActiveSkill } from '../game/activeSkills';
+import { formatBossRushClock } from '../game/bossRush';
 import {
   CHRONO_WATCH_IMAGE,
   OUTFIT_MAP,
@@ -33,6 +34,8 @@ import type { MobileControlLayout } from '../game/mobileControls';
 import { formatTimer } from '../game/rules';
 import type { GameLanguage } from '../game/settings';
 import { TACTICAL_TRAPS } from '../game/tacticalDefense';
+import { DEFENSE_TOWER_ORDER, DEFENSE_TOWER_SPECS, type DefenseTowerKind } from '../game/baseDefense';
+import { VEHICLE_TURRET_MODULES } from '../game/vehicleTurrets';
 import type { HudSnapshot } from '../game/types';
 import { HordeDangerOverlay } from './HordeDangerOverlay';
 import {
@@ -61,6 +64,16 @@ interface GameHUDProps {
   onActivateSkill?: () => void;
   onDeployTrap?: () => void;
   onCycleTrap?: () => void;
+  onTriggerDash?: () => void;
+  onTriggerMelee?: () => void;
+  onSwapQuickWeapon?: () => void;
+  onToggleDualWield?: () => void;
+  onTriggerVehicleNitro?: () => void;
+  onPlaceDefenseTower?: (kind: DefenseTowerKind) => void;
+  onRepairDefenseAsset?: () => void;
+  onOpenPhotoReplay?: () => void;
+  onCoopRevive?: () => void;
+  onCoopDropSupply?: () => void;
   onTouchMove: (dx: number, dy: number) => void;
   onTouchFire: (firing: boolean, aimDx?: number, aimDy?: number) => void;
 }
@@ -83,6 +96,16 @@ export function GameHUD({
   onActivateSkill,
   onDeployTrap,
   onCycleTrap,
+  onTriggerDash,
+  onTriggerMelee,
+  onSwapQuickWeapon,
+  onToggleDualWield,
+  onTriggerVehicleNitro,
+  onPlaceDefenseTower,
+  onRepairDefenseAsset,
+  onOpenPhotoReplay,
+  onCoopRevive,
+  onCoopDropSupply,
   onTouchMove,
   onTouchFire,
 }: GameHUDProps) {
@@ -514,6 +537,145 @@ export function GameHUD({
             </div>
           )}
 
+          {/* Boss Rush Live Speedrun Tracker */}
+          {hud.bossRush?.active && (
+            <div
+              data-testid="hud-boss-rush-banner"
+              className="mt-1.5 w-[210px] sm:w-[310px] rounded-lg bg-[#15191E]/92 border border-[#FF7465]/75 px-3 py-1.5 shadow-[0_6px_18px_rgba(0,0,0,0.65)]"
+            >
+              <div className="flex items-center justify-between text-xs font-bold uppercase tracking-wider">
+                <span className="text-[#FF7465]">
+                  BOSS RUSH · {Math.min(hud.bossRush.defeatedCount + 1, hud.bossRush.totalBosses)}/{hud.bossRush.totalBosses}
+                </span>
+                <span className="font-mono-num text-[#FFC461]">
+                  {formatBossRushClock(hud.bossRush.elapsedSec)}
+                </span>
+              </div>
+            </div>
+          )}
+
+          {/* Dynamic Mid-Run World Event Banner */}
+          {hud.worldEvent && (
+            <div
+              data-testid="hud-world-event-banner"
+              className="mt-1.5 w-[210px] sm:w-[310px] rounded-lg bg-[#15191E]/92 border border-[#FFC461]/75 px-3 py-1.5 shadow-[0_6px_18px_rgba(0,0,0,0.65)]"
+            >
+              <div className="flex items-center justify-between gap-2 text-xs font-bold uppercase tracking-wider">
+                <span className="text-[#FFC461] truncate">
+                  {isTr ? hud.worldEvent.titleTr : hud.worldEvent.titleEn}
+                </span>
+                {hud.worldEventAngle !== null && hud.worldEventDist !== null && (
+                  <span className="inline-flex items-center gap-1 font-mono-num text-[#66D9C3] shrink-0">
+                    <span
+                      aria-hidden="true"
+                      className="inline-block font-bold"
+                      style={{ transform: `rotate(${hud.worldEventAngle}rad)` }}
+                    >
+                      →
+                    </span>
+                    <span>{Math.round(hud.worldEventDist / 16)}m · {Math.ceil(hud.worldEvent.timeRemaining)}s</span>
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Wave-3: Base Defense Core HP & Siege Wave Banner */}
+          {hud.baseDefense?.active && (
+            <div
+              data-testid="hud-base-defense-banner"
+              className="mt-1.5 w-[220px] sm:w-[320px] rounded-lg bg-[#15191E]/92 border border-[#66D9C3]/75 px-3 py-1.5 shadow-[0_6px_18px_rgba(0,0,0,0.65)]"
+            >
+              <div className="flex items-center justify-between text-xs font-bold uppercase tracking-wider">
+                <span className="text-[#66D9C3]">
+                  {isTr ? 'ÜS ÇEKİRDEĞİ' : 'CORE'} · D{hud.baseDefense.wave}/{hud.baseDefense.totalWaves}
+                </span>
+                <span className="font-mono-num text-[#FFC461]">
+                  {Math.round(hud.baseDefense.coreHp)}/{hud.baseDefense.coreMaxHp} HP · {Math.ceil(hud.baseDefense.waveTimeRemaining)}s
+                </span>
+              </div>
+              <div className="mt-1 h-1.5 w-full overflow-hidden rounded-xs bg-[#20262D]">
+                <div
+                  className="h-full bg-[#66D9C3]"
+                  style={{
+                    width: `${Math.max(0, Math.min(100, (hud.baseDefense.coreHp / Math.max(1, hud.baseDefense.coreMaxHp)) * 100))}%`,
+                  }}
+                />
+              </div>
+            </div>
+          )}
+
+          {/* Wave-3: Weekend Tournament 5-Minute Sprint Countdown */}
+          {hud.tournamentRemainingSec !== null && hud.tournamentRemainingSec !== undefined && (
+            <div
+              data-testid="hud-tournament-banner"
+              className="mt-1.5 w-[210px] sm:w-[310px] rounded-lg bg-[#15191E]/92 border border-[#FFC461]/75 px-3 py-1.5 shadow-[0_6px_18px_rgba(0,0,0,0.65)] flex items-center justify-between text-xs font-bold uppercase tracking-wider"
+            >
+              <span className="text-[#FFC461]">
+                {isTr ? 'KUPA LİGİ' : 'CUP'} · {(hud.tournamentLeague ?? 'bronze').toUpperCase()}
+              </span>
+              <span className="font-mono-num text-[#66D9C3]">
+                {formatTimer(hud.tournamentRemainingSec)}
+              </span>
+            </div>
+          )}
+
+          {/* Wave-3: Live Field Bounty Mini-Contract */}
+          {hud.activeBounty && (
+            <div
+              data-testid="hud-field-bounty-banner"
+              className="mt-1.5 w-[220px] sm:w-[320px] rounded-lg bg-[#15191E]/92 border border-[#FFC461]/60 px-3 py-1.5 shadow-[0_6px_18px_rgba(0,0,0,0.65)]"
+            >
+              <div className="flex items-center justify-between gap-2 text-[11px] font-bold">
+                <span className="text-[#FFC461] truncate">
+                  {isTr ? hud.activeBounty.titleTr : hud.activeBounty.titleEn}
+                </span>
+                <span className="font-mono-num text-[#66D9C3] shrink-0">
+                  {Math.floor(hud.activeBounty.progress)}/{hud.activeBounty.target} · {Math.ceil(hud.activeBounty.timeRemaining)}s
+                </span>
+              </div>
+            </div>
+          )}
+
+          {/* Wave-3: Co-Op Live Squad Status Strip */}
+          {hud.coopRoomCode && (
+            <div
+              data-testid="hud-coop-banner"
+              className="mt-1.5 w-[220px] sm:w-[320px] rounded-lg bg-[#15191E]/92 border border-[#66D9C3]/65 px-3 py-1.5 text-[11px] font-bold flex items-center justify-between gap-2"
+            >
+              <span className="text-[#66D9C3]">
+                CO-OP {hud.coopRoomCode} · {hud.coopTeammateCount + 1} Avcı
+              </span>
+              {hud.coopDownedRemaining > 0 ? (
+                <span className="text-[#FF7465] font-mono-num">
+                  YERE DÜŞTÜN ({hud.coopDownedRemaining}s)
+                </span>
+              ) : (
+                <span className="text-[#FFC461] font-mono-num">
+                  Sinerji +%{hud.coopSynergyPct}
+                </span>
+              )}
+            </div>
+          )}
+
+          {/* Live Ghost Pace Delta */}
+          {hud.ghostPaceDelta !== null && hud.ghostName && (
+            <div
+              data-testid="hud-ghost-pace"
+              className="mt-1 px-2.5 py-1 rounded bg-[#15191E]/85 border border-[#F4EFE6]/12 text-[11px] font-bold flex items-center gap-2"
+            >
+              <span className="text-[#B6B0A4] truncate max-w-[120px]">{hud.ghostName}</span>
+              <span
+                className={`font-mono-num ${
+                  hud.ghostPaceDelta >= 0 ? 'text-[#66D9C3]' : 'text-[#FF7465]'
+                }`}
+              >
+                {hud.ghostPaceDelta >= 0 ? `+${hud.ghostPaceDelta}` : hud.ghostPaceDelta}{' '}
+                {hud.ghostPaceDelta >= 0 ? (isTr ? 'Önde' : 'Ahead') : isTr ? 'Geride' : 'Behind'}
+              </span>
+            </div>
+          )}
+
           {/* Periodic Zombie Horde Warning / Active Surge Banner (desktop/tablet; compact live counter covers mobile cleanly) */}
           {(hud.hordeEvent.phase === 'warning' || hud.hordeEvent.phase === 'active') && (
             <div
@@ -775,6 +937,23 @@ export function GameHUD({
                   />
                 );
               }
+              if (b.kind === 'core' || b.kind === 'tower' || b.kind === 'teammate' || b.kind === 'coop_drop') {
+                return (
+                  <div
+                    key={idx}
+                    style={posStyle}
+                    className={`absolute -translate-x-1/2 -translate-y-1/2 rounded-full ${
+                      b.kind === 'core'
+                        ? 'w-3 h-3 bg-[#66D9C3] ring-2 ring-[#FFC461]'
+                        : b.kind === 'tower'
+                          ? 'w-2 h-2 bg-[#FFC461]'
+                          : b.kind === 'teammate'
+                            ? 'w-2.5 h-2.5 bg-[#66D9C3] ring-1 ring-[#F4EFE6]'
+                            : 'w-2 h-2 bg-[#FFC461] ring-1 ring-[#66D9C3]'
+                    }`}
+                  />
+                );
+              }
               if (b.kind === 'generator') {
                 return (
                   <div
@@ -808,6 +987,17 @@ export function GameHUD({
                     key={idx}
                     style={posStyle}
                     className="absolute -translate-x-1/2 -translate-y-1/2 w-1.5 h-1.5 rotate-45 bg-[#7BE8FF]"
+                  />
+                );
+              }
+              if (b.kind === 'airdrop' || b.kind === 'convoy') {
+                return (
+                  <div
+                    key={idx}
+                    style={posStyle}
+                    className={`absolute -translate-x-1/2 -translate-y-1/2 w-3 h-3 rounded-xs border border-[#F4EFE6] ${
+                      b.kind === 'airdrop' ? 'bg-[#FFC461]' : 'bg-[#66D9C3]'
+                    }`}
                   />
                 );
               }
@@ -1140,7 +1330,9 @@ export function GameHUD({
                 />
               </div>
               <div className="mt-1 flex items-center justify-between text-xs text-[#B6B0A4]">
-                <span className="hidden sm:inline">{t.driveHint}</span>
+                <span className="hidden sm:inline truncate">
+                  {VEHICLE_TURRET_MODULES[hud.vehicleTurretModule ?? 'minigun']?.nameTr ?? t.driveHint}
+                </span>
                 <span className="font-mono-num font-bold text-[#FFC461] ml-auto">
                   {hud.vehicleSpeedKmh} km/h
                 </span>
@@ -1148,18 +1340,46 @@ export function GameHUD({
             </div>
           )}
 
-          <button
-            type="button"
-            tabIndex={-1}
-            data-testid="toggle-vehicle"
-            onClick={(e) => {
-              e.currentTarget.blur();
-              onToggleVehicle();
-            }}
-            className="min-h-[44px] px-4 sm:px-5 py-2 rounded-lg bg-[#FFC461] hover:bg-[#ffd080] active:scale-[0.98] border border-[#ffe4ad] text-[#15191E] font-display text-base sm:text-lg font-extrabold tracking-wider uppercase shadow-[0_8px_22px_rgba(0,0,0,0.68)] transition-colors cursor-pointer whitespace-nowrap"
-          >
-            {hud.inVehicle ? t.exitVehicle : t.enterVehicle}
-          </button>
+          <div className="flex items-center gap-2">
+            {hud.inVehicle && onTriggerVehicleNitro && hud.vehicleNitro && (
+              <button
+                type="button"
+                tabIndex={-1}
+                disabled={!hud.vehicleNitro.ready}
+                data-testid="hud-vehicle-nitro-btn"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  onTriggerVehicleNitro();
+                }}
+                className={`min-h-[44px] px-4 py-2 rounded-lg border font-display text-sm sm:text-base font-extrabold tracking-wider uppercase transition-colors whitespace-nowrap ${
+                  hud.vehicleNitro.activeRemaining > 0
+                    ? 'bg-[#7BE8FF]/25 border-[#7BE8FF] text-[#7BE8FF]'
+                    : hud.vehicleNitro.ready
+                      ? 'bg-[#66D9C3] hover:brightness-105 border-[#a5f5e5] text-[#15191E] cursor-pointer'
+                      : 'bg-[#15191E]/90 border-[#F4EFE6]/16 text-[#B6B0A4] cursor-not-allowed'
+                }`}
+              >
+                {hud.vehicleNitro.activeRemaining > 0
+                  ? `NİTRO ${hud.vehicleNitro.activeRemaining.toFixed(1)}s`
+                  : hud.vehicleNitro.ready
+                    ? 'NİTRO [Shift]'
+                    : `NİTRO ${Math.ceil(hud.vehicleNitro.cooldownRemaining)}s`}
+              </button>
+            )}
+
+            <button
+              type="button"
+              tabIndex={-1}
+              data-testid="toggle-vehicle"
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onToggleVehicle();
+              }}
+              className="min-h-[44px] px-4 sm:px-5 py-2 rounded-lg bg-[#FFC461] hover:bg-[#ffd080] active:scale-[0.98] border border-[#ffe4ad] text-[#15191E] font-display text-base sm:text-lg font-extrabold tracking-wider uppercase shadow-[0_8px_22px_rgba(0,0,0,0.68)] transition-colors cursor-pointer whitespace-nowrap"
+            >
+              {hud.inVehicle ? t.exitVehicle : t.enterVehicle}
+            </button>
+          </div>
         </div>
       ) : !hud.houseInterior && (hud.nearSafeHouse || hud.isRestingOnRoof) ? (
         <div className="pointer-events-auto absolute bottom-[104px] md:bottom-6 short:bottom-[86px] left-1/2 -translate-x-1/2 flex flex-col items-center gap-1.5 z-20">
@@ -1272,9 +1492,173 @@ export function GameHUD({
         </div>
 
         <div className="ml-auto flex flex-col items-end gap-1.5 sm:gap-2 pointer-events-auto">
-          {/* Active Hunter Ultimate Skill [Q] & Deployable Tactical Traps [G/V] */}
+          {/* Wave-3: Base Defense 4-Tower Build & Repair Bar (only in Base Defense mode) */}
+          {hud.baseDefense?.active && onPlaceDefenseTower && (
+            <div className="flex flex-wrap items-center justify-end gap-1" data-testid="hud-tower-build-bar">
+              {DEFENSE_TOWER_ORDER.map((kind) => {
+                const spec = DEFENSE_TOWER_SPECS[kind];
+                const affordable = hud.materials >= spec.costMaterials && hud.coins >= spec.costCoins;
+                return (
+                  <button
+                    key={kind}
+                    type="button"
+                    tabIndex={-1}
+                    disabled={!affordable}
+                    onClick={(e) => {
+                      e.currentTarget.blur();
+                      onPlaceDefenseTower(kind);
+                    }}
+                    className={`min-h-[40px] px-2.5 rounded-lg border text-[11px] font-bold whitespace-nowrap transition-colors ${
+                      affordable
+                        ? 'bg-[#20262D]/95 border-[#66D9C3]/60 text-[#F4EFE6] hover:border-[#FFC461] cursor-pointer'
+                        : 'bg-[#15191E]/80 border-[#F4EFE6]/10 text-[#B6B0A4]/50 cursor-not-allowed'
+                    }`}
+                  >
+                    {spec.nameTr} ({spec.costMaterials}M·{spec.costCoins}C)
+                  </button>
+                );
+              })}
+              {onRepairDefenseAsset && (
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    onRepairDefenseAsset();
+                  }}
+                  className="min-h-[40px] px-2.5 rounded-lg border border-[#FFC461]/70 bg-[#20262D]/95 text-[11px] font-extrabold text-[#FFC461] cursor-pointer"
+                >
+                  {isTr ? 'Onar [R]' : 'Repair [R]'}
+                </button>
+              )}
+            </div>
+          )}
+
+          {/* Wave-3: Quick Swap [Tab], Dual Wield [X], Co-Op Actions & Photo/Replay [P] */}
+          <div className="flex flex-wrap items-center justify-end gap-1.5">
+            {hud.secondaryWeaponId && onSwapQuickWeapon && !hud.inVehicle && (
+              <button
+                type="button"
+                tabIndex={-1}
+                data-testid="hud-quick-swap-btn"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  onSwapQuickWeapon();
+                }}
+                className="min-h-[40px] px-2.5 rounded-lg border border-[#FFC461]/55 bg-[#20262D]/90 text-[11px] font-bold text-[#FFC461] cursor-pointer"
+              >
+                {isTr ? 'Değiştir [Tab]' : 'Swap [Tab]'}
+              </button>
+            )}
+            {hud.secondaryWeaponId && onToggleDualWield && !hud.inVehicle && (
+              <button
+                type="button"
+                tabIndex={-1}
+                data-testid="hud-dual-wield-btn"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  onToggleDualWield();
+                }}
+                className={`min-h-[40px] px-2.5 rounded-lg border text-[11px] font-bold cursor-pointer ${
+                  hud.dualWieldActive
+                    ? 'border-[#66D9C3] bg-[#1C3332] text-[#66D9C3]'
+                    : 'border-[#F4EFE6]/18 bg-[#20262D]/90 text-[#F4EFE6]'
+                }`}
+              >
+                {hud.dualWieldActive ? '2× İKİLİ [X]' : 'İkili [X]'}
+              </button>
+            )}
+            {hud.coopRoomCode && hud.coopCanReviveTeammate && onCoopRevive && (
+              <button
+                type="button"
+                tabIndex={-1}
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  onCoopRevive();
+                }}
+                className="min-h-[40px] px-3 rounded-lg border border-[#66D9C3] bg-[#66D9C3] text-[11px] font-extrabold text-[#15191E] cursor-pointer"
+              >
+                {isTr ? 'ARKADAŞI KALDIR [E]' : 'REVIVE [E]'}
+              </button>
+            )}
+            {hud.coopRoomCode && onCoopDropSupply && (
+              <button
+                type="button"
+                tabIndex={-1}
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  onCoopDropSupply();
+                }}
+                className="min-h-[40px] px-2.5 rounded-lg border border-[#FFC461]/60 bg-[#20262D]/90 text-[11px] font-bold text-[#FFC461] cursor-pointer"
+              >
+                {isTr ? 'İkmal Bırak [H]' : 'Drop Supply [H]'}
+              </button>
+            )}
+            {onOpenPhotoReplay && (
+              <button
+                type="button"
+                tabIndex={-1}
+                data-testid="hud-photo-replay-btn"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  onOpenPhotoReplay();
+                }}
+                className="min-h-[40px] px-2.5 rounded-lg border border-[#F4EFE6]/20 bg-[#20262D]/90 text-[11px] font-bold text-[#F4EFE6] hover:border-[#66D9C3] cursor-pointer"
+              >
+                {isTr ? 'Tekrar / Foto [P]' : 'Replay / Photo [P]'}
+              </button>
+            )}
+          </div>
+
+          {/* Dash [Shift], Melee [F], Active Hunter Ultimate Skill [Q] & Deployable Tactical Traps [G/V] */}
           {!hud.isRestingOnRoof && (
-            <div className="flex items-center justify-end gap-1.5">
+            <div className="flex flex-wrap items-center justify-end gap-1.5">
+              {onTriggerDash && hud.dash && !hud.inVehicle && (
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  disabled={!hud.dash.ready}
+                  data-testid="hud-dash-btn"
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    onTriggerDash();
+                  }}
+                  className={`min-h-[44px] px-2.5 rounded-lg border text-xs font-bold tracking-wide inline-flex items-center gap-1 whitespace-nowrap transition-colors ${
+                    hud.dash.ready
+                      ? 'bg-[#20262D]/92 border-[#66D9C3]/70 text-[#66D9C3] hover:bg-[#29323B] active:scale-95 cursor-pointer'
+                      : 'bg-[#15191E]/85 border-[#F4EFE6]/12 text-[#B6B0A4] cursor-not-allowed'
+                  }`}
+                >
+                  <span>{isTr ? 'Kaçın' : 'Dash'}</span>
+                  <span className="font-mono-num">
+                    {hud.dash.ready ? '[Shift]' : `${hud.dash.cooldownRemaining.toFixed(1)}s`}
+                  </span>
+                </button>
+              )}
+
+              {onTriggerMelee && hud.melee && !hud.inVehicle && (
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  disabled={!hud.melee.ready}
+                  data-testid="hud-melee-btn"
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    onTriggerMelee();
+                  }}
+                  className={`min-h-[44px] px-2.5 rounded-lg border text-xs font-bold tracking-wide inline-flex items-center gap-1 whitespace-nowrap transition-colors ${
+                    hud.melee.ready
+                      ? 'bg-[#20262D]/92 border-[#FFC461]/70 text-[#FFC461] hover:bg-[#29323B] active:scale-95 cursor-pointer'
+                      : 'bg-[#15191E]/85 border-[#F4EFE6]/12 text-[#B6B0A4] cursor-not-allowed'
+                  }`}
+                >
+                  <span>{isTr ? 'Darbe' : 'Melee'}</span>
+                  <span className="font-mono-num">
+                    {hud.melee.ready ? '[F]' : `${hud.melee.cooldownRemaining.toFixed(1)}s`}
+                  </span>
+                </button>
+              )}
+
               {onActivateSkill && hud.activeSkill && (() => {
                 const skillSpec = getHunterActiveSkill(hud.hunterId);
                 const ready = hud.activeSkill.ready;

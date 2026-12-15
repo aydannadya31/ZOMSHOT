@@ -7,6 +7,9 @@ import type {
   WeaponLevelsMap,
   ZombieInspectionSession,
 } from './arsenal';
+import type { BossRushState } from './bossRush';
+import type { GhostRunRecord } from './clansAndGhosts';
+import type { DashRuntimeState, MeleeRuntimeState } from './combatActions';
 import type { ContinuousMissionState } from './continuousMissions';
 import type { ExtractionState, GameModeId } from './extractionMode';
 import type { HordeAlertToast, HordeHudState, HordeRewardToast } from './hordeEvent';
@@ -15,6 +18,12 @@ import type { RoguelikePerkId, RoguelikePerkSpec, RoguelikePerkStacks } from './
 import type { TacticalTrapKind } from './tacticalDefense';
 import type { WeaponAttachmentId, WeaponElementId } from './weaponMods';
 import type { WeatherRuntimeState } from './weatherSystem';
+import type { ActiveWorldEvent } from './worldEvents';
+import type { BaseDefenseState } from './baseDefense';
+import type { CurseModifierId } from './curseModifiers';
+import type { ActiveFieldBounty } from './fieldBounties';
+import type { LeagueTierId } from './tournamentCup';
+import type { VehicleNitroState, VehicleTurretModuleId } from './vehicleTurrets';
 
 export type GamePhase = 'title' | 'playing' | 'time_freeze' | 'shop' | 'paused' | 'gameover';
 
@@ -462,7 +471,13 @@ export interface MinimapBlip {
     | 'generator'
     | 'helipad'
     | 'ally'
-    | 'trap';
+    | 'trap'
+    | 'airdrop'
+    | 'convoy'
+    | 'core'
+    | 'tower'
+    | 'teammate'
+    | 'coop_drop';
 }
 
 export interface HudSnapshot {
@@ -575,6 +590,36 @@ export interface HudSnapshot {
   weather: WeatherRuntimeState;
   weeklyChallengeTitle: string | null;
   weeklyChallengeWeekId: string | null;
+  // Wave-2 expansion HUD fields
+  dash: DashRuntimeState;
+  melee: MeleeRuntimeState;
+  worldEvent: ActiveWorldEvent | null;
+  worldEventAngle: number | null;
+  worldEventDist: number | null;
+  bossRush: BossRushState;
+  ghostPaceDelta: number | null;
+  ghostName: string | null;
+  bossCores: number;
+  weaponEvolved: boolean;
+  hideoutDamageBonusPct: number;
+  // Wave-3 expansion HUD fields
+  secondaryWeaponId: WeaponId | null;
+  dualWieldActive: boolean;
+  canDualWield: boolean;
+  activeCurses: CurseModifierId[];
+  curseScoreMult: number;
+  baseDefense: BaseDefenseState;
+  activeBounty: ActiveFieldBounty | null;
+  vehicleTurretModule: VehicleTurretModuleId;
+  vehicleNitro: VehicleNitroState;
+  tournamentRemainingSec: number | null;
+  tournamentLeague: LeagueTierId | null;
+  coopRoomCode: string | null;
+  coopTeammateCount: number;
+  coopSynergyPct: number;
+  coopDownedRemaining: number;
+  coopCanReviveTeammate: boolean;
+  replayFrameCount: number;
 }
 
 export interface RunSummary {
@@ -589,4 +634,13 @@ export interface RunSummary {
   extractedVictory?: boolean;
   weeklyChallengeWeekId?: string | null;
   perksPicked?: RoguelikePerkId[];
+  bossRushVictory?: boolean;
+  bossRushElapsedSec?: number;
+  bossCoresEarned?: number;
+  seasonXpEarned?: number;
+  ghostRecord?: GhostRunRecord | null;
+  baseDefenseVictory?: boolean;
+  tournamentCupId?: string | null;
+  tournamentLeague?: LeagueTierId | null;
+  curseScoreMult?: number;
 }

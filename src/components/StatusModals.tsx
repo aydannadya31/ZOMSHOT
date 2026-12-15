@@ -232,6 +232,8 @@ interface GameOverModalProps {
   t: Translations;
   onOpenAccountLevel: () => void;
   onOpenMarket: () => void;
+  onDownloadSummaryCard?: () => void;
+  onOpenPhotoReplay?: () => void;
   onRestart: () => void;
   onTitle: () => void;
 }
@@ -243,6 +245,8 @@ export function GameOverModal({
   t,
   onOpenAccountLevel,
   onOpenMarket,
+  onDownloadSummaryCard,
+  onOpenPhotoReplay,
   onRestart,
   onTitle,
 }: GameOverModalProps) {
@@ -264,37 +268,82 @@ export function GameOverModal({
         ref={dialogRef}
         tabIndex={-1}
         className={`w-full max-w-md bg-[#15191E] border rounded-lg p-6 shadow-[0_24px_56px_rgba(0,0,0,0.9)] outline-none ${
-          summary.extractedVictory ? 'border-[#66D9C3]/65' : 'border-[#FF7465]/45'
+          summary.extractedVictory || summary.bossRushVictory || summary.baseDefenseVictory || summary.gameMode === 'tournament'
+            ? 'border-[#66D9C3]/65'
+            : 'border-[#FF7465]/45'
         }`}
       >
         <div
           className={`text-xs font-semibold uppercase tracking-widest ${
-            summary.extractedVictory ? 'text-[#66D9C3]' : 'text-[#FF7465]'
+            summary.extractedVictory || summary.bossRushVictory || summary.baseDefenseVictory || summary.gameMode === 'tournament'
+              ? 'text-[#66D9C3]'
+              : 'text-[#FF7465]'
           }`}
         >
-          {summary.extractedVictory
+          {summary.baseDefenseVictory
             ? isTr
-              ? `TAHLİYE BAŞARILI · +25 TL · ${t.roundLabel} ${summary.round}`
-              : `EXTRACTION COMPLETE · +25 TL · ${t.roundLabel} ${summary.round}`
-            : `${t.allLivesLost} · ${t.roundLabel} ${summary.round}`}
+              ? 'ÜS SAVUNMA 10/10 ZAFERİ · +50 TL · +3 ÇEKİRDEK'
+              : 'BASE DEFENSE 10/10 VICTORY · +50 TL · +3 CORES'
+            : summary.gameMode === 'tournament'
+              ? isTr
+                ? `HAFTA SONU KUPASI (${summary.tournamentCupId ?? ''}) · LİG: ${(summary.tournamentLeague ?? 'bronze').toUpperCase()}`
+                : `WEEKEND CUP (${summary.tournamentCupId ?? ''}) · LEAGUE: ${(summary.tournamentLeague ?? 'bronze').toUpperCase()}`
+              : summary.bossRushVictory
+                ? isTr
+                  ? `BOSS RUSH 11/11 TAMAMLANDI · +40 TL · +3 ÇEKİRDEK`
+                  : `BOSS RUSH 11/11 CLEARED · +40 TL · +3 CORES`
+                : summary.extractedVictory
+                  ? isTr
+                    ? `TAHLİYE BAŞARILI · +25 TL · ${t.roundLabel} ${summary.round}`
+                    : `EXTRACTION COMPLETE · +25 TL · ${t.roundLabel} ${summary.round}`
+                  : `${t.allLivesLost} · ${t.roundLabel} ${summary.round}`}
         </div>
         <h2
           id="gameover-heading"
           className="font-display text-4xl font-bold tracking-wide text-[#F4EFE6] mt-1"
         >
-          {summary.extractedVictory
+          {summary.baseDefenseVictory
             ? isTr
-              ? 'HELİKOPTER TAHLİYESİ!'
-              : 'EXTRACTION VICTORY!'
-            : t.gameOverTitle}
+              ? 'KALE KURTARILDI!'
+              : 'FORTRESS SAVED!'
+            : summary.gameMode === 'tournament'
+              ? isTr
+                ? 'TURNUVA TAMAMLANDI!'
+                : 'TOURNAMENT COMPLETE!'
+              : summary.bossRushVictory
+                ? isTr
+                  ? 'BOSS RUSH ŞAMPİYONU!'
+                  : 'BOSS RUSH CHAMPION!'
+                : summary.extractedVictory
+                  ? isTr
+                    ? 'HELİKOPTER TAHLİYESİ!'
+                    : 'EXTRACTION VICTORY!'
+                  : t.gameOverTitle}
         </h2>
         <p className="mt-1 text-xs text-[#B6B0A4]">
-          {summary.extractedVictory
+          {summary.baseDefenseVictory
             ? isTr
-              ? 'Tüm jeneratörler çalıştırıldı ve heliped savunuldu. Ekstra Coin, Puan ve +25 TL hesabına eklendi!'
-              : 'All generators powered and helipad defended. Bonus Coins, Score, and +25 TL credited!'
-            : t.gameOverDesc}
+              ? 'Ana Jeneratör 10 kuşatma dalgasına dayandı! +50 TL, +3 Patron Çekirdeği ve +4500 Skor eklendi.'
+              : 'Core Generator survived all 10 siege waves! +50 TL, +3 Boss Cores, and +4500 Score credited.'
+            : summary.gameMode === 'tournament'
+              ? isTr
+                ? '5 dakikalık sabit-seed kupa skorun Hafta Sonu Ligine kaydedildi!'
+                : 'Your 5-minute fixed-seed cup run has been submitted to the Weekend League!'
+              : summary.bossRushVictory
+                ? isTr
+                  ? `11 biyom patronunun tamamı ${summary.bossRushElapsedSec ?? 0} sn içinde devrildi!`
+                  : `All 11 biome bosses defeated in ${summary.bossRushElapsedSec ?? 0}s!`
+                : summary.extractedVictory
+                  ? isTr
+                    ? 'Tüm jeneratörler çalıştırıldı ve heliped savunuldu. Ekstra Coin, Puan ve +25 TL hesabına eklendi!'
+                    : 'All generators powered and helipad defended. Bonus Coins, Score, and +25 TL credited!'
+                  : t.gameOverDesc}
         </p>
+        {summary.curseScoreMult && summary.curseScoreMult > 1 && (
+          <p className="mt-1 text-xs font-bold text-[#FF7465]">
+            {isTr ? `Aktif Lanet Skor Çarpanı: ${summary.curseScoreMult.toFixed(2)}×` : `Active Curse Multiplier: ${summary.curseScoreMult.toFixed(2)}×`}
+          </p>
+        )}
         {summary.isNewBest && (
           <p className="mt-1 text-sm font-semibold text-[#FFC461]">{t.newRecord}</p>
         )}
@@ -375,6 +424,32 @@ export function GameOverModal({
             </span>
           )}
         </button>
+
+        {onDownloadSummaryCard && (
+          <button
+            type="button"
+            data-testid="gameover-download-card-btn"
+            onClick={onDownloadSummaryCard}
+            className="mt-2.5 w-full min-h-[44px] px-4 py-2 rounded-md border bg-[#20262D] hover:bg-[#2A323B] border-[#FFC461]/45 text-[#FFC461] text-xs sm:text-sm font-bold inline-flex items-center justify-between gap-2 cursor-pointer transition-colors"
+          >
+            <span>{isTr ? 'Tur Özet Kartını İndir (PNG)' : 'Download Run Summary Card (PNG)'}</span>
+            <span className="font-mono-num text-xs text-[#66D9C3]">
+              +{summary.seasonXpEarned ?? 0} XP
+            </span>
+          </button>
+        )}
+
+        {onOpenPhotoReplay && (
+          <button
+            type="button"
+            data-testid="gameover-watch-replay-btn"
+            onClick={onOpenPhotoReplay}
+            className="mt-2.5 w-full min-h-[44px] px-4 py-2 rounded-md border bg-[#20262D] hover:bg-[#2A323B] border-[#66D9C3]/55 text-[#66D9C3] text-xs sm:text-sm font-bold inline-flex items-center justify-between gap-2 cursor-pointer transition-colors"
+          >
+            <span>{isTr ? 'Son 15sn Ağır Çekim Tekrarı İzle & Fotoğraf Çek' : 'Watch Last 15s Slow-Mo Replay & Photo Mode'}</span>
+            <span className="font-mono-num text-xs text-[#FFC461]">0.25×</span>
+          </button>
+        )}
 
         <div className="mt-4 flex flex-col sm:flex-row gap-2.5">
           <button

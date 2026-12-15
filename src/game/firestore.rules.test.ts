@@ -275,3 +275,76 @@ test('Firestore blueprint and security rules validate WeeklyChallengeEntry and w
   assert.match(rules, /allow\s+list\s*:\s*if\s+isValidWeekId\(weekId\)\s*&&\s*request\.query\.limit\s*!=\s*null\s*&&\s*request\.query\.limit\s*<=\s*50/);
 });
 
+test('Firestore blueprint and security rules validate Wave-2 ClanDocument, ClanMember, and GhostRunEntry schemas', () => {
+  const bp = JSON.parse(fs.readFileSync(BLUEPRINT_PATH, 'utf8'));
+  assert.ok(bp.entities?.ClanDocument, 'ClanDocument schema must exist in blueprint');
+  assert.ok(bp.entities?.ClanMember, 'ClanMember schema must exist in blueprint');
+  assert.ok(bp.entities?.GhostRunEntry, 'GhostRunEntry schema must exist in blueprint');
+  assert.ok(bp.firestore?.['/clans/{clanId}'], '/clans/{clanId} path must be documented');
+  assert.ok(
+    bp.firestore?.['/clans/{clanId}/members/{userId}'],
+    '/clans/{clanId}/members/{userId} path must be documented'
+  );
+  assert.ok(bp.firestore?.['/ghostRuns/{userId}'], '/ghostRuns/{userId} path must be documented');
+
+  // Ensure PII (email) is never stored in public clan or ghost run documents
+  assert.equal(bp.entities.ClanDocument.properties.email, undefined);
+  assert.equal(bp.entities.ClanMember.properties.email, undefined);
+  assert.equal(bp.entities.GhostRunEntry.properties.email, undefined);
+
+  const rules = fs.readFileSync(RULES_PATH, 'utf8');
+  assert.match(rules, /function\s+isValidClanId/);
+  assert.match(rules, /function\s+isValidClanDocument/);
+  assert.match(rules, /function\s+isValidClanMember/);
+  assert.match(rules, /function\s+isValidGhostRun/);
+  assert.match(rules, /match\s+\/clans\/\{clanId\}/);
+  assert.match(rules, /match\s+\/members\/\{userId\}/);
+  assert.match(rules, /match\s+\/ghostRuns\/\{userId\}/);
+});
+
+test('Firestore blueprint and security rules validate Wave-3 Co-Op rooms, Workshop maps, and Tournament standings', () => {
+  const bp = JSON.parse(fs.readFileSync(BLUEPRINT_PATH, 'utf8'));
+  assert.ok(bp.entities?.CoopRoom, 'CoopRoom schema must exist in blueprint');
+  assert.ok(bp.entities?.CoopPlayer, 'CoopPlayer schema must exist in blueprint');
+  assert.ok(bp.entities?.CoopSupplyDrop, 'CoopSupplyDrop schema must exist in blueprint');
+  assert.ok(bp.entities?.WorkshopMap, 'WorkshopMap schema must exist in blueprint');
+  assert.ok(bp.entities?.TournamentEntry, 'TournamentEntry schema must exist in blueprint');
+
+  assert.ok(bp.firestore?.['/coopRooms/{roomId}'], '/coopRooms/{roomId} path must be documented');
+  assert.ok(
+    bp.firestore?.['/coopRooms/{roomId}/players/{userId}'],
+    '/coopRooms/{roomId}/players/{userId} path must be documented'
+  );
+  assert.ok(
+    bp.firestore?.['/coopRooms/{roomId}/drops/{dropId}'],
+    '/coopRooms/{roomId}/drops/{dropId} path must be documented'
+  );
+  assert.ok(
+    bp.firestore?.['/workshopMaps/{mapCode}'],
+    '/workshopMaps/{mapCode} path must be documented'
+  );
+  assert.ok(
+    bp.firestore?.['/tournaments/{cupId}/entries/{userId}'],
+    '/tournaments/{cupId}/entries/{userId} path must be documented'
+  );
+
+  // Ensure PII (email) is never stored in public Wave-3 collections
+  assert.equal(bp.entities.CoopRoom.properties.email, undefined);
+  assert.equal(bp.entities.CoopPlayer.properties.email, undefined);
+  assert.equal(bp.entities.CoopSupplyDrop.properties.email, undefined);
+  assert.equal(bp.entities.WorkshopMap.properties.email, undefined);
+  assert.equal(bp.entities.TournamentEntry.properties.email, undefined);
+
+  const rules = fs.readFileSync(RULES_PATH, 'utf8');
+  assert.match(rules, /function\s+isValidRoomCode/);
+  assert.match(rules, /function\s+isValidCoopRoom/);
+  assert.match(rules, /function\s+isValidCoopPlayer/);
+  assert.match(rules, /function\s+isValidCoopSupplyDrop/);
+  assert.match(rules, /function\s+isValidWorkshopMap/);
+  assert.match(rules, /function\s+isValidTournamentEntry/);
+  assert.match(rules, /match\s+\/coopRooms\/\{roomId\}/);
+  assert.match(rules, /match\s+\/players\/\{userId\}/);
+  assert.match(rules, /match\s+\/drops\/\{dropId\}/);
+  assert.match(rules, /match\s+\/workshopMaps\/\{mapCode\}/);
+  assert.match(rules, /match\s+\/tournaments\/\{cupId\}\/entries\/\{userId\}/);
+});

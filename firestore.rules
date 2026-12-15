@@ -751,5 +751,583 @@ service cloud.firestore {
         ]);
       allow delete: if isValidWeekId(weekId) && isValidId(userId) && isGoogleVerifiedOwner(userId);
     }
+
+    function isValidClanId(clanId) {
+      return clanId is string && clanId.size() >= 7 && clanId.size() <= 10 &&
+        clanId.matches('^clan_[a-z0-9]{2,5}$');
+    }
+
+    function isValidClanDocument(data, clanId) {
+      return data.keys().hasOnly([
+          'id',
+          'name',
+          'tag',
+          'ownerUid',
+          'ownerName',
+          'memberCount',
+          'weeklyKills',
+          'weeklyExtractions',
+          'totalScore',
+          'weeklyGoalKills',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasAll([
+          'id',
+          'name',
+          'tag',
+          'ownerUid',
+          'ownerName',
+          'memberCount',
+          'weeklyKills',
+          'weeklyExtractions',
+          'totalScore',
+          'weeklyGoalKills',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.id is string && data.id == clanId &&
+        data.name is string && data.name.size() >= 3 && data.name.size() <= 28 &&
+        data.tag is string && data.tag.size() >= 2 && data.tag.size() <= 5 &&
+        data.tag.matches('^[A-Z0-9]{2,5}$') &&
+        isValidId(data.ownerUid) &&
+        data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 100 &&
+        data.memberCount is number && data.memberCount >= 1 && data.memberCount <= 500 &&
+        data.weeklyKills is number && data.weeklyKills >= 0 && data.weeklyKills <= 100000000 &&
+        data.weeklyExtractions is number && data.weeklyExtractions >= 0 && data.weeklyExtractions <= 1000000 &&
+        data.totalScore is number && data.totalScore >= 0 && data.totalScore <= 10000000000 &&
+        data.weeklyGoalKills is number && data.weeklyGoalKills >= 100 && data.weeklyGoalKills <= 1000000 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidClanMember(data, clanId, userId) {
+      return data.keys().hasOnly([
+          'uid',
+          'clanId',
+          'displayName',
+          'role',
+          'contributedKills',
+          'contributedScore',
+          'joinedAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasAll([
+          'uid',
+          'clanId',
+          'displayName',
+          'role',
+          'contributedKills',
+          'contributedScore',
+          'joinedAt',
+          'updatedAt'
+        ]) &&
+        data.uid is string && data.uid == userId &&
+        data.clanId is string && data.clanId == clanId &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+        data.role is string && data.role in ['owner', 'member'] &&
+        data.contributedKills is number && data.contributedKills >= 0 && data.contributedKills <= 10000000 &&
+        data.contributedScore is number && data.contributedScore >= 0 && data.contributedScore <= 1000000000 &&
+        data.joinedAt is timestamp &&
+        data.updatedAt is timestamp &&
+        data.updatedAt == request.time;
+    }
+
+    match /clans/{clanId} {
+      allow get: if isValidClanId(clanId);
+      allow list: if request.query.limit != null && request.query.limit <= 50;
+      allow create: if isValidClanId(clanId) &&
+        isGoogleUser() &&
+        isValidClanDocument(request.resource.data, clanId) &&
+        request.resource.data.ownerUid == request.auth.uid &&
+        request.resource.data.memberCount == 1 &&
+        request.resource.data.createdAt == request.time;
+      allow update: if isValidClanId(clanId) &&
+        isGoogleUser() &&
+        isValidClanDocument(request.resource.data, clanId) &&
+        request.resource.data.id == resource.data.id &&
+        request.resource.data.name == resource.data.name &&
+        request.resource.data.tag == resource.data.tag &&
+        request.resource.data.ownerUid == resource.data.ownerUid &&
+        request.resource.data.ownerName == resource.data.ownerName &&
+        request.resource.data.weeklyGoalKills == resource.data.weeklyGoalKills &&
+        request.resource.data.createdAt == resource.data.createdAt &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'memberCount',
+          'weeklyKills',
+          'weeklyExtractions',
+          'totalScore',
+          'updatedAt'
+        ]) &&
+        (request.auth.uid == resource.data.ownerUid ||
+          exists(/databases/$(database)/documents/clans/$(clanId)/members/$(request.auth.uid)));
+      allow delete: if isValidClanId(clanId) && isGoogleVerifiedOwner(resource.data.ownerUid);
+
+      match /members/{userId} {
+        allow get: if isValidClanId(clanId) &&
+          isValidId(userId) &&
+          exists(/databases/$(database)/documents/clans/$(clanId));
+        allow list: if isValidClanId(clanId) &&
+          exists(/databases/$(database)/documents/clans/$(clanId)) &&
+          request.query.limit != null && request.query.limit <= 50;
+        allow create: if isValidClanId(clanId) &&
+          isValidId(userId) &&
+          isGoogleVerifiedOwner(userId) &&
+          exists(/databases/$(database)/documents/clans/$(clanId)) &&
+          isValidClanMember(request.resource.data, clanId, userId) &&
+          request.resource.data.joinedAt == request.time &&
+          (request.resource.data.role == 'member' ||
+            get(/databases/$(database)/documents/clans/$(clanId)).data.ownerUid == userId);
+        allow update: if isValidClanId(clanId) &&
+          isValidId(userId) &&
+          isGoogleVerifiedOwner(userId) &&
+          exists(/databases/$(database)/documents/clans/$(clanId)) &&
+          isValidClanMember(request.resource.data, clanId, userId) &&
+          request.resource.data.uid == resource.data.uid &&
+          request.resource.data.clanId == resource.data.clanId &&
+          request.resource.data.role == resource.data.role &&
+          request.resource.data.joinedAt == resource.data.joinedAt &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'displayName',
+            'contributedKills',
+            'contributedScore',
+            'updatedAt'
+          ]);
+        allow delete: if isValidClanId(clanId) && isValidId(userId) && isGoogleVerifiedOwner(userId);
+      }
+    }
+
+    function isValidGhostRun(data, userId) {
+      return data.keys().hasOnly([
+          'uid',
+          'displayName',
+          'hunterId',
+          'mapId',
+          'finalScore',
+          'finalKills',
+          'finalRound',
+          'durationSec',
+          'checkpoints',
+          'updatedAt'
+        ]) &&
+        data.keys().hasAll([
+          'uid',
+          'displayName',
+          'hunterId',
+          'mapId',
+          'finalScore',
+          'finalKills',
+          'finalRound',
+          'durationSec',
+          'checkpoints',
+          'updatedAt'
+        ]) &&
+        data.uid is string && data.uid == userId &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+        isValidHunter(data.hunterId) &&
+        isValidMapId(data.mapId) &&
+        data.finalScore is number && data.finalScore >= 0 && data.finalScore <= 100000000 &&
+        data.finalKills is number && data.finalKills >= 0 && data.finalKills <= 10000000 &&
+        data.finalRound is number && data.finalRound >= 1 && data.finalRound <= 1000 &&
+        data.durationSec is number && data.durationSec >= 1 && data.durationSec <= 86400 &&
+        data.checkpoints is list && data.checkpoints.size() <= 60 &&
+        data.updatedAt is timestamp &&
+        data.updatedAt == request.time;
+    }
+
+    match /ghostRuns/{userId} {
+      allow get: if isValidId(userId);
+      allow list: if request.query.limit != null && request.query.limit <= 25;
+      allow create: if isValidId(userId) &&
+        isGoogleVerifiedOwner(userId) &&
+        isValidGhostRun(request.resource.data, userId);
+      allow update: if isValidId(userId) &&
+        isGoogleVerifiedOwner(userId) &&
+        isValidGhostRun(request.resource.data, userId) &&
+        request.resource.data.uid == resource.data.uid &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'displayName',
+          'hunterId',
+          'mapId',
+          'finalScore',
+          'finalKills',
+          'finalRound',
+          'durationSec',
+          'checkpoints',
+          'updatedAt'
+        ]);
+      allow delete: if isValidId(userId) && isGoogleVerifiedOwner(userId);
+    }
+
+    function isValidRoomCode(roomId) {
+      return roomId is string && roomId.size() == 6 &&
+        roomId.matches('^[A-Z0-9]{6}$');
+    }
+
+    function isValidCoopRoom(data, roomId) {
+      return data.keys().hasOnly([
+          'roomCode',
+          'hostUid',
+          'hostName',
+          'mapId',
+          'worldSeed',
+          'status',
+          'maxPlayers',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasAll([
+          'roomCode',
+          'hostUid',
+          'hostName',
+          'mapId',
+          'worldSeed',
+          'status',
+          'maxPlayers',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.roomCode is string && data.roomCode == roomId &&
+        isValidId(data.hostUid) &&
+        data.hostName is string && data.hostName.size() >= 1 && data.hostName.size() <= 60 &&
+        isValidMapId(data.mapId) &&
+        data.worldSeed is number && data.worldSeed >= 1 && data.worldSeed <= 999999999 &&
+        data.status is string && data.status in ['lobby', 'playing', 'ended'] &&
+        data.maxPlayers is number && data.maxPlayers >= 2 && data.maxPlayers <= 4 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidCoopPlayer(data, roomId, userId) {
+      return data.keys().hasOnly([
+          'uid',
+          'roomCode',
+          'displayName',
+          'hunterId',
+          'x',
+          'y',
+          'aimAngle',
+          'hp',
+          'maxHp',
+          'downed',
+          'reviveRequestedBy',
+          'kills',
+          'score',
+          'ready',
+          'updatedAt'
+        ]) &&
+        data.keys().hasAll([
+          'uid',
+          'roomCode',
+          'displayName',
+          'hunterId',
+          'x',
+          'y',
+          'aimAngle',
+          'hp',
+          'maxHp',
+          'downed',
+          'reviveRequestedBy',
+          'kills',
+          'score',
+          'ready',
+          'updatedAt'
+        ]) &&
+        data.uid is string && data.uid == userId &&
+        data.roomCode is string && data.roomCode == roomId &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60 &&
+        isValidHunter(data.hunterId) &&
+        data.x is number && data.x >= -500000 && data.x <= 500000 &&
+        data.y is number && data.y >= -500000 && data.y <= 500000 &&
+        data.aimAngle is number && data.aimAngle >= -7 && data.aimAngle <= 7 &&
+        data.hp is number && data.hp >= 0 && data.hp <= 1000000 &&
+        data.maxHp is number && data.maxHp >= 1 && data.maxHp <= 1000000 &&
+        data.downed is bool &&
+        data.reviveRequestedBy is string && data.reviveRequestedBy.size() <= 128 &&
+        data.kills is number && data.kills >= 0 && data.kills <= 1000000 &&
+        data.score is number && data.score >= 0 && data.score <= 100000000 &&
+        data.ready is bool &&
+        data.updatedAt is timestamp &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidCoopSupplyDrop(data, roomId, dropId) {
+      return data.keys().hasOnly([
+          'id',
+          'roomCode',
+          'dropperUid',
+          'dropperName',
+          'x',
+          'y',
+          'claimedBy',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasAll([
+          'id',
+          'roomCode',
+          'dropperUid',
+          'dropperName',
+          'x',
+          'y',
+          'claimedBy',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.id is string && data.id == dropId &&
+        data.roomCode is string && data.roomCode == roomId &&
+        isValidId(data.dropperUid) &&
+        data.dropperName is string && data.dropperName.size() >= 1 && data.dropperName.size() <= 60 &&
+        data.x is number && data.x >= -500000 && data.x <= 500000 &&
+        data.y is number && data.y >= -500000 && data.y <= 500000 &&
+        data.claimedBy is string && data.claimedBy.size() <= 128 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp &&
+        data.updatedAt == request.time;
+    }
+
+    match /coopRooms/{roomId} {
+      allow get: if isValidRoomCode(roomId) && isSignedIn();
+      allow list: if false;
+      allow create: if isValidRoomCode(roomId) &&
+        isGoogleUser() &&
+        isValidCoopRoom(request.resource.data, roomId) &&
+        request.resource.data.hostUid == request.auth.uid &&
+        request.resource.data.status == 'lobby' &&
+        request.resource.data.createdAt == request.time;
+      allow update: if isValidRoomCode(roomId) &&
+        isGoogleVerifiedOwner(resource.data.hostUid) &&
+        isValidCoopRoom(request.resource.data, roomId) &&
+        resource.data.status != 'ended' &&
+        request.resource.data.roomCode == resource.data.roomCode &&
+        request.resource.data.hostUid == resource.data.hostUid &&
+        request.resource.data.hostName == resource.data.hostName &&
+        request.resource.data.mapId == resource.data.mapId &&
+        request.resource.data.worldSeed == resource.data.worldSeed &&
+        request.resource.data.maxPlayers == resource.data.maxPlayers &&
+        request.resource.data.createdAt == resource.data.createdAt &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt']);
+      allow delete: if isValidRoomCode(roomId) && isGoogleVerifiedOwner(resource.data.hostUid);
+
+      match /players/{userId} {
+        allow get: if isValidRoomCode(roomId) &&
+          isValidId(userId) &&
+          isSignedIn() &&
+          exists(/databases/$(database)/documents/coopRooms/$(roomId));
+        allow list: if isValidRoomCode(roomId) &&
+          isSignedIn() &&
+          exists(/databases/$(database)/documents/coopRooms/$(roomId)) &&
+          request.query.limit != null && request.query.limit <= 4;
+        allow create: if isValidRoomCode(roomId) &&
+          isValidId(userId) &&
+          isGoogleVerifiedOwner(userId) &&
+          isValidCoopPlayer(request.resource.data, roomId, userId) &&
+          exists(/databases/$(database)/documents/coopRooms/$(roomId));
+        allow update: if isValidRoomCode(roomId) &&
+          isValidId(userId) &&
+          isValidCoopPlayer(request.resource.data, roomId, userId) &&
+          exists(/databases/$(database)/documents/coopRooms/$(roomId)) &&
+          request.resource.data.uid == resource.data.uid &&
+          request.resource.data.roomCode == resource.data.roomCode &&
+          (
+            (
+              isGoogleVerifiedOwner(userId) &&
+              request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                'displayName',
+                'hunterId',
+                'x',
+                'y',
+                'aimAngle',
+                'hp',
+                'maxHp',
+                'downed',
+                'reviveRequestedBy',
+                'kills',
+                'score',
+                'ready',
+                'updatedAt'
+              ])
+            ) ||
+            (
+              isGoogleUser() &&
+              resource.data.downed == true &&
+              request.resource.data.downed == false &&
+              request.resource.data.reviveRequestedBy == request.auth.uid &&
+              request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                'downed',
+                'reviveRequestedBy',
+                'updatedAt'
+              ]) &&
+              exists(/databases/$(database)/documents/coopRooms/$(roomId)/players/$(request.auth.uid))
+            )
+          );
+        allow delete: if isValidRoomCode(roomId) && isValidId(userId) && isGoogleVerifiedOwner(userId);
+      }
+
+      match /drops/{dropId} {
+        allow get: if isValidRoomCode(roomId) &&
+          isValidId(dropId) &&
+          isSignedIn() &&
+          exists(/databases/$(database)/documents/coopRooms/$(roomId));
+        allow list: if isValidRoomCode(roomId) &&
+          isSignedIn() &&
+          exists(/databases/$(database)/documents/coopRooms/$(roomId)) &&
+          request.query.limit != null && request.query.limit <= 8;
+        allow create: if isValidRoomCode(roomId) &&
+          isValidId(dropId) &&
+          isGoogleUser() &&
+          isValidCoopSupplyDrop(request.resource.data, roomId, dropId) &&
+          request.resource.data.dropperUid == request.auth.uid &&
+          request.resource.data.claimedBy == '' &&
+          request.resource.data.createdAt == request.time &&
+          exists(/databases/$(database)/documents/coopRooms/$(roomId)/players/$(request.auth.uid));
+        allow update: if isValidRoomCode(roomId) &&
+          isValidId(dropId) &&
+          isGoogleUser() &&
+          isValidCoopSupplyDrop(request.resource.data, roomId, dropId) &&
+          resource.data.claimedBy == '' &&
+          request.resource.data.claimedBy == request.auth.uid &&
+          request.resource.data.id == resource.data.id &&
+          request.resource.data.roomCode == resource.data.roomCode &&
+          request.resource.data.dropperUid == resource.data.dropperUid &&
+          request.resource.data.dropperName == resource.data.dropperName &&
+          request.resource.data.x == resource.data.x &&
+          request.resource.data.y == resource.data.y &&
+          request.resource.data.createdAt == resource.data.createdAt &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['claimedBy', 'updatedAt']) &&
+          exists(/databases/$(database)/documents/coopRooms/$(roomId)/players/$(request.auth.uid));
+        allow delete: if isValidRoomCode(roomId) &&
+          isValidId(dropId) &&
+          isGoogleVerifiedOwner(resource.data.dropperUid);
+      }
+    }
+
+    function isValidWorkshopCode(code) {
+      return code is string && code.size() >= 4 && code.size() <= 12 &&
+        code.matches('^[A-Z0-9-]{4,12}$');
+    }
+
+    function isValidWorkshopMap(data, mapCode) {
+      return data.keys().hasOnly([
+          'code',
+          'title',
+          'authorUid',
+          'authorName',
+          'baseMapId',
+          'tileString',
+          'waveCount',
+          'waveSummary',
+          'updatedAt'
+        ]) &&
+        data.keys().hasAll([
+          'code',
+          'title',
+          'authorUid',
+          'authorName',
+          'baseMapId',
+          'tileString',
+          'waveCount',
+          'waveSummary',
+          'updatedAt'
+        ]) &&
+        data.code is string && data.code == mapCode &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 28 &&
+        isValidId(data.authorUid) &&
+        data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 60 &&
+        isValidMapId(data.baseMapId) &&
+        data.tileString is string && data.tileString.size() == 140 &&
+        data.waveCount is number && data.waveCount >= 1 && data.waveCount <= 8 &&
+        data.waveSummary is string && data.waveSummary.size() >= 1 && data.waveSummary.size() <= 240 &&
+        data.updatedAt is timestamp &&
+        data.updatedAt == request.time;
+    }
+
+    match /workshopMaps/{mapCode} {
+      allow get: if isValidWorkshopCode(mapCode);
+      allow list: if request.query.limit != null && request.query.limit <= 20;
+      allow create: if isValidWorkshopCode(mapCode) &&
+        isGoogleUser() &&
+        isValidWorkshopMap(request.resource.data, mapCode) &&
+        request.resource.data.authorUid == request.auth.uid;
+      allow update: if isValidWorkshopCode(mapCode) &&
+        isGoogleVerifiedOwner(resource.data.authorUid) &&
+        isValidWorkshopMap(request.resource.data, mapCode) &&
+        request.resource.data.code == resource.data.code &&
+        request.resource.data.authorUid == resource.data.authorUid &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'title',
+          'authorName',
+          'baseMapId',
+          'tileString',
+          'waveCount',
+          'waveSummary',
+          'updatedAt'
+        ]);
+      allow delete: if isValidWorkshopCode(mapCode) && isGoogleVerifiedOwner(resource.data.authorUid);
+    }
+
+    function isValidCupId(cupId) {
+      return cupId is string && cupId.size() == 12 &&
+        cupId.matches('^CUP-[0-9]{4}-W[0-9]{2}$');
+    }
+
+    function isValidTournamentEntry(data, cupId, userId) {
+      return data.keys().hasOnly([
+          'uid',
+          'cupId',
+          'displayName',
+          'score',
+          'kills',
+          'league',
+          'hunterId',
+          'updatedAt'
+        ]) &&
+        data.keys().hasAll([
+          'uid',
+          'cupId',
+          'displayName',
+          'score',
+          'kills',
+          'league',
+          'hunterId',
+          'updatedAt'
+        ]) &&
+        data.uid is string && data.uid == userId &&
+        data.cupId is string && data.cupId == cupId &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60 &&
+        data.score is number && data.score >= 0 && data.score <= 100000000 &&
+        data.kills is number && data.kills >= 0 && data.kills <= 10000000 &&
+        data.league is string && data.league in ['bronze', 'silver', 'gold', 'diamond', 'legend'] &&
+        isValidHunter(data.hunterId) &&
+        data.updatedAt is timestamp &&
+        data.updatedAt == request.time;
+    }
+
+    match /tournaments/{cupId}/entries/{userId} {
+      allow get: if isValidCupId(cupId) && isValidId(userId);
+      allow list: if isValidCupId(cupId) &&
+        request.query.limit != null && request.query.limit <= 50;
+      allow create: if isValidCupId(cupId) &&
+        isValidId(userId) &&
+        isGoogleVerifiedOwner(userId) &&
+        isValidTournamentEntry(request.resource.data, cupId, userId);
+      allow update: if isValidCupId(cupId) &&
+        isValidId(userId) &&
+        isGoogleVerifiedOwner(userId) &&
+        isValidTournamentEntry(request.resource.data, cupId, userId) &&
+        request.resource.data.uid == resource.data.uid &&
+        request.resource.data.cupId == resource.data.cupId &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'displayName',
+          'score',
+          'kills',
+          'league',
+          'hunterId',
+          'updatedAt'
+        ]);
+      allow delete: if isValidCupId(cupId) && isValidId(userId) && isGoogleVerifiedOwner(userId);
+    }
   }
 }

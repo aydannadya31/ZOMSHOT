@@ -34,6 +34,16 @@ import {
   type WeaponElementId,
   type WeaponModLoadout,
 } from '../game/weaponMods';
+import {
+  WEAPON_EVOLUTIONS,
+  isWeaponEvolved,
+  type WeaponEvolutionState,
+} from '../game/weaponEvolution';
+import {
+  canActivateDualWield,
+  isDualWieldCompatible,
+  type DualWieldLoadout,
+} from '../game/dualWield';
 import { HoldRepeatButton } from './HoldRepeatButton';
 import { CoinIcon } from './Icons';
 
@@ -51,6 +61,10 @@ interface ArsenalModalProps {
   allowPurchasing?: boolean;
   weaponModLoadout?: WeaponModLoadout;
   companionConfig?: CompanionConfig;
+  weaponEvolutionState?: WeaponEvolutionState;
+  dualWieldLoadout?: DualWieldLoadout;
+  onAssignSecondaryWeapon?: (id: WeaponId | null) => void;
+  onToggleDualWield?: () => void;
   onEquipWeapon: (id: WeaponId) => void;
   onBuyOrUpgradeWeapon: (id: WeaponId) => boolean | void;
   onEquipOutfit: (id: OutfitId) => void;
@@ -59,6 +73,7 @@ interface ArsenalModalProps {
   onSelectAttachment?: (id: WeaponAttachmentId) => void;
   onUpgradeDrone?: () => void;
   onSelectAllyHunter?: (id: HunterId | null) => void;
+  onEvolveWeapon?: (id: WeaponId) => void;
   onClose: () => void;
 }
 
@@ -76,6 +91,10 @@ export function ArsenalModal({
   allowPurchasing = true,
   weaponModLoadout,
   companionConfig,
+  weaponEvolutionState,
+  dualWieldLoadout,
+  onAssignSecondaryWeapon,
+  onToggleDualWield,
   onEquipWeapon,
   onBuyOrUpgradeWeapon,
   onEquipOutfit,
@@ -84,6 +103,7 @@ export function ArsenalModal({
   onSelectAttachment,
   onUpgradeDrone,
   onSelectAllyHunter,
+  onEvolveWeapon,
   onClose,
 }: ArsenalModalProps) {
   const [tab, setTab] = useState<'weapons' | 'outfits' | 'mods'>(initialTab);
@@ -206,7 +226,38 @@ export function ArsenalModal({
         {/* Scrollable Content */}
         <div className="p-3.5 sm:p-5 overflow-y-auto flex-1">
           {tab === 'weapons' ? (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-2 gap-3" data-testid="arsenal-weapons-grid">
+            <div className="space-y-3">
+              {dualWieldLoadout && onToggleDualWield && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#303B48] bg-[#20262D] px-3.5 py-2.5 text-xs">
+                  <div>
+                    <div className="font-extrabold uppercase tracking-wide text-[#FFC461]">
+                      {isTr ? 'Hızlı Çift Yuva [Tab] & İkili Kullanım [X]' : 'Quick Swap [Tab] & Dual Wield [X]'}
+                    </div>
+                    <div className="text-[#B6B0A4]">
+                      {isTr
+                        ? `2. Yuva: ${dualWieldLoadout.secondaryWeaponId ? WEAPONS_CATALOG.find((w) => w.id === dualWieldLoadout.secondaryWeaponId)?.nameTr ?? 'Seçili' : 'Seçilmedi'} · Tabanca/SMG kombinasyonuyla çift namlu ateş et!`
+                        : `Slot 2: ${dualWieldLoadout.secondaryWeaponId ?? 'None'} · Pair compact firearms for dual barrels!`}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={!canActivateDualWield(equippedWeaponId, dualWieldLoadout.secondaryWeaponId)}
+                    onClick={onToggleDualWield}
+                    className={`min-h-[40px] rounded-lg border px-3.5 font-extrabold uppercase tracking-wider transition ${
+                      dualWieldLoadout.dualWieldActive
+                        ? 'border-[#66D9C3] bg-[#1C3332] text-[#66D9C3]'
+                        : canActivateDualWield(equippedWeaponId, dualWieldLoadout.secondaryWeaponId)
+                          ? 'border-[#FFC461] bg-[#FFC461] text-[#15191E]'
+                          : 'border-[#333F4C] bg-[#15191E] text-[#B6B0A4]/50 cursor-not-allowed'
+                    }`}
+                  >
+                    {dualWieldLoadout.dualWieldActive
+                      ? isTr ? 'İkili Kullanım: AÇIK' : 'Dual Wield: ON'
+                      : isTr ? 'İkili Kullanımı Aç' : 'Enable Dual Wield'}
+                  </button>
+                </div>
+              )}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-2 gap-3" data-testid="arsenal-weapons-grid">
               {WEAPONS_CATALOG.map((spec) => {
                 const lv = weaponLevels[spec.id] ?? 0;
                 const unlocked = isWeaponUnlocked(weaponLevels, spec.id);
@@ -313,7 +364,7 @@ export function ArsenalModal({
                     </div>
 
                     {/* Action Row */}
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       {unlocked && (
                         <button
                           type="button"
@@ -334,6 +385,29 @@ export function ArsenalModal({
                           ) : (
                             <span>{isTr ? 'Kuşan' : 'Equip'}</span>
                           )}
+                        </button>
+                      )}
+
+                      {unlocked && !equipped && onAssignSecondaryWeapon && dualWieldLoadout && (
+                        <button
+                          type="button"
+                          data-testid={`secondary-weapon-${spec.id}`}
+                          onClick={() =>
+                            onAssignSecondaryWeapon(
+                              dualWieldLoadout.secondaryWeaponId === spec.id ? null : spec.id
+                            )
+                          }
+                          className={`min-h-[44px] px-2.5 py-2 rounded-lg text-xs font-extrabold uppercase tracking-wider border transition-colors cursor-pointer ${
+                            dualWieldLoadout.secondaryWeaponId === spec.id
+                              ? 'bg-[#FFC461]/20 border-[#FFC461] text-[#FFC461]'
+                              : 'bg-[#15191E] hover:bg-[#2B333D] border-[#F4EFE6]/16 text-[#B6B0A4] hover:text-[#F4EFE6]'
+                          }`}
+                        >
+                          {dualWieldLoadout.secondaryWeaponId === spec.id
+                            ? isTr ? '2. Yuva ✓' : 'Slot 2 ✓'
+                            : isDualWieldCompatible(spec.id)
+                              ? isTr ? '2. Yuva (Çift)' : 'Slot 2 (Dual)'
+                              : isTr ? '2. Yuva' : 'Slot 2'}
                         </button>
                       )}
 
@@ -376,6 +450,7 @@ export function ArsenalModal({
                   </div>
                 );
               })}
+              </div>
             </div>
           ) : (
             <div>
@@ -857,6 +932,80 @@ export function ArsenalModal({
                   </div>
                 </div>
               </section>
+
+              {/* 4. Legendary Weapon Evolution (Boss Cores) */}
+              {weaponEvolutionState && onEvolveWeapon && (
+                <section className="pt-2 border-t border-[#F4EFE6]/10" data-testid="arsenal-evolution-section">
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+                    <h3 className="font-display text-lg font-bold uppercase tracking-wider text-[#FFC461] flex items-center gap-2">
+                      <Sparkles className="w-4 h-4 shrink-0" />
+                      <span>{isTr ? 'Efsanevi Silah Evrimi' : 'Legendary Weapon Evolution'}</span>
+                    </h3>
+                    <span className="text-xs font-extrabold text-[#66D9C3]">
+                      {isTr ? 'Boss Çekirdeği' : 'Boss Cores'}: {weaponEvolutionState.bossCores}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {WEAPONS_CATALOG.map((w) => {
+                      const evo = WEAPON_EVOLUTIONS[w.id];
+                      const evolved = isWeaponEvolved(weaponEvolutionState, w.id);
+                      const lv = weaponLevels[w.id] ?? 0;
+                      const meetsLv = lv >= evo.requiredWeaponLevel;
+                      const canAfford =
+                        !evolved &&
+                        meetsLv &&
+                        weaponEvolutionState.bossCores >= evo.coreCost &&
+                        coins >= evo.coinCost;
+                      return (
+                        <div
+                          key={w.id}
+                          className={`rounded-lg border p-3 flex flex-col justify-between gap-2 ${
+                            evolved
+                              ? 'bg-[#20262D] border-[#66D9C3]'
+                              : 'bg-[#15191E] border-[#F4EFE6]/12'
+                          }`}
+                        >
+                          <div>
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-display text-sm font-bold text-[#F4EFE6]">
+                                {isTr ? evo.evolvedNameTr : evo.evolvedNameEn}
+                              </span>
+                              <span className="text-[11px] font-bold text-[#B6B0A4]">
+                                {isTr ? w.nameTr : w.nameEn} (Lv.{lv})
+                              </span>
+                            </div>
+                            <p className="mt-1 text-xs text-[#B6B0A4] leading-snug">
+                              {isTr ? evo.perkDescTr : evo.perkDescEn}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={!canAfford}
+                            onClick={() => onEvolveWeapon(w.id)}
+                            className={`min-h-[44px] w-full px-3 py-1.5 rounded-lg font-display text-xs font-bold uppercase tracking-wider border transition-colors ${
+                              evolved
+                                ? 'bg-[#66D9C3]/15 border-[#66D9C3]/65 text-[#66D9C3] cursor-default'
+                                : canAfford
+                                  ? 'bg-[#FFC461] hover:bg-[#FFD07A] border-[#FFE0A3] text-[#15191E] cursor-pointer'
+                                  : 'bg-[#15191E] border-[#F4EFE6]/10 text-[#B6B0A4]/60 cursor-not-allowed'
+                            }`}
+                          >
+                            {evolved
+                              ? isTr
+                                ? 'EVRİM TAMAMLANDI'
+                                : 'EVOLVED'
+                              : !meetsLv
+                                ? isTr
+                                  ? `Silah Lv.${evo.requiredWeaponLevel} Gerekli`
+                                  : `Requires Weapon Lv.${evo.requiredWeaponLevel}`
+                                : `${isTr ? 'Evrimleştir' : 'Evolve'} · ${evo.coreCost} Çekirdek + ${evo.coinCost} Coin`}
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </section>
+              )}
             </div>
           )}
         </div>

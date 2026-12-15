@@ -60,6 +60,11 @@ import {
   VEHICLE_UPGRADE_SPECS,
   type VehicleUpgradeKey,
 } from '../game/vehiclesAndCorpses';
+import {
+  VEHICLE_TURRET_MODULES,
+  type VehicleTurretLoadout,
+  type VehicleTurretModuleId,
+} from '../game/vehicleTurrets';
 import { HoldRepeatButton } from './HoldRepeatButton';
 import { CoinIcon } from './Icons';
 
@@ -101,6 +106,8 @@ interface MarketModalProps {
     newLevel?: number;
     reason?: 'insufficient_tl' | 'max_level';
   };
+  vehicleTurretLoadout?: VehicleTurretLoadout;
+  onSelectOrUnlockTurretModule?: (moduleId: VehicleTurretModuleId) => { ok: boolean; tlCost: number };
   onBuyMap: (mapId: GameMapId) => { ok: boolean; reason?: 'already_unlocked' | 'insufficient_tl' };
   onSelectMapAndClose: (mapId: GameMapId) => void;
   onClose: () => void;
@@ -119,6 +126,8 @@ export function MarketModal({
   onBuyWeaponUpgrade,
   onBuyOutfitUpgrade,
   onBuyVehicleUpgrade,
+  vehicleTurretLoadout,
+  onSelectOrUnlockTurretModule,
   onBuyMap,
   onSelectMapAndClose,
   onClose,
@@ -1434,6 +1443,74 @@ export function MarketModal({
                   </span>
                 </div>
               </div>
+
+              {/* Roof-Mounted 360° Vehicle Turret Modules + Nitro Shield Info */}
+              {vehicleTurretLoadout && onSelectOrUnlockTurretModule && (
+                <div className="rounded-xl border border-[#2F3B47] bg-[#1B2027] p-3.5 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="font-display text-sm sm:text-base font-extrabold uppercase tracking-wide text-[#66D9C3]">
+                      {isTr ? '360° Tavan Taret Modülleri & Nitro Çarpışma Kalkanı [Shift]' : '360° Roof Turret Modules & Nitro Ram Shield [Shift]'}
+                    </div>
+                    <span className="text-[11px] text-[#B6B0A4]">
+                      {isTr ? 'Sürerken [Shift] ile 3.5sn Nitro Kalkan aç!' : 'Press [Shift] while driving for 3.5s Nitro Shield!'}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    {(['minigun', 'flamer', 'shock_coil'] as VehicleTurretModuleId[]).map((modId) => {
+                      const mod = VEHICLE_TURRET_MODULES[modId];
+                      const unlocked = vehicleTurretLoadout.unlockedModules.includes(modId);
+                      const equipped = vehicleTurretLoadout.equippedModule === modId;
+                      const affordable = profile.tlBalance >= mod.unlockCostTl;
+                      return (
+                        <button
+                          key={modId}
+                          type="button"
+                          onClick={() => {
+                            const res = onSelectOrUnlockTurretModule(modId);
+                            setFeedback({
+                              kind: res.ok ? 'success' : 'error',
+                              text: res.ok
+                                ? isTr
+                                  ? `${mod.nameTr} aktif edildi!`
+                                  : `${mod.nameEn} equipped!`
+                                : isTr
+                                  ? `Yetersiz TL (${mod.unlockCostTl} ₺ gerekli).`
+                                  : `Not enough TL (${mod.unlockCostTl} TL needed).`,
+                            });
+                          }}
+                          className={`flex min-h-[100px] flex-col justify-between rounded-lg border p-3 text-left transition cursor-pointer ${
+                            equipped
+                              ? 'border-[#66D9C3] bg-[#1C2F30]'
+                              : unlocked
+                                ? 'border-[#34404D] bg-[#20262D] hover:border-[#FFC461]'
+                                : affordable
+                                  ? 'border-[#FFC461]/55 bg-[#20262D] hover:border-[#FFC461]'
+                                  : 'border-[#27303A] bg-[#15191E] opacity-65'
+                          }`}
+                        >
+                          <div>
+                            <div className="text-xs font-extrabold uppercase" style={{ color: mod.accentHex }}>
+                              {isTr ? mod.nameTr : mod.nameEn}
+                            </div>
+                            <p className="mt-1 text-[11px] text-[#B6B0A4]">
+                              {isTr ? mod.descTr : mod.descEn}
+                            </p>
+                          </div>
+                          <div className="mt-2 text-[11px] font-extrabold uppercase">
+                            {equipped ? (
+                              <span className="text-[#66D9C3]">{isTr ? 'TAKILI' : 'EQUIPPED'}</span>
+                            ) : unlocked ? (
+                              <span className="text-[#F4EFE6]">{isTr ? 'SEÇ' : 'SELECT'}</span>
+                            ) : (
+                              <span className="text-[#FFC461]">{formatTl(mod.unlockCostTl)} AÇ</span>
+                            )}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
 
               {/* 5 Vehicle Subsystem Upgrade Cards */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
