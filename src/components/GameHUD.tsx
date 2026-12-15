@@ -3,15 +3,20 @@ import {
   AlertTriangle,
   ChevronDown,
   ChevronUp,
+  CloudRain,
   Coins,
   Crosshair,
   Crown,
   Flame,
+  Radio,
   Shield,
   Sparkles,
+  Wrench,
+  Zap,
 } from 'lucide-react';
 import { computeAccountLevelBonus } from '../game/accountLevel';
 import { getEquippedTitleLabel } from '../game/achievements';
+import { getHunterActiveSkill } from '../game/activeSkills';
 import {
   CHRONO_WATCH_IMAGE,
   OUTFIT_MAP,
@@ -24,8 +29,10 @@ import {
 import { formatHordeLiveSeconds } from '../game/hordeEvent';
 import { resolveActiveHudNotification } from '../game/hudNotifications';
 import type { Translations } from '../game/i18n';
+import type { MobileControlLayout } from '../game/mobileControls';
 import { formatTimer } from '../game/rules';
 import type { GameLanguage } from '../game/settings';
+import { TACTICAL_TRAPS } from '../game/tacticalDefense';
 import type { HudSnapshot } from '../game/types';
 import { HordeDangerOverlay } from './HordeDangerOverlay';
 import {
@@ -40,6 +47,7 @@ interface GameHUDProps {
   hud: HudSnapshot;
   t: Translations;
   language: GameLanguage;
+  mobileControlLayout?: MobileControlLayout;
   onTogglePause: () => void;
   onToggleMute: () => void;
   onToggleAutoFire: () => void;
@@ -48,8 +56,11 @@ interface GameHUDProps {
   onEnterHouse: () => void;
   onToggleVehicle: () => void;
   onEquipWeapon: (id: WeaponId) => void;
-  onOpenArsenal: (tab?: 'weapons' | 'outfits') => void;
+  onOpenArsenal: (tab?: 'weapons' | 'outfits' | 'mods') => void;
   onActivateTimeFreeze: () => void;
+  onActivateSkill?: () => void;
+  onDeployTrap?: () => void;
+  onCycleTrap?: () => void;
   onTouchMove: (dx: number, dy: number) => void;
   onTouchFire: (firing: boolean, aimDx?: number, aimDy?: number) => void;
 }
@@ -58,6 +69,7 @@ export function GameHUD({
   hud,
   t,
   language,
+  mobileControlLayout,
   onTogglePause,
   onToggleMute,
   onToggleAutoFire,
@@ -68,6 +80,9 @@ export function GameHUD({
   onEquipWeapon,
   onOpenArsenal,
   onActivateTimeFreeze,
+  onActivateSkill,
+  onDeployTrap,
+  onCycleTrap,
   onTouchMove,
   onTouchFire,
 }: GameHUDProps) {
@@ -426,7 +441,78 @@ export function GameHUD({
                   : (hud.biomeSystemStatus.activeBuffEn ?? hud.biomeSystemStatus.labelEn)}
               </div>
             )}
+            {hud.weather && hud.weather.kind !== 'clear' && (
+              <div
+                data-testid="hud-weather-status"
+                className="mt-0.5 inline-flex items-center justify-center gap-1 text-[9px] sm:text-[10px] font-bold uppercase tracking-wider text-[#7BE8FF]"
+              >
+                <CloudRain className="w-3 h-3 shrink-0" />
+                <span>{isTr ? hud.weather.labelTr : hud.weather.labelEn}</span>
+                {hud.weather.kind === 'blackout' && (
+                  <span className="text-[#FFC461] font-mono-num">+25%</span>
+                )}
+              </div>
+            )}
           </div>
+
+          {/* Extraction Mode Objective Banner */}
+          {hud.extraction?.active && (
+            <div
+              data-testid="hud-extraction-banner"
+              className="mt-1.5 w-[210px] sm:w-[310px] rounded-lg bg-[#15191E]/92 border border-[#66D9C3]/75 px-3 py-1.5 shadow-[0_6px_18px_rgba(0,0,0,0.65)]"
+            >
+              <div className="flex items-center justify-between gap-2 text-xs font-bold uppercase tracking-wider">
+                <span className="inline-flex items-center gap-1.5 text-[#66D9C3]">
+                  <Radio className="w-3.5 h-3.5 shrink-0" />
+                  {hud.extraction.phase === 'generators'
+                    ? isTr
+                      ? `Jeneratörler ${hud.extraction.activatedCount}/${hud.extraction.generators.length}`
+                      : `Generators ${hud.extraction.activatedCount}/${hud.extraction.generators.length}`
+                    : isTr
+                      ? 'Tahliye Helipedi Savun!'
+                      : 'Hold Extraction Helipad!'}
+                </span>
+                {hud.extractionTargetAngle !== null && hud.extractionTargetDist !== null && (
+                  <span className="inline-flex items-center gap-1 font-mono-num text-[#FFC461] shrink-0">
+                    <span
+                      aria-hidden="true"
+                      className="inline-block font-bold"
+                      style={{ transform: `rotate(${hud.extractionTargetAngle}rad)` }}
+                    >
+                      →
+                    </span>
+                    <span>{Math.round(hud.extractionTargetDist / 16)}m</span>
+                  </span>
+                )}
+              </div>
+              {hud.extraction.phase === 'holdout' && (
+                <div className="mt-1">
+                  <div className="flex items-center justify-between text-[11px] font-mono-num text-[#F4EFE6]">
+                    <span>{isTr ? 'Helikopter İnişi' : 'Chopper ETA'}</span>
+                    <span className="font-bold text-[#FFC461]">
+                      {Math.ceil(hud.extraction.holdoutRemaining)}s
+                    </span>
+                  </div>
+                  <div className="h-1.5 mt-0.5 bg-[#20262D] rounded-xs overflow-hidden">
+                    <div
+                      className="h-full bg-[#66D9C3] transition-[width] duration-150"
+                      style={{
+                        width: `${Math.max(
+                          0,
+                          Math.min(
+                            100,
+                            ((hud.extraction.holdoutTotal - hud.extraction.holdoutRemaining) /
+                              Math.max(1, hud.extraction.holdoutTotal)) *
+                              100
+                          )
+                        )}%`,
+                      }}
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Periodic Zombie Horde Warning / Active Surge Banner (desktop/tablet; compact live counter covers mobile cleanly) */}
           {(hud.hordeEvent.phase === 'warning' || hud.hordeEvent.phase === 'active') && (
@@ -502,7 +588,9 @@ export function GameHUD({
 
           {hud.isBossRound && !hud.bossDefeated && hud.bossMaxHp > 0 && (
             <div
-              className="mt-1.5 w-[184px] sm:w-[296px] short:w-[204px] bg-[#15191E]/92 border border-[#FF7465] rounded-lg px-2.5 py-1.5 shadow-[0_6px_18px_rgba(0,0,0,0.65)]"
+              className={`mt-1.5 w-[184px] sm:w-[296px] short:w-[204px] bg-[#15191E]/92 border rounded-lg px-2.5 py-1.5 shadow-[0_6px_18px_rgba(0,0,0,0.65)] ${
+                hud.bossEnraged ? 'border-[#FFC461] shadow-[0_0_20px_rgba(255,116,101,0.45)]' : 'border-[#FF7465]'
+              }`}
               data-testid="boss-health-bar"
             >
               <div className="flex items-baseline justify-between gap-1.5">
@@ -516,16 +604,22 @@ export function GameHUD({
               </div>
               <div className="relative h-2 mt-1 bg-[#2B181A] rounded-xs overflow-hidden">
                 <div
-                  className="absolute inset-y-0 left-0 bg-[#FF7465] transition-[width] duration-100"
+                  className={`absolute inset-y-0 left-0 transition-[width] duration-100 ${
+                    hud.bossEnraged ? 'bg-gradient-to-r from-[#FF7465] to-[#FFC461]' : 'bg-[#FF7465]'
+                  }`}
                   style={{
                     width: `${Math.max(0, Math.min(100, (hud.bossHp / Math.max(1, hud.bossMaxHp)) * 100))}%`,
                   }}
                 />
               </div>
               <div className="hidden sm:flex short:hidden mt-1 items-center justify-between gap-2 text-xs text-[#B6B0A4]">
-                <span>{t.bossObjective}</span>
+                <span className={hud.bossEnraged ? 'font-bold text-[#FFC461]' : ''}>
+                  {hud.bossEnraged
+                    ? `${isTr ? 'FAZ 2 ÖFKE' : 'PHASE 2 ENRAGE'}${hud.bossSpecialLabel ? ` · ${hud.bossSpecialLabel}` : ''}`
+                    : hud.bossSpecialLabel ?? t.bossObjective}
+                </span>
                 {hud.bossArmorPct > 0 && (
-                  <span className="font-mono-num font-bold text-[#FFC461]">
+                  <span className="font-mono-num font-bold text-[#FFC461] shrink-0">
                     {t.bossArmor} %{hud.bossArmorPct}
                   </span>
                 )}
@@ -678,6 +772,42 @@ export function GameHUD({
                     key={idx}
                     style={posStyle}
                     className="absolute -translate-x-1/2 -translate-y-1/2 w-3 h-1.5 rounded-[2px] bg-[#FFC461] ring-1 ring-[#15191E]"
+                  />
+                );
+              }
+              if (b.kind === 'generator') {
+                return (
+                  <div
+                    key={idx}
+                    style={posStyle}
+                    className="absolute -translate-x-1/2 -translate-y-1/2 w-2.5 h-2.5 bg-[#FFC461] ring-1 ring-[#F4EFE6]"
+                  />
+                );
+              }
+              if (b.kind === 'helipad') {
+                return (
+                  <div
+                    key={idx}
+                    style={posStyle}
+                    className="absolute -translate-x-1/2 -translate-y-1/2 w-3.5 h-3.5 rounded-full border-2 border-[#66D9C3] bg-[#15191E]"
+                  />
+                );
+              }
+              if (b.kind === 'ally') {
+                return (
+                  <div
+                    key={idx}
+                    style={posStyle}
+                    className="absolute -translate-x-1/2 -translate-y-1/2 w-2 h-2 rounded-full bg-[#66D9C3]"
+                  />
+                );
+              }
+              if (b.kind === 'trap') {
+                return (
+                  <div
+                    key={idx}
+                    style={posStyle}
+                    className="absolute -translate-x-1/2 -translate-y-1/2 w-1.5 h-1.5 rotate-45 bg-[#7BE8FF]"
                   />
                 );
               }
@@ -1069,13 +1199,28 @@ export function GameHUD({
         </div>
       ) : null}
 
-      {/* Bottom Controls: Touch Joystick + Weapon Quick-Switch + Chrono Watch + Action Buttons */}
-      <div className="flex items-end justify-between gap-1.5 sm:gap-2 pb-0.5 sm:pb-2 px-0.5 sm:px-2">
+      {/* Bottom Controls: Touch Joystick + Weapon Quick-Switch + Active Skill + Traps + Fire Pad */}
+      <div
+        className={`flex items-end justify-between gap-1.5 sm:gap-2 pb-0.5 sm:pb-2 px-0.5 sm:px-2 ${
+          mobileControlLayout?.handedness === 'left' ? 'flex-row-reverse' : 'flex-row'
+        }`}
+      >
         <div className="flex items-end gap-2">
-          <VirtualJoystick
-            onMove={onTouchMove}
-            disabled={hud.timeFrozen || Boolean(hud.houseInterior) || hud.barricadePlacementMode}
-          />
+          <div
+            style={
+              mobileControlLayout
+                ? {
+                    transform: `translate(${mobileControlLayout.joystickOffsetX}px, ${mobileControlLayout.joystickOffsetY}px) scale(${mobileControlLayout.joystickScale})`,
+                    transformOrigin: 'bottom left',
+                  }
+                : undefined
+            }
+          >
+            <VirtualJoystick
+              onMove={onTouchMove}
+              disabled={hud.timeFrozen || Boolean(hud.houseInterior) || hud.barricadePlacementMode}
+            />
+          </div>
 
           {/* Desktop/Tablet In-Game Weapon Hotbar + Arsenal Button */}
           <div className="hidden md:flex short:hidden items-center gap-1.5 pointer-events-auto bg-[#121518]/90 border border-[#3d372e] rounded-md p-1.5 shadow-[0_6px_18px_rgba(0,0,0,0.65)]">
@@ -1127,6 +1272,96 @@ export function GameHUD({
         </div>
 
         <div className="ml-auto flex flex-col items-end gap-1.5 sm:gap-2 pointer-events-auto">
+          {/* Active Hunter Ultimate Skill [Q] & Deployable Tactical Traps [G/V] */}
+          {!hud.isRestingOnRoof && (
+            <div className="flex items-center justify-end gap-1.5">
+              {onActivateSkill && hud.activeSkill && (() => {
+                const skillSpec = getHunterActiveSkill(hud.hunterId);
+                const ready = hud.activeSkill.ready;
+                const activeSec = hud.activeSkill.activeRemaining;
+                const cdSec = Math.ceil(hud.activeSkill.cooldownRemaining);
+                return (
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    disabled={!ready}
+                    data-testid="hud-active-skill-btn"
+                    title={isTr ? skillSpec.descTr : skillSpec.descEn}
+                    onClick={(e) => {
+                      e.currentTarget.blur();
+                      onActivateSkill();
+                    }}
+                    className={`min-h-[44px] px-3 rounded-lg border text-xs font-bold tracking-wide inline-flex items-center gap-1.5 whitespace-nowrap transition-colors ${
+                      activeSec > 0
+                        ? 'bg-[#66D9C3]/20 border-[#66D9C3] text-[#66D9C3] cursor-default'
+                        : ready
+                          ? 'bg-[#FFC461] hover:bg-[#FFD07A] border-[#FFE0A3] text-[#15191E] active:scale-95 cursor-pointer'
+                          : 'bg-[#15191E]/85 border-[#F4EFE6]/12 text-[#B6B0A4] cursor-not-allowed'
+                    }`}
+                  >
+                    <Zap className="w-3.5 h-3.5 shrink-0" />
+                    <span className="hidden sm:inline max-w-[125px] truncate">
+                      {isTr ? skillSpec.nameTr : skillSpec.nameEn}
+                    </span>
+                    <span className="sm:hidden">
+                      {isTr ? 'Yetenek' : 'Skill'}
+                    </span>
+                    <span className="font-mono-num font-bold">
+                      {activeSec > 0 ? `${Math.ceil(activeSec)}s` : ready ? '[Q]' : `${cdSec}s`}
+                    </span>
+                  </button>
+                );
+              })()}
+
+              {onDeployTrap && hud.selectedTrapKind && (() => {
+                const trapSpec = TACTICAL_TRAPS[hud.selectedTrapKind];
+                const canDeploy =
+                  !hud.inVehicle &&
+                  (hud.materials >= trapSpec.materialCost || hud.coins >= trapSpec.coinFallbackCost);
+                return (
+                  <div className="inline-flex items-center gap-1">
+                    <button
+                      type="button"
+                      tabIndex={-1}
+                      disabled={!canDeploy}
+                      data-testid="hud-deploy-trap-btn"
+                      onClick={(e) => {
+                        e.currentTarget.blur();
+                        onDeployTrap();
+                      }}
+                      className={`min-h-[44px] px-2.5 sm:px-3 rounded-lg border text-xs font-semibold tracking-wide inline-flex items-center gap-1.5 whitespace-nowrap transition-colors ${
+                        canDeploy
+                          ? 'bg-[#20262D]/92 border-[#7BE8FF]/55 text-[#F4EFE6] hover:bg-[#29323B] active:scale-95 cursor-pointer'
+                          : 'bg-[#15191E]/75 border-[#F4EFE6]/10 text-[#7A7A76] cursor-not-allowed'
+                      }`}
+                    >
+                      <Wrench className="w-3.5 h-3.5 text-[#7BE8FF] shrink-0" />
+                      <span>{isTr ? trapSpec.shortTr : trapSpec.shortEn}</span>
+                      <span className="hidden sm:inline font-mono-num text-[11px] text-[#B6B0A4]">
+                        [G]
+                      </span>
+                    </button>
+                    {onCycleTrap && (
+                      <button
+                        type="button"
+                        tabIndex={-1}
+                        data-testid="hud-cycle-trap-btn"
+                        aria-label={isTr ? 'Tuzak türünü değiştir' : 'Cycle trap kind'}
+                        onClick={(e) => {
+                          e.currentTarget.blur();
+                          onCycleTrap();
+                        }}
+                        className="min-w-[44px] min-h-[44px] rounded-lg bg-[#15191E]/90 border border-[#F4EFE6]/16 hover:border-[#7BE8FF]/60 text-[#7BE8FF] text-xs font-bold cursor-pointer flex items-center justify-center"
+                      >
+                        ↻
+                      </button>
+                    )}
+                  </div>
+                );
+              })()}
+            </div>
+          )}
+
           {/* Chrono Watch ("Zaman Saati") Freeze / 4/4 Master Auto-Sweep Button */}
           {hud.timeWatchCharges > 0 && !hud.isRestingOnRoof && (
             <button
@@ -1259,7 +1494,18 @@ export function GameHUD({
             </button>
           </div>
 
-          <TouchFirePad onFire={onTouchFire} label={t.fireButton} />
+          <div
+            style={
+              mobileControlLayout
+                ? {
+                    transform: `translate(${mobileControlLayout.fireOffsetX}px, ${mobileControlLayout.fireOffsetY}px) scale(${mobileControlLayout.fireButtonScale})`,
+                    transformOrigin: 'bottom right',
+                  }
+                : undefined
+            }
+          >
+            <TouchFirePad onFire={onTouchFire} label={t.fireButton} />
+          </div>
         </div>
       </div>
     </div>

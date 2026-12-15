@@ -1,11 +1,13 @@
-import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { User } from 'firebase/auth';
 import type { Timestamp } from 'firebase/firestore/lite';
 import { Clock, Play, ScanEye } from 'lucide-react';
 import { GameHUD } from './components/GameHUD';
 import { HouseInteriorModal } from './components/HouseInteriorModal';
 import type { MarketModalTab } from './components/MarketModal';
+import { MobileControlEditorModal } from './components/MobileControlEditorModal';
 import { OfflineIndicator } from './components/OfflineIndicator';
+import { RoguelikePerkModal } from './components/RoguelikePerkModal';
 import { SettingsModal } from './components/SettingsModal';
 import { ShopModal } from './components/ShopModal';
 import { GameOverModal, PauseModal, type SaveRunStatus } from './components/StatusModals';
@@ -133,6 +135,37 @@ import {
   saveGameSettings,
   type GameSettings,
 } from './game/settings';
+import { createInitialActiveSkillState } from './game/activeSkills';
+import { createInitialExtractionState, type GameModeId } from './game/extractionMode';
+import {
+  loadMobileControlLayout,
+  saveMobileControlLayout,
+  type MobileControlLayout,
+} from './game/mobileControls';
+import type { RoguelikePerkId } from './game/roguelikePerks';
+import {
+  MAX_DRONE_LEVEL,
+  getDroneUpgradeCost,
+  loadCompanionConfig,
+  saveCompanionConfig,
+  type CompanionConfig,
+} from './game/tacticalDefense';
+import {
+  loadWeaponModLoadout,
+  purchaseOrEquipWeaponAttachment,
+  purchaseOrEquipWeaponElement,
+  saveWeaponModLoadout,
+  type WeaponAttachmentId,
+  type WeaponElementId,
+  type WeaponModLoadout,
+} from './game/weaponMods';
+import { createInitialWeatherState } from './game/weatherSystem';
+import {
+  fetchWeeklyChallengeLeaderboard,
+  getActiveWeeklyChallenge,
+  submitWeeklyChallengeScore,
+  type WeeklyChallengeEntry,
+} from './game/weeklyChallenge';
 import type { GamePhase, HudSnapshot, HunterId, RunSummary, UpgradeKey } from './game/types';
 
 const INITIAL_HUD: HudSnapshot = {
@@ -217,6 +250,25 @@ const INITIAL_HUD: HudSnapshot = {
   tookDamageThisRound: false,
   minimapBlips: [],
   minimapObstacles: [],
+  gameMode: 'survival',
+  activeSkill: createInitialActiveSkillState('male'),
+  roguelikePerks: {},
+  pendingPerkChoices: null,
+  bossEnraged: false,
+  bossSpecialLabel: null,
+  selectedTrapKind: 'mine',
+  activeTrapCount: 0,
+  equippedElement: 'standard',
+  equippedAttachment: 'none',
+  droneLevel: 1,
+  allyHunterId: null,
+  extraction: createInitialExtractionState(false),
+  extractionTargetAngle: null,
+  extractionTargetDist: null,
+  extractionTargetLabel: null,
+  weather: createInitialWeatherState(false),
+  weeklyChallengeTitle: null,
+  weeklyChallengeWeekId: null,
 };
 
 function loadInitialMarketProfile(): MarketProfileState {
@@ -298,7 +350,11 @@ export default function App() {
   const [selectedHunter, setSelectedHunter] = useState<HunterId>('male');
   const [settings, setSettings] = useState<GameSettings>(() => loadGameSettings());
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [arsenalModal, setArsenalModal] = useState<{ open: boolean; tab: 'weapons' | 'outfits' }>({
+  const [controlEditorOpen, setControlEditorOpen] = useState(false);
+  const [arsenalModal, setArsenalModal] = useState<{
+    open: boolean;
+    tab: 'weapons' | 'outfits' | 'mods';
+  }>({
     open: false,
     tab: 'weapons',
   });
@@ -312,6 +368,26 @@ export default function App() {
   const [characterModalOpen, setCharacterModalOpen] = useState(false);
   const [pauseSaveStatus, setPauseSaveStatus] = useState<SaveRunStatus>('idle');
   const pausedByArsenalRef = useRef(false);
+
+  // 10-feature expansion states
+  const [gameMode, setGameMode] = useState<GameModeId>('survival');
+  const gameModeRef = useRef<GameModeId>('survival');
+  const [weaponModLoadout, setWeaponModLoadout] = useState<WeaponModLoadout>(() =>
+    loadWeaponModLoadout()
+  );
+  const weaponModLoadoutRef = useRef<WeaponModLoadout>(weaponModLoadout);
+  const [companionConfig, setCompanionConfig] = useState<CompanionConfig>(() =>
+    loadCompanionConfig()
+  );
+  const companionConfigRef = useRef<CompanionConfig>(companionConfig);
+  const [mobileControlLayout, setMobileControlLayout] = useState<MobileControlLayout>(() =>
+    loadMobileControlLayout()
+  );
+  const mobileControlLayoutRef = useRef<MobileControlLayout>(mobileControlLayout);
+  const weeklyChallenge = useMemo(() => getActiveWeeklyChallenge(), []);
+  const [weeklyLeaderboard, setWeeklyLeaderboard] = useState<WeeklyChallengeEntry[]>([]);
+  const [weeklyLeaderboardStatus, setWeeklyLeaderboardStatus] =
+    useState<LeaderboardLoadStatus>('loading');
 
   // Market Wallet (TL), Unlocked Maps, Extra Lives, Achievements, Permanent Levels & Saved Run state
   const [marketProfile, setMarketProfile] = useState<MarketProfileState>(() =>
@@ -551,15 +627,27 @@ export default function App() {
     }
   }, []);
 
+  const refreshWeeklyLeaderboard = useCallback(async () => {
+    setWeeklyLeaderboardStatus('loading');
+    try {
+      const res = await fetchWeeklyChallengeLeaderboard(weeklyChallenge.weekId, 25);
+      setWeeklyLeaderboard(res.rows);
+      setWeeklyLeaderboardStatus(res.status);
+    } catch {
+      setWeeklyLeaderboardStatus('error');
+    }
+  }, [weeklyChallenge.weekId]);
+
   useEffect(() => {
     void refreshPublicLeaderboard();
+    void refreshWeeklyLeaderboard();
     const intervalId = window.setInterval(() => {
       void refreshPublicLeaderboard();
     }, LEADERBOARD_REFRESH_INTERVAL_MS);
     return () => {
       window.clearInterval(intervalId);
     };
-  }, [refreshPublicLeaderboard]);
+  }, [refreshPublicLeaderboard, refreshWeeklyLeaderboard]);
 
   // Firebase connection test + Auth state listener + Redirect / Android Deep-Link completion
   useEffect(() => {
@@ -854,6 +942,22 @@ export default function App() {
                 void refreshPublicLeaderboard();
               }
             });
+            if (
+              summary.gameMode === 'weekly_challenge' &&
+              summary.weeklyChallengeWeekId &&
+              userRef.current
+            ) {
+              void submitWeeklyChallengeScore(userRef.current, settingsRef.current, {
+                weekId: summary.weeklyChallengeWeekId,
+                score: summary.score,
+                round: summary.round,
+                kills: summary.kills,
+                hunterId: selectedHunterRef.current,
+                mapId: marketProfileRef.current.selectedMapId,
+              }).then(() => {
+                void refreshWeeklyLeaderboard();
+              });
+            }
           } else if (nextPhase === 'shop') {
             void persistCloudProgress({
               bestScore: loadBestScore(),
@@ -908,6 +1012,14 @@ export default function App() {
           saveAccountProgression(updated);
           setAccountProgression(updated);
         },
+        onExtractionTlEarned: (amountTl) => {
+          if (amountTl <= 0) return;
+          const updated = creditTurkishLira(marketProfileRef.current, amountTl);
+          marketProfileRef.current = updated;
+          saveMarketProfile(updated);
+          setMarketProfile(updated);
+          void persistCloudProgress({ marketProfile: updated });
+        },
       },
       {
         roundDuration: roundDurationOverride,
@@ -936,6 +1048,10 @@ export default function App() {
     );
     engine.syncAchievementsProfile(achievementsProfileRef.current);
     engine.setAccountLevel(accountProgressionRef.current.accountLevel);
+    engine.setGameMode(gameModeRef.current);
+    engine.setWeaponModLoadout(weaponModLoadoutRef.current);
+    engine.setCompanionConfig(companionConfigRef.current);
+    engine.setMobileControlLayout(mobileControlLayoutRef.current);
     engine.startLoop();
 
     const hunterParam = params.get('hunter');
@@ -952,7 +1068,7 @@ export default function App() {
       engine.destroy();
       engineRef.current = null;
     };
-  }, [persistCloudProgress, refreshPublicLeaderboard]);
+  }, [persistCloudProgress, refreshPublicLeaderboard, refreshWeeklyLeaderboard]);
 
   const handleSignInGoogle = async () => {
     setAuthError(null);
@@ -1113,7 +1229,7 @@ export default function App() {
     }
   };
 
-  const handleOpenArsenal = (tab: 'weapons' | 'outfits' = 'weapons') => {
+  const handleOpenArsenal = (tab: 'weapons' | 'outfits' | 'mods' = 'weapons') => {
     if (phase === 'playing') {
       pausedByArsenalRef.current = true;
       engineRef.current?.togglePause();
@@ -1359,6 +1475,128 @@ export default function App() {
     return engineRef.current?.upgradeOutfit(id) ?? false;
   };
 
+  const spendAvailableModCoins = (cost: number): boolean => {
+    if (cost <= 0) return true;
+    if (hasLiveRunCoins && activeRunCoinsRef.current >= cost) {
+      const spent = engineRef.current?.spendCoins(cost) ?? 0;
+      const ok = Boolean(spent);
+      if (ok) {
+        activeRunCoinsRef.current = Math.max(0, activeRunCoinsRef.current - cost);
+      }
+      return ok;
+    }
+    if (marketProfileRef.current.coinVault >= cost) {
+      const updated: MarketProfileState = {
+        ...marketProfileRef.current,
+        coinVault: marketProfileRef.current.coinVault - cost,
+        walletRevision: marketProfileRef.current.walletRevision + 1,
+      };
+      marketProfileRef.current = updated;
+      saveMarketProfile(updated);
+      setMarketProfile(updated);
+      scheduleDebouncedCloudSync();
+      return true;
+    }
+    return false;
+  };
+
+  const handleSelectElement = (elementId: WeaponElementId) => {
+    const avail = hasLiveRunCoins ? activeRunCoinsRef.current : marketProfileRef.current.coinVault;
+    const res = purchaseOrEquipWeaponElement(weaponModLoadoutRef.current, elementId, avail);
+    if (!res.ok) return;
+    if (res.purchased) {
+      const cost = avail - res.coins;
+      if (!spendAvailableModCoins(cost)) return;
+    }
+    weaponModLoadoutRef.current = res.loadout;
+    saveWeaponModLoadout(res.loadout);
+    setWeaponModLoadout(res.loadout);
+    engineRef.current?.setWeaponModLoadout(res.loadout);
+  };
+
+  const handleSelectAttachment = (attachmentId: WeaponAttachmentId) => {
+    const avail = hasLiveRunCoins ? activeRunCoinsRef.current : marketProfileRef.current.coinVault;
+    const res = purchaseOrEquipWeaponAttachment(weaponModLoadoutRef.current, attachmentId, avail);
+    if (!res.ok) return;
+    if (res.purchased) {
+      const cost = avail - res.coins;
+      if (!spendAvailableModCoins(cost)) return;
+    }
+    weaponModLoadoutRef.current = res.loadout;
+    saveWeaponModLoadout(res.loadout);
+    setWeaponModLoadout(res.loadout);
+    engineRef.current?.setWeaponModLoadout(res.loadout);
+  };
+
+  const handleUpgradeDrone = () => {
+    const cur = companionConfigRef.current;
+    if (cur.droneLevel >= MAX_DRONE_LEVEL) return;
+    const cost = getDroneUpgradeCost(cur.droneLevel);
+    if (!spendAvailableModCoins(cost)) return;
+    const next: CompanionConfig = { ...cur, droneLevel: cur.droneLevel + 1 };
+    companionConfigRef.current = next;
+    saveCompanionConfig(next);
+    setCompanionConfig(next);
+    engineRef.current?.setCompanionConfig(next);
+  };
+
+  const handleSelectAllyHunter = (allyId: HunterId | null) => {
+    const next: CompanionConfig = { ...companionConfigRef.current, allyHunterId: allyId };
+    companionConfigRef.current = next;
+    saveCompanionConfig(next);
+    setCompanionConfig(next);
+    engineRef.current?.setCompanionConfig(next);
+  };
+
+  const handleSelectGameMode = (mode: GameModeId) => {
+    gameModeRef.current = mode;
+    setGameMode(mode);
+    engineRef.current?.setGameMode(mode);
+  };
+
+  const handleStartWeeklyChallenge = () => {
+    handleSelectGameMode('weekly_challenge');
+    setArsenalModal((prev) => ({ ...prev, open: false }));
+    setMarketModal((prev) => ({ ...prev, open: false }));
+    setMapsModalOpen(false);
+    setAccountLevelModalOpen(false);
+    setCharacterModalOpen(false);
+    setPauseSaveStatus('idle');
+    pausedByArsenalRef.current = false;
+    engineRef.current?.setSelectedCharacter(selectedHunter, 'default');
+    engineRef.current?.setGameMode('weekly_challenge');
+    engineRef.current?.applySettings(settings);
+    engineRef.current?.startNewRun();
+    canvasRef.current?.focus();
+  };
+
+  const handleSelectRoguelikePerk = (perkId: RoguelikePerkId) => {
+    engineRef.current?.selectRoguelikePerk(perkId);
+    canvasRef.current?.focus();
+  };
+
+  const handleActivateSkill = () => {
+    engineRef.current?.activateHunterSkill();
+    canvasRef.current?.focus();
+  };
+
+  const handleDeployTrap = () => {
+    engineRef.current?.deployTacticalTrap();
+    canvasRef.current?.focus();
+  };
+
+  const handleCycleTrap = () => {
+    engineRef.current?.cycleTrapKind();
+    canvasRef.current?.focus();
+  };
+
+  const handleSaveMobileControlLayout = (next: MobileControlLayout) => {
+    mobileControlLayoutRef.current = next;
+    saveMobileControlLayout(next);
+    setMobileControlLayout(next);
+    engineRef.current?.setMobileControlLayout(next);
+  };
+
   const handleActivateTimeFreeze = () => {
     engineRef.current?.activateTimeFreeze();
   };
@@ -1396,6 +1634,10 @@ export default function App() {
       marketProfileRef.current.vehicleUpgrades
     );
     engineRef.current?.setAccountLevel(accountProgressionRef.current.accountLevel);
+    engineRef.current?.setGameMode(gameModeRef.current);
+    engineRef.current?.setWeaponModLoadout(weaponModLoadoutRef.current);
+    engineRef.current?.setCompanionConfig(companionConfigRef.current);
+    engineRef.current?.setMobileControlLayout(mobileControlLayoutRef.current);
     engineRef.current?.applySettings(settings);
     engineRef.current?.startNewRun();
     canvasRef.current?.focus();
@@ -1591,6 +1833,13 @@ export default function App() {
           onResumePausedRun={handleResumePausedRun}
           onLoadSavedRun={handleLoadSavedRun}
           onStart={handleStart}
+          gameMode={gameMode}
+          onSelectGameMode={handleSelectGameMode}
+          weeklyChallenge={weeklyChallenge}
+          weeklyLeaderboard={weeklyLeaderboard}
+          weeklyLeaderboardStatus={weeklyLeaderboardStatus}
+          onRefreshWeeklyLeaderboard={() => void refreshWeeklyLeaderboard()}
+          onStartWeeklyChallenge={handleStartWeeklyChallenge}
         />
       )}
 
@@ -1599,6 +1848,7 @@ export default function App() {
           hud={hud}
           t={t}
           language={settings.language}
+          mobileControlLayout={mobileControlLayout}
           onTogglePause={handleTogglePause}
           onToggleMute={handleToggleMute}
           onToggleAutoFire={handleToggleAutoFire}
@@ -1609,6 +1859,9 @@ export default function App() {
           onEquipWeapon={handleEquipWeapon}
           onOpenArsenal={handleOpenArsenal}
           onActivateTimeFreeze={handleActivateTimeFreeze}
+          onActivateSkill={handleActivateSkill}
+          onDeployTrap={handleDeployTrap}
+          onCycleTrap={handleCycleTrap}
           onTouchMove={handleTouchMove}
           onTouchFire={handleTouchFire}
         />
@@ -1815,7 +2068,7 @@ export default function App() {
 
         {arsenalModal.open && (
           <ArsenalModal
-            coins={hud.coins}
+            coins={hasLiveRunCoins ? hud.coins : marketProfile.coinVault}
             hunterId={selectedHunter}
             upgrades={hud.upgrades}
             equippedWeaponId={hud.equippedWeaponId}
@@ -1826,14 +2079,30 @@ export default function App() {
             language={settings.language}
             initialTab={arsenalModal.tab}
             allowPurchasing={phase !== 'title'}
+            weaponModLoadout={weaponModLoadout}
+            companionConfig={companionConfig}
             onEquipWeapon={handleEquipWeapon}
             onBuyOrUpgradeWeapon={handleBuyOrUpgradeWeapon}
             onEquipOutfit={handleEquipOutfit}
             onUpgradeOutfit={handleUpgradeOutfit}
+            onSelectElement={handleSelectElement}
+            onSelectAttachment={handleSelectAttachment}
+            onUpgradeDrone={handleUpgradeDrone}
+            onSelectAllyHunter={handleSelectAllyHunter}
             onClose={handleCloseArsenal}
           />
         )}
       </Suspense>
+
+      {hud.pendingPerkChoices && hud.pendingPerkChoices.length > 0 && (
+        <RoguelikePerkModal
+          choices={hud.pendingPerkChoices}
+          currentStacks={hud.roguelikePerks}
+          round={hud.round}
+          language={settings.language}
+          onSelect={handleSelectRoguelikePerk}
+        />
+      )}
 
       {settingsOpen && (
         <SettingsModal
@@ -1842,9 +2111,22 @@ export default function App() {
           isGoogleUser={isGoogleAuthUser(user)}
           userUid={user?.uid ?? null}
           onUpdate={handleUpdateSettings}
+          onOpenControlEditor={() => {
+            setSettingsOpen(false);
+            setControlEditorOpen(true);
+          }}
           onRemoveFromLeaderboard={handleRemoveFromLeaderboard}
           onResetGame={handleResetGame}
           onClose={() => setSettingsOpen(false)}
+        />
+      )}
+
+      {controlEditorOpen && (
+        <MobileControlEditorModal
+          layout={mobileControlLayout}
+          language={settings.language}
+          onSave={handleSaveMobileControlLayout}
+          onClose={() => setControlEditorOpen(false)}
         />
       )}
     </main>

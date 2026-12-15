@@ -168,6 +168,66 @@ import {
   type HouseLootOutcome,
 } from './safeHouseInterior';
 import { pushPrioritizedFloatingText } from './hudNotifications';
+import {
+  createInitialActiveSkillState,
+  getHunterActiveSkill,
+  tickActiveSkillState,
+  triggerActiveSkillState,
+  type ActiveSkillRuntimeState,
+} from './activeSkills';
+import {
+  applyRoguelikePerkSelection,
+  computeRoguelikeModifiers,
+  ROGUELIKE_PERK_MAP,
+  rollRoguelikePerkChoices,
+  type RoguelikePerkId,
+  type RoguelikePerkSpec,
+  type RoguelikePerkStacks,
+} from './roguelikePerks';
+import { getBiomeBossSpec, isBossInEnragePhase } from './biomeBosses';
+import {
+  getWeaponAttachmentSpec,
+  getWeaponElementSpec,
+  loadWeaponModLoadout,
+  saveWeaponModLoadout,
+  type WeaponModLoadout,
+} from './weaponMods';
+import {
+  computeDroneStats,
+  loadCompanionConfig,
+  saveCompanionConfig,
+  TACTICAL_TRAPS,
+  type AiAllyRuntime,
+  type CombatDroneRuntime,
+  type CompanionConfig,
+  type DeployedTrapEntity,
+  type TacticalTrapKind,
+} from './tacticalDefense';
+import {
+  createInitialExtractionState,
+  EXTRACTION_REWARD_COINS,
+  EXTRACTION_REWARD_SCORE,
+  EXTRACTION_REWARD_TL,
+  getExtractionObjectiveTarget,
+  stepExtractionState,
+  type ExtractionState,
+  type GameModeId,
+} from './extractionMode';
+import {
+  createInitialWeatherState,
+  stepWeatherState,
+  type WeatherRuntimeState,
+} from './weatherSystem';
+import {
+  loadMobileControlLayout,
+  saveMobileControlLayout,
+  scaleHapticPattern,
+  type MobileControlLayout,
+} from './mobileControls';
+import {
+  getActiveWeeklyChallenge,
+  type WeeklyChallengeSpec,
+} from './weeklyChallenge';
 import type {
   AchievementToast,
   AcidPool,
@@ -248,6 +308,7 @@ export interface EngineCallbacks {
     bonusTl: number
   ) => void;
   onScorePointsEarned?: (delta: number) => void;
+  onExtractionTlEarned?: (amountTl: number) => void;
 }
 
 export class GameEngine {
@@ -377,6 +438,39 @@ export class GameEngine {
   private hordeToastTimer = 0;
   private survivalSecAccumulator = 0;
   private pendingSurvivalSeconds = 0;
+
+  // 10-feature expansion systems state
+  private gameMode: GameModeId = 'survival';
+  private activeWeeklyChallenge: WeeklyChallengeSpec = getActiveWeeklyChallenge();
+  private activeSkill: ActiveSkillRuntimeState = createInitialActiveSkillState('male');
+  private roguelikePerks: RoguelikePerkStacks = {};
+  private pendingPerkChoices: RoguelikePerkSpec[] | null = null;
+  private shotsFiredCounter = 0;
+  private selectedTrapKind: TacticalTrapKind = 'mine';
+  private deployedTraps: DeployedTrapEntity[] = [];
+  private weaponModLoadout: WeaponModLoadout = loadWeaponModLoadout();
+  private companionConfig: CompanionConfig = loadCompanionConfig();
+  private droneRuntime: CombatDroneRuntime = {
+    x: CHUNK_SIZE * 0.5,
+    y: CHUNK_SIZE * 0.5,
+    orbitAngle: 0,
+    fireCooldown: 0.4,
+    aimAngle: 0,
+    muzzleFlash: 0,
+  };
+  private aiAllyRuntime: AiAllyRuntime | null = null;
+  private extractionState: ExtractionState = createInitialExtractionState(false);
+  private weatherState: WeatherRuntimeState = createInitialWeatherState(false);
+  private mobileControlLayout: MobileControlLayout = loadMobileControlLayout();
+  private skillWaveFx: Array<{
+    x: number;
+    y: number;
+    radius: number;
+    maxRadius: number;
+    color: string;
+    life: number;
+    maxLife: number;
+  }> = [];
 
   // World & entities
   private chunks = new Map<string, CityChunk>();
@@ -991,34 +1085,350 @@ export class GameEngine {
       solarSurgeActive: this.solarPhase === 'active',
       inCrystalResonance: this.inCrystalResonance,
     });
+    const rogueMods = computeRoguelikeModifiers(this.roguelikePerks);
+    const attachmentSpec = getWeaponAttachmentSpec(this.weaponModLoadout.equippedAttachment);
+    const elementSpec = getWeaponElementSpec(this.weaponModLoadout.equippedElement);
+    const railBarrageActive =
+      this.activeSkill.skillId === 'rail_barrage' && this.activeSkill.activeRemaining > 0;
+    const juggernautActive =
+      this.activeSkill.skillId === 'juggernaut_charge' && this.activeSkill.activeRemaining > 0;
+    const bladeStormActive =
+      this.activeSkill.skillId === 'blade_storm' && this.activeSkill.activeRemaining > 0;
+    const skillSpeedMult = juggernautActive ? 1.45 : railBarrageActive ? 1.3 : bladeStormActive ? 1.28 : 1;
+    const skillDamageMult = railBarrageActive ? 1.55 : 1;
+    const skillShieldRegenMult = bladeStormActive ? 2.4 : 1;
+
     const speedMult =
       (1 + outfitStats.bonusSpeedPct / 100) *
       (1 + accountBonus.bonusSpeedPct / 100) *
-      biomeMods.playerSpeedMult;
-    const damageWithAccountBonus = Math.round(
-      (wStats.damage + hunterBonus.damageBonus) * (1 + accountBonus.bonusDamagePct / 100)
+      biomeMods.playerSpeedMult *
+      rogueMods.moveSpeedMult *
+      skillSpeedMult;
+    const damageWithAccountBonus = Math.max(
+      4,
+      Math.round(
+        (wStats.damage + hunterBonus.damageBonus) *
+          (1 + accountBonus.bonusDamagePct / 100) *
+          rogueMods.damageMult *
+          attachmentSpec.damageMult *
+          elementSpec.damageMult *
+          skillDamageMult
+      )
     );
     return {
       ...base,
       maxHp: base.maxHp + hunterBonus.hpBonus + outfitStats.bonusHp + accountBonus.bonusMaxHp,
       maxShield:
         base.maxShield + hunterBonus.shieldBonus + outfitStats.bonusShield + accountBonus.bonusMaxShield,
-      shieldRegenRate: base.shieldRegenRate * biomeMods.shieldRegenMult,
+      shieldRegenRate: base.shieldRegenRate * biomeMods.shieldRegenMult * skillShieldRegenMult,
       moveSpeed: Math.round((base.moveSpeed + hunterBonus.speedBonus) * speedMult),
       passiveDamageReduction: Math.min(
-        0.74,
+        0.78,
         base.passiveDamageReduction + outfitStats.bonusArmor + accountBonus.bonusArmor
       ),
       damage: damageWithAccountBonus,
-      fireInterval: wStats.fireInterval * biomeMods.fireIntervalMult,
-      pellets: wStats.pellets,
+      fireInterval: Math.max(
+        0.06,
+        wStats.fireInterval *
+          biomeMods.fireIntervalMult *
+          rogueMods.fireIntervalMult *
+          attachmentSpec.fireIntervalMult *
+          (railBarrageActive ? 0.8 : 1)
+      ),
+      pellets: wStats.pellets + rogueMods.extraPellets,
       spreadRad: wStats.spreadRad,
       bulletSpeed: Math.round(wStats.bulletSpeed * biomeMods.bulletSpeedMult),
-      pierce: wStats.pierce + biomeMods.extraPierce,
+      pierce:
+        wStats.pierce +
+        biomeMods.extraPierce +
+        rogueMods.extraPierce +
+        attachmentSpec.extraPierce +
+        (railBarrageActive ? 3 : 0),
       weaponName: wStats.weaponName,
       splashRadius: wStats.splashRadius,
-      bulletColor: wStats.bulletColor,
+      bulletColor:
+        this.weaponModLoadout.equippedElement !== 'standard'
+          ? elementSpec.bulletTint
+          : railBarrageActive
+            ? '#66D9C3'
+            : wStats.bulletColor,
     };
+  }
+
+  private fireHaptic(pattern: number | number[]): void {
+    if (!this.vibrationEnabled) return;
+    const scaled = scaleHapticPattern(pattern, this.mobileControlLayout.hapticIntensity);
+    if (scaled !== null) {
+      triggerHaptic(scaled, true);
+    }
+  }
+
+  public setGameMode(mode: GameModeId): void {
+    this.gameMode = mode;
+    if (mode === 'weekly_challenge') {
+      this.activeWeeklyChallenge = getActiveWeeklyChallenge();
+    }
+    this.pushHudSnapshot();
+  }
+
+  public getGameMode(): GameModeId {
+    return this.gameMode;
+  }
+
+  public setWeaponModLoadout(loadout: WeaponModLoadout): void {
+    this.weaponModLoadout = {
+      equippedElement: loadout.equippedElement,
+      unlockedElements: [...loadout.unlockedElements],
+      equippedAttachment: loadout.equippedAttachment,
+      unlockedAttachments: [...loadout.unlockedAttachments],
+    };
+    saveWeaponModLoadout(this.weaponModLoadout);
+    this.pushHudSnapshot();
+  }
+
+  public setCompanionConfig(cfg: CompanionConfig): void {
+    this.companionConfig = {
+      droneLevel: Math.max(0, Math.min(5, Math.floor(cfg.droneLevel))),
+      allyHunterId: cfg.allyHunterId === this.hunterId ? null : cfg.allyHunterId,
+    };
+    saveCompanionConfig(this.companionConfig);
+    if (this.phase === 'playing') {
+      if (this.companionConfig.allyHunterId) {
+        if (!this.aiAllyRuntime || this.aiAllyRuntime.hunterId !== this.companionConfig.allyHunterId) {
+          this.aiAllyRuntime = {
+            hunterId: this.companionConfig.allyHunterId,
+            x: this.player.x - 44,
+            y: this.player.y + 18,
+            vx: 0,
+            vy: 0,
+            aimAngle: this.player.aimAngle,
+            fireCooldown: 0.4,
+            walkDist: 0,
+            muzzleFlash: 0,
+          };
+        }
+      } else {
+        this.aiAllyRuntime = null;
+      }
+    }
+    this.pushHudSnapshot();
+  }
+
+  public setMobileControlLayout(layout: MobileControlLayout): void {
+    this.mobileControlLayout = { ...layout };
+    saveMobileControlLayout(this.mobileControlLayout);
+  }
+
+  public selectRoguelikePerk(perkId: RoguelikePerkId): boolean {
+    if (!this.pendingPerkChoices) return false;
+    const valid = this.pendingPerkChoices.some((p) => p.id === perkId);
+    if (!valid) return false;
+    this.roguelikePerks = applyRoguelikePerkSelection(this.roguelikePerks, perkId);
+    this.pendingPerkChoices = null;
+    const spec = ROGUELIKE_PERK_MAP[perkId];
+    if (spec) {
+      this.addFloatingText(
+        this.player.x,
+        this.player.y - 46,
+        `KART AKTİF: ${spec.nameTr.toUpperCase()}`,
+        spec.accentHex,
+        1.22
+      );
+      this.sound.playCoin();
+    }
+    this.fireHaptic([22, 24, 34]);
+    this.pushHudSnapshot();
+    return true;
+  }
+
+  public cycleTrapKind(kind?: TacticalTrapKind): void {
+    const order: TacticalTrapKind[] = ['mine', 'cryo', 'turret'];
+    if (kind && order.includes(kind)) {
+      this.selectedTrapKind = kind;
+    } else {
+      const idx = order.indexOf(this.selectedTrapKind);
+      this.selectedTrapKind = order[(idx + 1) % order.length];
+    }
+    this.pushHudSnapshot();
+  }
+
+  public deployTacticalTrap(forcedKind?: TacticalTrapKind, freeDeploy = false): boolean {
+    if (this.phase !== 'playing' || this.activeHouseInterior || this.isRestingOnRoof) return false;
+    const kind = forcedKind ?? this.selectedTrapKind;
+    const spec = TACTICAL_TRAPS[kind];
+    if (!spec) return false;
+
+    if (!freeDeploy) {
+      if (this.materials >= spec.materialCost) {
+        this.materials -= spec.materialCost;
+      } else if (this.coins >= spec.coinFallbackCost) {
+        this.coins -= spec.coinFallbackCost;
+      } else {
+        this.addFloatingText(
+          this.player.x,
+          this.player.y - 34,
+          `${spec.shortTr} için ${spec.materialCost} Malzeme / ${spec.coinFallbackCost} Altın gerekli`,
+          '#FF7465',
+          0.95
+        );
+        return false;
+      }
+    }
+
+    if (this.deployedTraps.length >= 6) {
+      this.deployedTraps.shift();
+    }
+
+    const placeDist = 34;
+    const tx = this.player.x + Math.cos(this.player.aimAngle) * placeDist;
+    const ty = this.player.y + Math.sin(this.player.aimAngle) * placeDist;
+    this.deployedTraps.push({
+      id: this.nextEntityId++,
+      kind,
+      x: tx,
+      y: ty,
+      radius: spec.radius,
+      life: spec.durationSec,
+      maxLife: spec.durationSec,
+      fireCooldown: 0.2,
+      aimAngle: this.player.aimAngle,
+      armed: true,
+      pulsePhase: 0,
+    });
+    this.burstParticles(tx, ty, 10, [spec.accentHex, '#F4EFE6'], 40, 120, 2.5, 4.5, 0.18, 0.36);
+    this.addFloatingText(tx, ty - 22, `${spec.shortTr.toUpperCase()} KURULDU!`, spec.accentHex, 1.05);
+    this.sound.playCoin();
+    this.fireHaptic(22);
+    this.pushHudSnapshot();
+    return true;
+  }
+
+  public activateHunterSkill(): boolean {
+    if (this.phase !== 'playing' || this.activeHouseInterior || this.isRestingOnRoof || this.pendingPerkChoices) {
+      return false;
+    }
+    const rogueMods = computeRoguelikeModifiers(this.roguelikePerks);
+    const res = triggerActiveSkillState(this.activeSkill, this.hunterId, rogueMods.skillCooldownMult);
+    if (!res.triggered) return false;
+
+    this.activeSkill = res.next;
+    const spec = res.spec;
+    const p = this.player;
+
+    this.addFloatingText(p.x, p.y - 50, `${spec.nameTr.toUpperCase()}!`, spec.accentHex, 1.3);
+    this.trauma = Math.min(0.8, this.trauma + 0.3);
+    this.fireHaptic([32, 24, 52]);
+    this.sound.playRoundComplete();
+
+    if (spec.id === 'shockwave_blast') {
+      // Kaan: 255px 360° knockback & heavy damage wave + +35 Shield
+      p.shield = Math.min(p.maxShield, p.shield + 35);
+      this.skillWaveFx.push({
+        x: p.x,
+        y: p.y,
+        radius: 20,
+        maxRadius: 260,
+        color: spec.accentHex,
+        life: 0.42,
+        maxLife: 0.42,
+      });
+      this.burstParticles(p.x, p.y, 28, ['#FFC461', '#FF8C42', '#F4EFE6'], 120, 340, 3, 6, 0.22, 0.52);
+      const waveDmg = Math.round(95 + this.upgrades.weapon * 18);
+      for (let i = 0; i < this.zombies.length; i++) {
+        const z = this.zombies[i];
+        if (z.aiState === 'ko') continue;
+        const dx = z.x - p.x;
+        const dy = z.y - p.y;
+        const d = Math.hypot(dx, dy) || 1;
+        if (d <= 260) {
+          this.hitZombie(z, waveDmg, (dx / d) * 650, (dy / d) * 650);
+        }
+      }
+    } else if (spec.id === 'deploy_mini_turret') {
+      // Asya: Free armored autonomous mini-turret for 14s
+      this.deployTacticalTrap('turret', true);
+    } else if (spec.id === 'emp_pulse') {
+      // Tarik: 300px EMP freeze (4s stun) + chain electric arcs + shield pulse
+      p.shield = Math.min(p.maxShield, p.shield + 20);
+      this.skillWaveFx.push({
+        x: p.x,
+        y: p.y,
+        radius: 24,
+        maxRadius: 305,
+        color: spec.accentHex,
+        life: 0.46,
+        maxLife: 0.46,
+      });
+      const empDmg = Math.round(70 + this.upgrades.weapon * 14);
+      for (let i = 0; i < this.zombies.length; i++) {
+        const z = this.zombies[i];
+        if (z.aiState === 'ko') continue;
+        const dx = z.x - p.x;
+        const dy = z.y - p.y;
+        const d = Math.hypot(dx, dy) || 1;
+        if (d <= 305) {
+          z.stunTimer = Math.max(z.stunTimer ?? 0, z.isBoss ? 1.8 : 4.0);
+          this.hitZombie(z, empDmg, (dx / d) * 240, (dy / d) * 240);
+          if (this.biomeArcs.length < 24) {
+            this.biomeArcs.push({
+              x1: p.x,
+              y1: p.y - 10,
+              x2: z.x,
+              y2: z.y - 10,
+              life: 0.28,
+              maxLife: 0.28,
+              color: '#7BE8FF',
+            });
+          }
+        }
+      }
+    } else if (spec.id === 'blade_storm') {
+      // Mira: 16 piercing shadow blades in 360° + 4s haste & shield regen
+      const bladeDmg = Math.round(62 + this.upgrades.weapon * 14);
+      for (let k = 0; k < 16; k++) {
+        const a = (k * Math.PI * 2) / 16;
+        this.projectiles.push({
+          id: this.nextEntityId++,
+          fromPlayer: true,
+          x: p.x + Math.cos(a) * 16,
+          y: p.y - 6 + Math.sin(a) * 16,
+          vx: Math.cos(a) * 760,
+          vy: Math.sin(a) * 760,
+          radius: 6,
+          damage: bladeDmg,
+          life: 0.56,
+          maxLife: 0.56,
+          pierceLeft: 3,
+          hitIds: [],
+          color: '#C58BFF',
+          element: 'electric',
+          isCrit: true,
+        });
+      }
+      this.skillWaveFx.push({
+        x: p.x,
+        y: p.y,
+        radius: 18,
+        maxRadius: 210,
+        color: spec.accentHex,
+        life: 0.35,
+        maxLife: 0.35,
+      });
+    } else if (spec.id === 'juggernaut_charge' || spec.id === 'rail_barrage') {
+      this.skillWaveFx.push({
+        x: p.x,
+        y: p.y,
+        radius: 16,
+        maxRadius: 150,
+        color: spec.accentHex,
+        life: 0.36,
+        maxLife: 0.36,
+      });
+      this.burstParticles(p.x, p.y, 18, [spec.accentHex, '#F4EFE6'], 70, 200, 3, 5.5, 0.2, 0.45);
+    }
+
+    this.pushHudSnapshot();
+    return true;
   }
 
   private persistHighestLevel(level: number): void {
@@ -1398,6 +1808,9 @@ export class GameEngine {
     if (!hunterChanged && !skinChanged) return;
     this.hunterId = id;
     this.characterSkinId = 'default';
+    if (this.phase === 'title') {
+      this.activeSkill = createInitialActiveSkillState(id);
+    }
     if (this.phase === 'title' || this.phase === 'shop') {
       const prevMaxHp = Math.max(1, this.player.maxHp);
       const prevMaxShield = Math.max(1, this.player.maxShield);
@@ -1430,7 +1843,12 @@ export class GameEngine {
     this.clearInputs();
 
     this.hasPausedRun = false;
-    this.activeRunMapId = this.selectedMapId;
+    if (this.gameMode === 'weekly_challenge') {
+      this.activeWeeklyChallenge = getActiveWeeklyChallenge();
+      this.activeRunMapId = this.activeWeeklyChallenge.mapId;
+    } else {
+      this.activeRunMapId = this.selectedMapId;
+    }
     const mapSpec = getGameMapSpec(this.activeRunMapId);
     this.cityRenderer.setMapId(this.activeRunMapId);
     this.worldSeed = mapSpec.worldSeedSalt + Math.floor(Math.random() * 5000);
@@ -1479,9 +1897,30 @@ export class GameEngine {
     this.zombieInspection = null;
     this.weaponLevels = { ...this.marketWeaponLevels };
     this.outfitLevels = { ...this.marketOutfitLevels };
-    if (!isWeaponUnlocked(this.weaponLevels, this.equippedWeaponId)) {
+    if (this.gameMode === 'weekly_challenge' && this.activeWeeklyChallenge.forcedWeaponId) {
+      const fw = this.activeWeeklyChallenge.forcedWeaponId;
+      this.weaponLevels[fw] = Math.max(1, this.weaponLevels[fw] ?? 1);
+      this.equippedWeaponId = fw;
+    } else if (!isWeaponUnlocked(this.weaponLevels, this.equippedWeaponId)) {
       this.equippedWeaponId = 'pipe_pistol';
     }
+    // Reset 10-feature expansion run state
+    this.activeSkill = createInitialActiveSkillState(this.hunterId);
+    this.roguelikePerks = {};
+    this.pendingPerkChoices = null;
+    this.shotsFiredCounter = 0;
+    this.deployedTraps = [];
+    this.skillWaveFx = [];
+    this.weaponModLoadout = loadWeaponModLoadout();
+    this.companionConfig = loadCompanionConfig();
+    this.mobileControlLayout = loadMobileControlLayout();
+    const forcedBlackout =
+      this.gameMode === 'weekly_challenge' && this.activeWeeklyChallenge.forcedBlackout;
+    this.weatherState = createInitialWeatherState(forcedBlackout);
+    this.extractionState = createInitialExtractionState(
+      this.gameMode === 'extraction',
+      this.worldSeed
+    );
     this.timeRemaining = this.roundDuration;
     this.elapsedInRound = 0;
     this.score = 0;
@@ -1533,6 +1972,61 @@ export class GameEngine {
     this.player = this.createFreshPlayer();
     this.camX = this.player.x;
     this.camY = this.player.y;
+    this.droneRuntime = {
+      x: this.player.x + 36,
+      y: this.player.y - 18,
+      orbitAngle: 0,
+      fireCooldown: 0.4,
+      aimAngle: 0,
+      muzzleFlash: 0,
+    };
+    const allyId =
+      this.companionConfig.allyHunterId && this.companionConfig.allyHunterId !== this.hunterId
+        ? this.companionConfig.allyHunterId
+        : null;
+    this.aiAllyRuntime = allyId
+      ? {
+          hunterId: allyId,
+          x: this.player.x - 46,
+          y: this.player.y + 18,
+          vx: 0,
+          vy: 0,
+          aimAngle: this.player.aimAngle,
+          fireCooldown: 0.4,
+          walkDist: 0,
+          muzzleFlash: 0,
+        }
+      : null;
+    if (this.gameMode === 'extraction' && this.extractionState.active) {
+      // Anchor generators & helipad relative to player's spawn center so objectives sit naturally around the map
+      const cx = this.player.x;
+      const cy = this.player.y;
+      this.extractionState = {
+        ...this.extractionState,
+        generators: this.extractionState.generators.map((g) => ({
+          ...g,
+          x: Math.round(cx + g.x),
+          y: Math.round(cy + g.y),
+        })),
+        helipadX: Math.round(cx + this.extractionState.helipadX),
+        helipadY: Math.round(cy + this.extractionState.helipadY),
+      };
+      this.addFloatingText(
+        this.player.x,
+        this.player.y - 62,
+        'TAHLİYE GÖREVİ: 3 JENERATÖRÜ ÇALIŞTIR!',
+        '#66D9C3',
+        1.25
+      );
+    } else if (this.gameMode === 'weekly_challenge') {
+      this.addFloatingText(
+        this.player.x,
+        this.player.y - 62,
+        `HAFTALIK: ${this.activeWeeklyChallenge.titleTr.toUpperCase()}`,
+        '#FFC461',
+        1.25
+      );
+    }
     this.populatedChunks.add(getChunkKey(0, 0));
     this.ensureSurroundingChunks(this.player.x, this.player.y, 2, true, true);
 
@@ -1560,7 +2054,18 @@ export class GameEngine {
   private getEffectiveWaveDifficulty(elapsed: number) {
     const base = computeWaveDifficulty(this.round, elapsed);
     const mapScaled = applyMapDifficultyToWave(base, getGameMapSpec(this.activeRunMapId));
-    return applyUserSpawnRateToWave(mapScaled, getZombieSpawnRatePreset(this.zombieSpawnRate));
+    const userScaled = applyUserSpawnRateToWave(mapScaled, getZombieSpawnRatePreset(this.zombieSpawnRate));
+    if (this.gameMode === 'weekly_challenge') {
+      const wc = this.activeWeeklyChallenge;
+      return {
+        ...userScaled,
+        hpScale: userScaled.hpScale * wc.zombieHpMult,
+        speedScale: userScaled.speedScale * wc.zombieSpeedMult,
+        spawnInterval: Math.max(0.28, userScaled.spawnInterval / Math.max(0.5, wc.spawnRateMult)),
+        maxActiveZombies: Math.min(68, Math.round(userScaled.maxActiveZombies * wc.spawnRateMult)),
+      };
+    }
+    return userScaled;
   }
 
   private getEffectiveHordeConfig(): HordeConfig {
@@ -1829,16 +2334,19 @@ export class GameEngine {
       bossProfile.scoreValue,
       mapSpec
     );
+    const biomeBoss = getBiomeBossSpec(this.activeRunMapId);
     const boss = this.spawnZombieAt(spawnX, spawnY, 'boss', diff.hpScale, diff.speedScale, 'male');
     boss.isBoss = true;
-    boss.bossName = bossProfile.name;
+    boss.bossName = biomeBoss.nameTr;
     boss.bossTier = bossProfile.tier;
     boss.bossBaseCooldown = bossProfile.specialCooldown;
-    boss.maxHp = scaledBoss.maxHp;
-    boss.hp = scaledBoss.maxHp;
+    boss.bossEnraged = false;
+    boss.bossBiomeAccent = biomeBoss.accentHex;
+    boss.maxHp = Math.round(scaledBoss.maxHp * biomeBoss.hpMult);
+    boss.hp = boss.maxHp;
     boss.armor = bossProfile.armor;
     boss.damage = scaledBoss.damage;
-    boss.speed = scaledBoss.speed;
+    boss.speed = scaledBoss.speed * biomeBoss.speedMult;
     boss.coinDrop = scaledBoss.coinDrop;
     boss.scoreValue = scaledBoss.scoreValue;
     boss.bossAttackKind = 'charge';
@@ -1848,7 +2356,7 @@ export class GameEngine {
       spawnX,
       spawnY,
       26,
-      ['#ff3d8b', '#ff8c42', '#ffd166', '#4a1232'],
+      [biomeBoss.accentHex, biomeBoss.enrageAuraHex, '#ffd166', '#4a1232'],
       70,
       260,
       3.5,
@@ -1860,8 +2368,8 @@ export class GameEngine {
     this.addFloatingText(
       spawnX,
       spawnY - 48,
-      `ANA BOSS: ${bossProfile.name.toUpperCase()} (${bossProfile.titleTag})!`,
-      '#ff5296',
+      `BİYOM BOSS: ${biomeBoss.nameTr.toUpperCase()}!`,
+      biomeBoss.accentHex,
       1.32
     );
   }
@@ -1887,6 +2395,13 @@ export class GameEngine {
     this.shellCasings = [];
     this.ambientGrowlTimer = 1.2;
     this.playerBarricades = [];
+    this.deployedTraps = [];
+    this.skillWaveFx = [];
+    this.activeSkill = {
+      ...this.activeSkill,
+      cooldownRemaining: Math.min(this.activeSkill.cooldownRemaining, 3),
+      ready: Math.min(this.activeSkill.cooldownRemaining, 3) <= 0.01,
+    };
     this.nearbySafeHouse = null;
     this.isRestingOnRoof = false;
     this.restingBuilding = null;
@@ -3130,6 +3645,21 @@ export class GameEngine {
         this.activateTimeFreeze();
         return;
       }
+      if (code === 'KeyQ') {
+        e.preventDefault();
+        this.activateHunterSkill();
+        return;
+      }
+      if (code === 'KeyG') {
+        e.preventDefault();
+        this.deployTacticalTrap();
+        return;
+      }
+      if (code === 'KeyV') {
+        e.preventDefault();
+        this.cycleTrapKind();
+        return;
+      }
       if (code.startsWith('Digit')) {
         const digitNum = Number(code.slice(5));
         const weaponIdx = digitNum === 0 ? 9 : digitNum - 1;
@@ -3951,6 +4481,11 @@ export class GameEngine {
       }
     }
 
+    // Pause combat safely if a live Roguelike Perk modal is awaiting selection during Extraction mode
+    if (this.pendingPerkChoices && this.phase === 'playing') {
+      return;
+    }
+
     // Handle defeat beat before showing Game Over modal
     if (this.pendingGameOver) {
       this.defeatDelayTimer -= dt;
@@ -3969,6 +4504,11 @@ export class GameEngine {
           coins: this.coins,
           chunksDiscovered: this.discoveredChunks.size,
           isNewBest: this.score > prevBest && this.score > 0,
+          gameMode: this.gameMode,
+          extractedVictory: false,
+          weeklyChallengeWeekId:
+            this.gameMode === 'weekly_challenge' ? this.activeWeeklyChallenge.weekId : null,
+          perksPicked: Object.keys(this.roguelikePerks) as RoguelikePerkId[],
         };
         this.setPhase('gameover', summary);
         this.pushHudSnapshot();
@@ -3991,6 +4531,12 @@ export class GameEngine {
         this.flushSurvivalSeconds(true);
         this.flushDeferredPersistence(true);
         this.bestScore = saveBestScore(this.score);
+        const perkChoices = rollRoguelikePerkChoices(
+          this.roguelikePerks,
+          this.worldSeed + this.round * 97 + this.kills,
+          3
+        );
+        this.pendingPerkChoices = perkChoices.length > 0 ? perkChoices : null;
         this.setPhase('shop', null);
         this.pushHudSnapshot();
       }
@@ -4034,6 +4580,22 @@ export class GameEngine {
     this.elapsedInRound += dt;
     this.timeRemaining = Math.max(0, this.timeRemaining - dt);
     if (this.timeRemaining <= 0) {
+      if (this.gameMode === 'extraction' && this.extractionState.active && this.extractionState.phase !== 'extracted') {
+        // In Extraction mode, escalate round intensity and award a mid-mission Roguelike Perk choice
+        this.round += 1;
+        this.persistHighestLevel(this.round);
+        this.timeRemaining = this.roundDuration;
+        this.elapsedInRound = 0;
+        const perkChoices = rollRoguelikePerkChoices(
+          this.roguelikePerks,
+          this.worldSeed + this.round * 131 + this.kills,
+          3
+        );
+        this.pendingPerkChoices = perkChoices.length > 0 ? perkChoices : null;
+        this.sound.playRoundComplete();
+        this.pushHudSnapshot();
+        return;
+      }
       if (this.activeVehicle) {
         this.exitVehicle(false);
       }
@@ -4051,6 +4613,12 @@ export class GameEngine {
       this.flushSurvivalSeconds(true);
       this.flushDeferredPersistence(true);
       this.bestScore = saveBestScore(this.score);
+      const perkChoices = rollRoguelikePerkChoices(
+        this.roguelikePerks,
+        this.worldSeed + this.round * 97 + this.kills,
+        3
+      );
+      this.pendingPerkChoices = perkChoices.length > 0 ? perkChoices : null;
       this.setPhase('shop', null);
       this.pushHudSnapshot();
       return;
@@ -4080,6 +4648,7 @@ export class GameEngine {
     this.updateChests(dt);
     this.updateChronoWatches();
     this.updateBiomeSystems(dt);
+    this.updateExpansionSystems(dt);
     this.updateParticlesAndTexts(dt);
     this.updateShellCasings(dt);
 
@@ -4621,10 +5190,18 @@ export class GameEngine {
 
     // Aiming priority:
     // 1) Twin-stick touch aim if dragging fire stick
-    // 2) Auto-aim at nearest zombie when mobile firing or autoFire enabled
+    // 2) Auto-aim at nearest zombie when mobile firing or autoFire enabled (respects Auto-Aim Assist setting)
     // 3) Desktop mouse cursor aim
     // 4) Fallback to movement direction
-    const nearestZombie = this.findNearestVisibleZombie(450);
+    const aimAssistRange =
+      this.mobileControlLayout.autoAimAssist === 'off'
+        ? this.isTouchDevice
+          ? 0
+          : 450
+        : this.mobileControlLayout.autoAimAssist === 'strong'
+          ? 620
+          : 450;
+    const nearestZombie = aimAssistRange > 0 ? this.findNearestVisibleZombie(aimAssistRange) : null;
 
     if (Math.hypot(this.touchAimX, this.touchAimY) > 0.2) {
       p.aimAngle = Math.atan2(this.touchAimY, this.touchAimX);
@@ -4901,6 +5478,24 @@ export class GameEngine {
 
     const allMaxed = hasAllFourUpgradesMaxed(this.upgrades);
     const bulletLife = allMaxed ? 1.05 : 0.78;
+    const rogueMods = computeRoguelikeModifiers(this.roguelikePerks);
+    const attSpec = getWeaponAttachmentSpec(this.weaponModLoadout.equippedAttachment);
+    const railActive =
+      this.activeSkill.skillId === 'rail_barrage' && this.activeSkill.activeRemaining > 0;
+    this.shotsFiredCounter += 1;
+    const guaranteedCrit =
+      rogueMods.critEveryN > 0 && this.shotsFiredCounter % rogueMods.critEveryN === 0;
+    const isCrit = guaranteedCrit || Math.random() < attSpec.critChanceBonus;
+    if (isCrit && rogueMods.critShieldRestore > 0) {
+      p.shield = Math.min(p.maxShield, p.shield + rogueMods.critShieldRestore);
+    }
+    const shotDamage = isCrit
+      ? Math.round(stats.damage * Math.max(1.55, rogueMods.critDamageMult))
+      : stats.damage;
+    const armorIgnoreFrac = railActive
+      ? 1
+      : Math.min(0.95, rogueMods.armorIgnoreFrac);
+
     const count = stats.pellets;
     for (let i = 0; i < count; i++) {
       const t = count === 1 ? 0 : i / (count - 1) - 0.5;
@@ -4913,15 +5508,24 @@ export class GameEngine {
         y: my,
         vx: Math.cos(angle) * stats.bulletSpeed,
         vy: Math.sin(angle) * stats.bulletSpeed,
-        radius: stats.splashRadius > 0 ? 7 : this.upgrades.weapon >= 5 ? 5 : 4,
-        damage: stats.damage,
+        radius: isCrit
+          ? Math.max(5.5, stats.splashRadius > 0 ? 7.5 : 5.5)
+          : stats.splashRadius > 0
+            ? 7
+            : this.upgrades.weapon >= 5
+              ? 5
+              : 4,
+        damage: shotDamage,
         life: bulletLife,
         maxLife: bulletLife,
         pierceLeft: stats.pierce,
         hitIds: [],
-        color: p.weaponBoostTimer > 0 ? '#ffcf56' : stats.bulletColor,
+        color: isCrit ? '#FFC461' : p.weaponBoostTimer > 0 ? '#ffcf56' : stats.bulletColor,
         splashRadius: stats.splashRadius,
         pierceWalls: allMaxed,
+        element: this.weaponModLoadout.equippedElement,
+        isCrit,
+        armorIgnoreFrac,
       });
     }
 
@@ -4973,7 +5577,7 @@ export class GameEngine {
 
     this.trauma = Math.min(0.45, this.trauma + 0.08 + this.upgrades.weapon * 0.01);
     this.sound.playShot(this.upgrades.weapon, this.hunterId);
-    triggerHaptic(10, this.vibrationEnabled);
+    this.fireHaptic(10);
   }
 
   // ---- Dynamic Off-Screen Zombie Spawning ----
@@ -5201,6 +5805,78 @@ export class GameEngine {
         continue;
       }
 
+      // Elemental Burn DoT, Frost Chill, EMP Stun & Biome Boss Phase 2 Enrage
+      if (z.burnTimer && z.burnTimer > 0) {
+        z.burnTimer = Math.max(0, z.burnTimer - dt);
+        const burnTick = (z.burnDps ?? 18) * dt;
+        if (burnTick > 0) {
+          this.hitZombie(z, burnTick, 0, 0, false, 0.35);
+          if (Math.random() < dt * 7) {
+            this.spawnParticle(
+              z.x + (Math.random() - 0.5) * 14,
+              z.y - 12,
+              (Math.random() - 0.5) * 24,
+              -36 - Math.random() * 24,
+              2.8,
+              Math.random() < 0.5 ? '#FF7465' : '#FFC461',
+              0.28,
+              0.9
+            );
+          }
+          if ((z.aiState as string) === 'ko') continue;
+        }
+      }
+      if (z.chillTimer && z.chillTimer > 0) {
+        z.chillTimer = Math.max(0, z.chillTimer - dt);
+        if (z.chillTimer <= 0) z.chillFrac = 0;
+      }
+      if (z.stunTimer && z.stunTimer > 0) {
+        z.stunTimer = Math.max(0, z.stunTimer - dt);
+        z.vx = 0;
+        z.vy = 0;
+        if (Math.random() < dt * 6) {
+          this.spawnParticle(
+            z.x + (Math.random() - 0.5) * 16,
+            z.y - 14,
+            (Math.random() - 0.5) * 32,
+            (Math.random() - 0.5) * 32,
+            2.4,
+            '#7BE8FF',
+            0.2,
+            0.85
+          );
+        }
+        continue;
+      }
+      if (z.isBoss && !z.bossEnraged && isBossInEnragePhase(z.hp, z.maxHp)) {
+        const biomeBoss = getBiomeBossSpec(this.activeRunMapId);
+        z.bossEnraged = true;
+        z.speed *= biomeBoss.enrageSpeedBonus;
+        z.bossBaseCooldown = (z.bossBaseCooldown ?? 2.6) * biomeBoss.enrageCooldownMult;
+        z.bossSpecialCooldown = 0.6;
+        this.trauma = Math.min(0.85, this.trauma + 0.4);
+        this.burstParticles(
+          z.x,
+          z.y,
+          32,
+          [biomeBoss.enrageAuraHex, biomeBoss.accentHex, '#ffffff'],
+          90,
+          300,
+          3.5,
+          7,
+          0.26,
+          0.65
+        );
+        this.addFloatingText(
+          z.x,
+          z.y - 54,
+          `${biomeBoss.enrageTitleTr}!`,
+          biomeBoss.enrageAuraHex,
+          1.34
+        );
+        this.pushHudSnapshot();
+      }
+
       if (z.aiState === 'windup') {
         z.aiTimer -= dt;
         z.vx = 0;
@@ -5212,37 +5888,49 @@ export class GameEngine {
         if (z.aiTimer <= 0) {
           if (z.isBoss) {
             if (z.bossAttackKind === 'acid_nova') {
-              // 6-way radial toxic burst
-              for (let k = 0; k < 6; k++) {
-                const a = z.angle + (k * Math.PI * 2) / 6;
+              // Radial biome boss volley (6-way normal, 10-way in Phase 2 Enrage!)
+              const rays = z.bossEnraged ? 10 : 6;
+              const projColor = z.bossBiomeAccent ?? '#ff5296';
+              for (let k = 0; k < rays; k++) {
+                const a = z.angle + (k * Math.PI * 2) / rays;
                 this.projectiles.push({
                   id: this.nextEntityId++,
                   fromPlayer: false,
                   x: z.x + Math.cos(a) * 26,
                   y: z.y - 8 + Math.sin(a) * 26,
-                  vx: Math.cos(a) * 315,
-                  vy: Math.sin(a) * 315,
+                  vx: Math.cos(a) * (z.bossEnraged ? 355 : 315),
+                  vy: Math.sin(a) * (z.bossEnraged ? 355 : 315),
                   radius: 8.5,
                   damage: Math.round(z.damage * 0.72),
                   life: 1.4,
                   maxLife: 1.4,
                   pierceLeft: 0,
                   hitIds: [],
-                  color: '#ff5296',
+                  color: projColor,
                 });
               }
-              this.burstParticles(z.x, z.y, 18, ['#ff3d8b', '#7be04a', '#ffd166'], 70, 220, 3, 6, 0.2, 0.5);
+              this.burstParticles(z.x, z.y, 18, [projColor, '#7be04a', '#ffd166'], 70, 220, 3, 6, 0.2, 0.5);
               z.aiState = 'recover';
-              z.aiTimer = 0.78;
+              z.aiTimer = z.bossEnraged ? 0.58 : 0.78;
               z.bossSpecialCooldown = (z.bossBaseCooldown ?? 2.6) * 1.05;
             } else if (z.bossAttackKind === 'slam') {
-              // Ground-shaking seismic AoE shockwave
+              // Ground-shaking seismic AoE shockwave (wider radius in Phase 2 Enrage)
               this.trauma = Math.min(0.85, this.trauma + 0.42);
+              const slamRadius = z.bossEnraged ? 172 : 138;
+              this.skillWaveFx.push({
+                x: z.x,
+                y: z.y,
+                radius: 26,
+                maxRadius: slamRadius,
+                color: z.bossBiomeAccent ?? '#FF7465',
+                life: 0.36,
+                maxLife: 0.36,
+              });
               this.burstParticles(
                 z.x,
                 z.y,
                 26,
-                ['#ff3d8b', '#ff8c42', '#ffd166', '#ffffff'],
+                [z.bossBiomeAccent ?? '#ff3d8b', '#ff8c42', '#ffd166', '#ffffff'],
                 110,
                 310,
                 3.5,
@@ -5250,11 +5938,11 @@ export class GameEngine {
                 0.24,
                 0.55
               );
-              if (dist < 138 + this.player.radius) {
+              if (dist < slamRadius + this.player.radius) {
                 this.damagePlayer(Math.round(z.damage * 1.15), z.x, z.y, z);
               }
               z.aiState = 'recover';
-              z.aiTimer = 0.8;
+              z.aiTimer = z.bossEnraged ? 0.6 : 0.8;
               z.bossSpecialCooldown = (z.bossBaseCooldown ?? 2.6) * 0.95;
             } else {
               z.aiState = 'attack';
@@ -5462,8 +6150,9 @@ export class GameEngine {
           this.activeRunMapId === 'cursed_swamp' && isPointInSwampBogWater(z.x, z.y, CHUNK_SIZE)
             ? 0.72
             : 1;
-        z.vx = (moveX + sepX * 0.9) * z.speed * swampSlowMult;
-        z.vy = (moveY + sepY * 0.9) * z.speed * swampSlowMult;
+        const chillMult = z.chillTimer && z.chillTimer > 0 ? Math.max(0.35, 1 - (z.chillFrac ?? 0.35)) : 1;
+        z.vx = (moveX + sepX * 0.9) * z.speed * swampSlowMult * chillMult;
+        z.vy = (moveY + sepY * 0.9) * z.speed * swampSlowMult * chillMult;
         z.angle = Math.atan2(dy, dx);
         z.facing = angleToDirection8(z.angle);
       }
@@ -5618,6 +6307,8 @@ export class GameEngine {
     if (p.invulnTimer > 0 || this.pendingGameOver || this.isRestingOnRoof || this.bossVictoryTimer > 0) return;
     // Steel car cabin shields the hunter from zombie bites & acid while driving
     if (this.activeVehicle) return;
+    // Demir's Juggernaut Charge renders the hunter completely unstoppable
+    if (this.activeSkill.skillId === 'juggernaut_charge' && this.activeSkill.activeRemaining > 0) return;
 
     const stats = this.getEffectivePlayerStats(
       p.weaponBoostTimer > 0,
@@ -5884,26 +6575,55 @@ export class GameEngine {
               destroyed = true;
               break;
             }
-            this.hitZombie(z, b.damage, b.vx, b.vy);
-            // Crystal Cavern Resonance: arc chain lightning to nearest secondary zombie within 140px!
-            if (this.activeRunMapId === 'crystal_cavern' && this.inCrystalResonance) {
-              let chainTarget: ZombieEntity | null = null;
-              let bestDistSq = 140 * 140;
-              for (let cz = 0; cz < this.zombies.length; cz++) {
-                const cand = this.zombies[cz];
-                if (cand.id === z.id || cand.aiState === 'ko') continue;
-                const dSq = (cand.x - z.x) ** 2 + (cand.y - z.y) ** 2;
-                if (dSq < bestDistSq) {
-                  bestDistSq = dSq;
-                  chainTarget = cand;
+            this.hitZombie(z, b.damage, b.vx, b.vy, false, b.armorIgnoreFrac ?? 0);
+            // Weapon Elemental Mods & Roguelike Elemental Perks (Fire burn, Ice slow, Electric chain)
+            const rogueModsHit = computeRoguelikeModifiers(this.roguelikePerks);
+            if (b.element === 'fire' || rogueModsHit.burnDps > 0) {
+              const elSpec = getWeaponElementSpec('fire');
+              z.burnTimer = Math.max(z.burnTimer ?? 0, 3.0);
+              z.burnDps = Math.max(z.burnDps ?? 0, (b.element === 'fire' ? elSpec.burnDps : 0) + rogueModsHit.burnDps);
+            }
+            if (b.element === 'ice' || rogueModsHit.cryoSlowFrac > 0) {
+              const elSpec = getWeaponElementSpec('ice');
+              z.chillTimer = Math.max(z.chillTimer ?? 0, 2.8);
+              z.chillFrac = Math.min(0.65, Math.max(z.chillFrac ?? 0, b.element === 'ice' ? elSpec.slowFrac : 0, rogueModsHit.cryoSlowFrac));
+            }
+            const shouldChain =
+              (this.activeRunMapId === 'crystal_cavern' && this.inCrystalResonance) ||
+              b.element === 'electric' ||
+              (rogueModsHit.chainLightningChance > 0 && Math.random() < rogueModsHit.chainLightningChance);
+            if (shouldChain) {
+              const maxJumps = Math.max(
+                1,
+                (b.element === 'electric' ? 2 : 0) + rogueModsHit.chainLightningJumps
+              );
+              let fromX = z.x;
+              let fromY = z.y;
+              const visited = new Set<number>([z.id]);
+              for (let jJump = 0; jJump < Math.min(3, maxJumps); jJump++) {
+                let chainTarget: ZombieEntity | null = null;
+                let bestDistSq = 165 * 165;
+                for (let cz = 0; cz < this.zombies.length; cz++) {
+                  const cand = this.zombies[cz];
+                  if (visited.has(cand.id) || cand.aiState === 'ko') continue;
+                  const dSq = (cand.x - fromX) ** 2 + (cand.y - fromY) ** 2;
+                  if (dSq < bestDistSq) {
+                    bestDistSq = dSq;
+                    chainTarget = cand;
+                  }
                 }
-              }
-              if (chainTarget) {
-                this.hitZombie(chainTarget, Math.max(4, Math.round(b.damage * 0.45)), chainTarget.x - z.x, chainTarget.y - z.y);
-                if (this.biomeArcs.length < 22) {
+                if (!chainTarget) break;
+                visited.add(chainTarget.id);
+                this.hitZombie(
+                  chainTarget,
+                  Math.max(6, Math.round(b.damage * 0.45)),
+                  chainTarget.x - fromX,
+                  chainTarget.y - fromY
+                );
+                if (this.biomeArcs.length < 24) {
                   this.biomeArcs.push({
-                    x1: z.x,
-                    y1: z.y - 10,
+                    x1: fromX,
+                    y1: fromY - 10,
                     x2: chainTarget.x,
                     y2: chainTarget.y - 10,
                     life: 0.18,
@@ -5911,6 +6631,8 @@ export class GameEngine {
                     color: '#78f4ff',
                   });
                 }
+                fromX = chainTarget.x;
+                fromY = chainTarget.y;
               }
             }
             if (b.pierceLeft > 0) {
@@ -5941,18 +6663,22 @@ export class GameEngine {
     damage: number,
     bvx: number,
     bvy: number,
-    fromVehicleRam = false
+    fromVehicleRam = false,
+    armorIgnoreFrac = 0
   ): void {
-    const effectiveArmor = fromVehicleRam && !z.isBoss ? 0 : z.armor;
+    const baseArmor = fromVehicleRam && !z.isBoss ? 0 : z.armor;
+    const effectiveArmor = baseArmor * Math.max(0, 1 - Math.max(0, Math.min(1, armorIgnoreFrac)));
     const dmgRes = applyDamageToZombie(z.hp, damage, effectiveArmor);
     z.hp = dmgRes.hp;
     z.hitFlash = 0.08;
 
+    const rogueMods = computeRoguelikeModifiers(this.roguelikePerks);
     const bLen = Math.hypot(bvx, bvy) || 1;
     const biomeKbMult = this.activeRunMapId === 'meteor_crater' ? 2.1 : 1;
     const kb =
       (fromVehicleRam ? 320 : 195) *
       biomeKbMult *
+      rogueMods.knockbackMult *
       (fromVehicleRam && !z.isBoss ? 1 : z.knockbackResist);
     z.knockVx += (bvx / bLen) * kb;
     z.knockVy += (bvy / bLen) * kb;
@@ -6003,10 +6729,42 @@ export class GameEngine {
         vehicleKillsDelta: fromVehicleRam ? 1 : 0,
       });
 
-      const gainedScore = calculateKillScore(z.scoreValue, this.combo);
+      const weatherMult = this.weatherState.scoreBonusMult;
+      const weeklyMult =
+        this.gameMode === 'weekly_challenge' ? this.activeWeeklyChallenge.scoreBonusMult : 1;
+      const gainedScore = Math.round(calculateKillScore(z.scoreValue, this.combo) * weatherMult * weeklyMult);
       this.score += gainedScore;
       if (this.score > this.bestScore) {
         this.bestScore = this.score;
+      }
+
+      // Roguelike Vampiric Rounds heal on kill
+      if (rogueMods.vampiricHealOnKill > 0 && !this.pendingGameOver && this.player.hp < this.player.maxHp) {
+        this.player.hp = Math.min(this.player.maxHp, this.player.hp + rogueMods.vampiricHealOnKill);
+        this.player.displayHp = Math.max(this.player.displayHp, this.player.hp);
+      }
+
+      // Roguelike Corpse Detonation AoE explosion on kill
+      if (rogueMods.corpseExplodeDamage > 0) {
+        this.skillWaveFx.push({
+          x: z.x,
+          y: z.y,
+          radius: 12,
+          maxRadius: rogueMods.corpseExplodeRadius,
+          color: '#FF7465',
+          life: 0.24,
+          maxLife: 0.24,
+        });
+        for (let ei = 0; ei < this.zombies.length; ei++) {
+          const other = this.zombies[ei];
+          if (other.id === z.id || other.aiState === 'ko') continue;
+          const edx = other.x - z.x;
+          const edy = other.y - z.y;
+          const ed = Math.hypot(edx, edy);
+          if (ed <= rogueMods.corpseExplodeRadius) {
+            this.hitZombie(other, rogueMods.corpseExplodeDamage, edx, edy);
+          }
+        }
       }
 
       // Drop collectible coins (doubled during Sunken Temple Solar Flare, boosted by Vehicle Chassis upgrade on ram kills)
@@ -6128,7 +6886,9 @@ export class GameEngine {
   // ---- Coins & Surprise Chests ----
   private updateCoins(dt: number): void {
     const globalMagnet = hasAllFourUpgradesMaxed(this.upgrades);
-    const magnetRange = 135;
+    const rogueMods = computeRoguelikeModifiers(this.roguelikePerks);
+    const droneStats = computeDroneStats(this.companionConfig.droneLevel, rogueMods.droneOverclockStacks);
+    const magnetRange = Math.round(135 * rogueMods.magnetRadiusMult + droneStats.lootMagnetRadius * 0.65);
     for (let i = this.coinPickups.length - 1; i >= 0; i--) {
       const c = this.coinPickups[i];
       c.age += dt;
@@ -6155,10 +6915,11 @@ export class GameEngine {
       }
 
       if (dist < this.player.radius + 14) {
-        this.coins += c.value;
-        this.score += c.value * 2;
+        const earned = Math.max(1, Math.round(c.value * rogueMods.coinValueMult));
+        this.coins += earned;
+        this.score += earned * 2;
         this.sound.playCoin();
-        this.addFloatingText(c.x, c.y - 16, `+${c.value} Altın`, '#f5cb5c', 0.9);
+        this.addFloatingText(c.x, c.y - 16, `+${earned} Altın`, '#f5cb5c', 0.9);
         this.burstParticles(c.x, c.y, 4, ['#ffe285', '#e5a92e'], 40, 100, 2, 3, 0.15, 0.28);
         this.coinPickups.splice(i, 1);
       } else if (!globalMagnet && c.age > 35) {
@@ -6252,6 +7013,353 @@ export class GameEngine {
     this.addFloatingText(chest.x, chest.y - 30, outcome.title, '#ffd166', 1.15);
     this.checkAllFourMasteryUnlocked(wasAllMaxed);
     this.pushHudSnapshot();
+  }
+
+  private updateExpansionSystems(dt: number): void {
+    const p = this.player;
+
+    // 1. Hunter Active Skill cooldown & sustained effect tick
+    this.activeSkill = tickActiveSkillState(this.activeSkill, dt);
+    if (this.activeSkill.skillId === 'juggernaut_charge' && this.activeSkill.activeRemaining > 0) {
+      // Demir's Juggernaut Charge crushes zombies on contact
+      for (let i = 0; i < this.zombies.length; i++) {
+        const z = this.zombies[i];
+        if (z.aiState === 'ko') continue;
+        const dx = z.x - p.x;
+        const dy = z.y - p.y;
+        const d = Math.hypot(dx, dy);
+        if (d < z.radius + p.radius + 18) {
+          this.hitZombie(z, Math.round(64 + this.upgrades.weapon * 10), dx * 12, dy * 12, true);
+        }
+      }
+      if (Math.random() < dt * 14) {
+        this.spawnParticle(
+          p.x + (Math.random() - 0.5) * 18,
+          p.y,
+          -p.vx * 0.25,
+          -p.vy * 0.25,
+          3.4,
+          '#FF7465',
+          0.26,
+          0.9
+        );
+      }
+    }
+
+    // 2. Skill shockwave FX rings
+    for (let i = this.skillWaveFx.length - 1; i >= 0; i--) {
+      const fx = this.skillWaveFx[i];
+      fx.life -= dt;
+      const t = 1 - Math.max(0, fx.life / fx.maxLife);
+      fx.radius = 18 + (fx.maxRadius - 18) * t;
+      if (fx.life <= 0) {
+        this.skillWaveFx.splice(i, 1);
+      }
+    }
+
+    // 3. Deployable Tactical Traps & Defense Turrets
+    for (let i = this.deployedTraps.length - 1; i >= 0; i--) {
+      const tr = this.deployedTraps[i];
+      tr.life -= dt;
+      tr.pulsePhase += dt * 4.5;
+      if (tr.life <= 0) {
+        this.deployedTraps.splice(i, 1);
+        continue;
+      }
+      const spec = TACTICAL_TRAPS[tr.kind];
+      if (tr.kind === 'mine') {
+        let triggered = false;
+        for (let zi = 0; zi < this.zombies.length; zi++) {
+          const z = this.zombies[zi];
+          if (z.aiState === 'ko') continue;
+          if (Math.hypot(z.x - tr.x, z.y - tr.y) <= 44 + z.radius) {
+            triggered = true;
+            break;
+          }
+        }
+        if (triggered) {
+          const mineDmg = Math.round(spec.damage + this.upgrades.weapon * 18);
+          this.skillWaveFx.push({
+            x: tr.x,
+            y: tr.y,
+            radius: 16,
+            maxRadius: tr.radius,
+            color: '#FF7465',
+            life: 0.32,
+            maxLife: 0.32,
+          });
+          this.burstParticles(tr.x, tr.y, 24, ['#FF7465', '#FFC461', '#F4EFE6'], 90, 280, 3, 6.5, 0.2, 0.48);
+          this.trauma = Math.min(0.8, this.trauma + 0.34);
+          this.sound.playExplosion();
+          this.fireHaptic(36);
+          for (let zi = 0; zi < this.zombies.length; zi++) {
+            const z = this.zombies[zi];
+            if (z.aiState === 'ko') continue;
+            const dx = z.x - tr.x;
+            const dy = z.y - tr.y;
+            const d = Math.hypot(dx, dy);
+            if (d <= tr.radius) {
+              this.hitZombie(z, mineDmg, dx * 6, dy * 6, false, 0.4);
+            }
+          }
+          this.deployedTraps.splice(i, 1);
+        }
+      } else if (tr.kind === 'cryo') {
+        tr.fireCooldown -= dt;
+        if (tr.fireCooldown <= 0) {
+          tr.fireCooldown = 0.7;
+          for (let zi = 0; zi < this.zombies.length; zi++) {
+            const z = this.zombies[zi];
+            if (z.aiState === 'ko') continue;
+            const d = Math.hypot(z.x - tr.x, z.y - tr.y);
+            if (d <= tr.radius) {
+              z.chillTimer = Math.max(z.chillTimer ?? 0, 2.2);
+              z.chillFrac = Math.max(z.chillFrac ?? 0, 0.52);
+              this.hitZombie(z, Math.round(spec.damage * 0.55), 0, 0);
+            }
+          }
+          if (Math.random() < 0.7) {
+            this.spawnParticle(
+              tr.x + (Math.random() - 0.5) * tr.radius * 0.9,
+              tr.y + (Math.random() - 0.5) * tr.radius * 0.9,
+              0,
+              -20,
+              3,
+              '#7BE8FF',
+              0.38,
+              0.9
+            );
+          }
+        }
+      } else if (tr.kind === 'turret') {
+        tr.fireCooldown = Math.max(0, tr.fireCooldown - dt);
+        if (tr.fireCooldown <= 0) {
+          let target: ZombieEntity | null = null;
+          let bestD = tr.radius;
+          for (let zi = 0; zi < this.zombies.length; zi++) {
+            const z = this.zombies[zi];
+            if (z.aiState === 'ko') continue;
+            const d = Math.hypot(z.x - tr.x, z.y - tr.y);
+            if (d < bestD) {
+              bestD = d;
+              target = z;
+            }
+          }
+          if (target) {
+            tr.fireCooldown = 0.24;
+            tr.aimAngle = Math.atan2(target.y - tr.y, target.x - tr.x);
+            this.projectiles.push({
+              id: this.nextEntityId++,
+              fromPlayer: true,
+              x: tr.x + Math.cos(tr.aimAngle) * 14,
+              y: tr.y - 8 + Math.sin(tr.aimAngle) * 14,
+              vx: Math.cos(tr.aimAngle) * 840,
+              vy: Math.sin(tr.aimAngle) * 840,
+              radius: 4,
+              damage: Math.round(spec.damage + this.upgrades.weapon * 4),
+              life: 0.52,
+              maxLife: 0.52,
+              pierceLeft: 0,
+              hitIds: [],
+              color: '#66D9C3',
+            });
+          }
+        }
+      }
+    }
+
+    // 4. Upgradeable Combat Drone
+    const rogueMods = computeRoguelikeModifiers(this.roguelikePerks);
+    const droneStats = computeDroneStats(this.companionConfig.droneLevel, rogueMods.droneOverclockStacks);
+    if (droneStats.active) {
+      const dr = this.droneRuntime;
+      dr.orbitAngle += dt * 1.9;
+      const targetX = p.x + Math.cos(dr.orbitAngle) * 44;
+      const targetY = p.y - 12 + Math.sin(dr.orbitAngle) * 32;
+      dr.x += (targetX - dr.x) * Math.min(1, dt * 9);
+      dr.y += (targetY - dr.y) * Math.min(1, dt * 9);
+      if (dr.muzzleFlash > 0) dr.muzzleFlash = Math.max(0, dr.muzzleFlash - dt);
+      dr.fireCooldown = Math.max(0, dr.fireCooldown - dt);
+      if (dr.fireCooldown <= 0) {
+        let bestTarget: ZombieEntity | null = null;
+        let bestD = droneStats.range;
+        for (let zi = 0; zi < this.zombies.length; zi++) {
+          const z = this.zombies[zi];
+          if (z.aiState === 'ko') continue;
+          const d = Math.hypot(z.x - dr.x, z.y - dr.y);
+          if (d < bestD) {
+            bestD = d;
+            bestTarget = z;
+          }
+        }
+        if (bestTarget) {
+          dr.fireCooldown = droneStats.fireInterval;
+          dr.aimAngle = Math.atan2(bestTarget.y - dr.y, bestTarget.x - dr.x);
+          dr.muzzleFlash = 0.08;
+          this.projectiles.push({
+            id: this.nextEntityId++,
+            fromPlayer: true,
+            x: dr.x + Math.cos(dr.aimAngle) * 10,
+            y: dr.y - 6 + Math.sin(dr.aimAngle) * 10,
+            vx: Math.cos(dr.aimAngle) * 860,
+            vy: Math.sin(dr.aimAngle) * 860,
+            radius: 3.8,
+            damage: droneStats.damage,
+            life: 0.5,
+            maxLife: 0.5,
+            pierceLeft: droneStats.level >= 4 ? 1 : 0,
+            hitIds: [],
+            color: '#66D9C3',
+            element: this.weaponModLoadout.equippedElement,
+          });
+        }
+      }
+    }
+
+    // 5. AI Companion Hunter Squadmate
+    if (this.aiAllyRuntime) {
+      const ally = this.aiAllyRuntime;
+      if (ally.muzzleFlash > 0) ally.muzzleFlash = Math.max(0, ally.muzzleFlash - dt);
+      const anchorX = p.x - Math.cos(p.aimAngle) * 48 - Math.sin(p.aimAngle) * 34;
+      const anchorY = p.y - Math.sin(p.aimAngle) * 48 + Math.cos(p.aimAngle) * 34;
+      const adx = anchorX - ally.x;
+      const ady = anchorY - ally.y;
+      const adist = Math.hypot(adx, ady);
+      if (adist > 360) {
+        ally.x = anchorX;
+        ally.y = anchorY;
+        ally.vx = 0;
+        ally.vy = 0;
+      } else if (adist > 14) {
+        const moveSp = Math.min(240, adist * 4.2);
+        ally.vx = (adx / adist) * moveSp;
+        ally.vy = (ady / adist) * moveSp;
+        ally.x += ally.vx * dt;
+        ally.y += ally.vy * dt;
+        ally.walkDist += moveSp * dt;
+      } else {
+        ally.vx *= 0.8;
+        ally.vy *= 0.8;
+      }
+
+      ally.fireCooldown = Math.max(0, ally.fireCooldown - dt);
+      let target: ZombieEntity | null = null;
+      let bestD = 360;
+      for (let zi = 0; zi < this.zombies.length; zi++) {
+        const z = this.zombies[zi];
+        if (z.aiState === 'ko') continue;
+        const d = Math.hypot(z.x - ally.x, z.y - ally.y);
+        if (d < bestD) {
+          bestD = d;
+          target = z;
+        }
+      }
+      if (target) {
+        ally.aimAngle = Math.atan2(target.y - ally.y, target.x - ally.x);
+        if (ally.fireCooldown <= 0) {
+          ally.fireCooldown = 0.42;
+          ally.muzzleFlash = 0.08;
+          const allyDmg = Math.round(24 + this.upgrades.weapon * 4.5);
+          this.projectiles.push({
+            id: this.nextEntityId++,
+            fromPlayer: true,
+            x: ally.x + Math.cos(ally.aimAngle) * 14,
+            y: ally.y - 6 + Math.sin(ally.aimAngle) * 14,
+            vx: Math.cos(ally.aimAngle) * 820,
+            vy: Math.sin(ally.aimAngle) * 820,
+            radius: 4,
+            damage: allyDmg,
+            life: 0.56,
+            maxLife: 0.56,
+            pierceLeft: 0,
+            hitIds: [],
+            color: '#FFC461',
+          });
+        }
+      } else if (adist > 16) {
+        ally.aimAngle = Math.atan2(ally.vy, ally.vx);
+      }
+    }
+
+    // 6. Dynamic Weather & Blackout Darkness Waves
+    const forcedBlackout =
+      this.gameMode === 'weekly_challenge' && this.activeWeeklyChallenge.forcedBlackout;
+    const weatherStep = stepWeatherState(
+      this.weatherState,
+      dt,
+      this.activeRunMapId,
+      this.round,
+      forcedBlackout
+    );
+    this.weatherState = weatherStep.next;
+    if (weatherStep.changed && this.weatherState.kind !== 'clear') {
+      this.addFloatingText(
+        p.x,
+        p.y - 54,
+        `${this.weatherState.labelTr.toUpperCase()}${this.weatherState.kind === 'blackout' ? ' (+%25 PUAN)' : ''}`,
+        this.weatherState.accentHex,
+        1.16
+      );
+      this.pushHudSnapshot();
+    }
+
+    // 7. Extraction Mode Objective (3 Generators + 45s Helipad Holdout -> Victory!)
+    if (this.gameMode === 'extraction' && this.extractionState.active && this.extractionState.phase !== 'extracted') {
+      const extRes = stepExtractionState(this.extractionState, p.x, p.y, dt);
+      this.extractionState = extRes.state;
+      if (extRes.generatorJustActivated !== null) {
+        this.coins += 90;
+        this.score += 450;
+        this.sound.playRoundComplete();
+        this.fireHaptic([28, 24, 48]);
+        this.addFloatingText(
+          p.x,
+          p.y - 52,
+          `JENERATÖR #${extRes.generatorJustActivated} AKTİF! (${this.extractionState.activatedCount}/3)`,
+          '#66D9C3',
+          1.28
+        );
+        this.pushHudSnapshot();
+      }
+      if (extRes.holdoutJustStarted) {
+        this.addFloatingText(
+          p.x,
+          p.y - 72,
+          'TÜM JENERATÖRLER AÇIK! HELİPEDE GİT VE 45 SN TUT!',
+          '#FFC461',
+          1.34
+        );
+        this.pushHudSnapshot();
+      }
+      if (extRes.extractionCompleted) {
+        this.coins += EXTRACTION_REWARD_COINS;
+        this.score += EXTRACTION_REWARD_SCORE;
+        this.flushEarnedScorePoints();
+        this.callbacks.onExtractionTlEarned?.(EXTRACTION_REWARD_TL);
+        this.sound.playRoundComplete();
+        this.fireHaptic([45, 30, 65, 30, 90]);
+        this.flushSurvivalSeconds(true);
+        this.flushDeferredPersistence(true);
+        const prevBest = this.bestScore;
+        this.bestScore = saveBestScore(this.score);
+        const summary: RunSummary = {
+          score: Math.round(this.score),
+          bestScore: this.bestScore,
+          round: this.round,
+          kills: this.kills,
+          coins: Math.round(this.coins),
+          chunksDiscovered: this.discoveredChunks.size,
+          isNewBest: this.score > prevBest && this.score > 0,
+          gameMode: 'extraction',
+          extractedVictory: true,
+          weeklyChallengeWeekId: null,
+          perksPicked: Object.keys(this.roguelikePerks) as RoguelikePerkId[],
+        };
+        this.clearInputs();
+        this.setPhase('gameover', summary);
+        this.pushHudSnapshot();
+      }
+    }
   }
 
   private updateParticlesAndTexts(dt: number): void {
@@ -6434,6 +7542,49 @@ export class GameEngine {
       }
     }
 
+    // Minimap blips for traps, AI companion, Extraction generators & helipad
+    for (let i = 0; i < this.deployedTraps.length; i++) {
+      const tr = this.deployedTraps[i];
+      const dx = tr.x - p.x;
+      const dy = tr.y - p.y;
+      if (dx * dx + dy * dy <= radarRange * radarRange) {
+        minimapBlips.push({ dx: dx / radarRange, dy: dy / radarRange, kind: 'trap' });
+      }
+    }
+    if (this.aiAllyRuntime) {
+      const dx = this.aiAllyRuntime.x - p.x;
+      const dy = this.aiAllyRuntime.y - p.y;
+      if (dx * dx + dy * dy <= radarRange * radarRange) {
+        minimapBlips.push({ dx: dx / radarRange, dy: dy / radarRange, kind: 'ally' });
+      }
+    }
+    if (this.extractionState.active) {
+      for (let i = 0; i < this.extractionState.generators.length; i++) {
+        const g = this.extractionState.generators[i];
+        if (g.activated) continue;
+        const dx = g.x - p.x;
+        const dy = g.y - p.y;
+        const clampedDist = Math.hypot(dx, dy) || 1;
+        const factor = clampedDist > radarRange ? radarRange / clampedDist : 1;
+        minimapBlips.push({
+          dx: (dx * factor) / radarRange,
+          dy: (dy * factor) / radarRange,
+          kind: 'generator',
+        });
+      }
+      if (this.extractionState.phase === 'holdout') {
+        const dx = this.extractionState.helipadX - p.x;
+        const dy = this.extractionState.helipadY - p.y;
+        const clampedDist = Math.hypot(dx, dy) || 1;
+        const factor = clampedDist > radarRange ? radarRange / clampedDist : 1;
+        minimapBlips.push({
+          dx: (dx * factor) / radarRange,
+          dy: (dy * factor) / radarRange,
+          kind: 'helipad',
+        });
+      }
+    }
+
     const nearbyObs = this.getNearbyObstacles(p.x, p.y);
     const minimapObstacles: Array<{ dx: number; dy: number; w: number; h: number; isSafeHouse?: boolean }> = [];
     for (let i = 0; i < nearbyObs.length; i++) {
@@ -6453,6 +7604,8 @@ export class GameEngine {
     }
 
     const activeBoss = this.zombies.find((z) => z.isBoss && z.aiState !== 'ko') ?? null;
+    const activeBiomeBoss = activeBoss ? getBiomeBossSpec(this.activeRunMapId) : null;
+    const extractionTarget = getExtractionObjectiveTarget(this.extractionState, p.x, p.y);
     const activeVehSpec = this.activeVehicle ? getVehicleModelSpec(this.activeVehicle.variant) : null;
     const livingZombiesCount = this.zombies.reduce((sum, z) => sum + (z.aiState === 'ko' ? 0 : 1), 0);
 
@@ -6561,6 +7714,34 @@ export class GameEngine {
       tookDamageThisRound: this.tookDamageThisRound,
       minimapBlips,
       minimapObstacles,
+      gameMode: this.gameMode,
+      activeSkill: { ...this.activeSkill },
+      roguelikePerks: { ...this.roguelikePerks },
+      pendingPerkChoices: this.pendingPerkChoices ? [...this.pendingPerkChoices] : null,
+      bossEnraged: Boolean(activeBoss?.bossEnraged),
+      bossSpecialLabel: activeBiomeBoss
+        ? activeBoss?.bossEnraged
+          ? activeBiomeBoss.enrageTitleTr
+          : activeBiomeBoss.specialDescTr
+        : null,
+      selectedTrapKind: this.selectedTrapKind,
+      activeTrapCount: this.deployedTraps.length,
+      equippedElement: this.weaponModLoadout.equippedElement,
+      equippedAttachment: this.weaponModLoadout.equippedAttachment,
+      droneLevel: this.companionConfig.droneLevel,
+      allyHunterId: this.companionConfig.allyHunterId,
+      extraction: {
+        ...this.extractionState,
+        generators: this.extractionState.generators.map((g) => ({ ...g })),
+      },
+      extractionTargetAngle: extractionTarget ? extractionTarget.angle : null,
+      extractionTargetDist: extractionTarget ? Math.round(extractionTarget.dist) : null,
+      extractionTargetLabel: extractionTarget ? extractionTarget.labelTr : null,
+      weather: { ...this.weatherState },
+      weeklyChallengeTitle:
+        this.gameMode === 'weekly_challenge' ? this.activeWeeklyChallenge.titleTr : null,
+      weeklyChallengeWeekId:
+        this.gameMode === 'weekly_challenge' ? this.activeWeeklyChallenge.weekId : null,
     });
   }
 
@@ -6820,6 +8001,7 @@ export class GameEngine {
 
     this.renderAcidPools(ctx);
     this.renderTelegraphs(ctx);
+    this.renderExpansionGround(ctx);
     // Tactical weapon flashlight beam sweeping the wet asphalt ahead of the hunter
     if (this.phase === 'playing' && !this.isRestingOnRoof && !this.activeVehicle) {
       this.renderTacticalFlashlight(ctx);
@@ -7227,6 +8409,25 @@ export class GameEngine {
       });
     }
 
+    // 4b. AI Companion Hunter & Orbiting Combat Drone
+    if (this.aiAllyRuntime) {
+      const allyRef = this.aiAllyRuntime;
+      drawList.push({
+        sortY: allyRef.y,
+        draw: () => this.renderAiAlly(ctx, allyRef),
+      });
+    }
+    const droneStatsDraw = computeDroneStats(
+      this.companionConfig.droneLevel,
+      computeRoguelikeModifiers(this.roguelikePerks).droneOverclockStacks
+    );
+    if (droneStatsDraw.active && this.phase === 'playing') {
+      drawList.push({
+        sortY: this.droneRuntime.y + 8,
+        draw: () => this.renderCombatDrone(ctx),
+      });
+    }
+
     drawList.sort((a, b) => a.sortY - b.sortY);
     for (let i = 0; i < drawList.length; i++) {
       drawList[i].draw();
@@ -7429,6 +8630,11 @@ export class GameEngine {
       ctx.fillRect(0, 0, this.viewWidth, this.viewHeight * 0.32);
       ctx.fillStyle = this.cachedNightVignette;
       ctx.fillRect(0, 0, this.viewWidth, this.viewHeight);
+    }
+
+    // Dynamic Weather (Rain / Fog / Sandstorm) & Blackout Darkness Cone with Tactical Flashlight Cutout
+    if (this.phase === 'playing' || this.phase === 'time_freeze') {
+      this.renderDynamicWeatherOverlay(ctx, S);
     }
 
     // Critical low HP peripheral frame pulse (clean coral border cue preserved in all modes)
@@ -8074,18 +9280,18 @@ export class GameEngine {
     // Distinct diegetic tactical foot ring for specialty archetypes (Runner / Brute / Spitter / Boss)
     if (!isKo && z.archetype !== 'walker') {
       if (z.isBoss) {
-        const bossPulse = 0.55 + 0.35 * Math.sin(this.worldTime * 5.5);
+        const bossPulse = 0.55 + 0.35 * Math.sin(this.worldTime * (z.bossEnraged ? 9.5 : 5.5));
         ctx.globalAlpha = bossPulse;
-        ctx.strokeStyle = '#ff3d8b';
-        ctx.lineWidth = 3.5;
+        ctx.strokeStyle = z.bossEnraged ? '#FF7465' : (z.bossBiomeAccent ?? '#ff3d8b');
+        ctx.lineWidth = z.bossEnraged ? 4.8 : 3.5;
         ctx.beginPath();
         ctx.ellipse(zx, zy + 7, 24 * scaleMult, 11 * scaleMult, 0, 0, Math.PI * 2);
         ctx.stroke();
-        ctx.globalAlpha = 0.4;
-        ctx.strokeStyle = '#ffd166';
-        ctx.lineWidth = 2;
+        ctx.globalAlpha = z.bossEnraged ? 0.72 : 0.4;
+        ctx.strokeStyle = z.bossEnraged ? '#FFC461' : '#ffd166';
+        ctx.lineWidth = z.bossEnraged ? 3 : 2;
         ctx.beginPath();
-        ctx.ellipse(zx, zy + 7, (28 + bossPulse * 4) * scaleMult, (13 + bossPulse * 2) * scaleMult, 0, 0, Math.PI * 2);
+        ctx.ellipse(zx, zy + 7, (28 + bossPulse * 5) * scaleMult, (13 + bossPulse * 2.5) * scaleMult, 0, 0, Math.PI * 2);
         ctx.stroke();
       } else {
         ctx.globalAlpha = z.archetype === 'brute' ? 0.78 : 0.62;
@@ -8095,6 +9301,22 @@ export class GameEngine {
         ctx.ellipse(zx, zy + 7, 21 * scaleMult, 9.5 * scaleMult, 0, 0, Math.PI * 2);
         ctx.stroke();
       }
+    }
+    // Elemental Burn / Frost Chill / EMP Stun visual indicator rings
+    if (!isKo && ((z.burnTimer ?? 0) > 0 || (z.chillTimer ?? 0) > 0 || (z.stunTimer ?? 0) > 0)) {
+      ctx.globalAlpha = 0.78;
+      ctx.lineWidth = 2.2;
+      ctx.strokeStyle =
+        (z.stunTimer ?? 0) > 0
+          ? '#7BE8FF'
+          : (z.chillTimer ?? 0) > 0
+            ? '#7EC8F2'
+            : '#FF7465';
+      ctx.setLineDash((z.stunTimer ?? 0) > 0 ? [4, 3] : []);
+      ctx.beginPath();
+      ctx.ellipse(zx, zy + 7, 19 * scaleMult, 8.8 * scaleMult, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
     }
     ctx.restore();
 
@@ -8407,5 +9629,358 @@ export class GameEngine {
     ctx.moveTo(x, y + gap);
     ctx.lineTo(x, y + gap + len);
     ctx.stroke();
+  }
+
+  private renderExpansionGround(ctx: CanvasRenderingContext2D): void {
+    const p = this.player;
+
+    // 1. Tactical Laser Sight beam when 'laser_sight' attachment is equipped
+    if (
+      this.phase === 'playing' &&
+      !this.isRestingOnRoof &&
+      !this.activeVehicle &&
+      getWeaponAttachmentSpec(this.weaponModLoadout.equippedAttachment).showLaserSight
+    ) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(255, 92, 92, 0.55)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(p.x + Math.cos(p.aimAngle) * 18, p.y + Math.sin(p.aimAngle) * 18);
+      ctx.lineTo(p.x + Math.cos(p.aimAngle) * 340, p.y + Math.sin(p.aimAngle) * 340);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 2. Active Hunter Skill ground aura (Juggernaut / Rail Barrage / Blade Storm)
+    if (this.phase === 'playing' && this.activeSkill.activeRemaining > 0) {
+      const spec = getHunterActiveSkill(this.hunterId);
+      const pulse = 0.55 + 0.35 * Math.sin(this.worldTime * 11);
+      ctx.save();
+      ctx.strokeStyle = spec.accentHex;
+      ctx.globalAlpha = pulse;
+      ctx.lineWidth = 3.6;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 28 + pulse * 6, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 3. Expanding Skill / Mine / Boss Shockwave FX rings
+    for (let i = 0; i < this.skillWaveFx.length; i++) {
+      const fx = this.skillWaveFx[i];
+      const alpha = Math.max(0, fx.life / fx.maxLife);
+      ctx.save();
+      ctx.globalAlpha = alpha * 0.85;
+      ctx.strokeStyle = fx.color;
+      ctx.lineWidth = 4.5 * alpha + 1.5;
+      ctx.beginPath();
+      ctx.arc(fx.x, fx.y, fx.radius, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 4. Deployed Tactical Traps (Proximity Mine, Cryo Field, Auto Defense Turret)
+    for (let i = 0; i < this.deployedTraps.length; i++) {
+      const tr = this.deployedTraps[i];
+      const spec = TACTICAL_TRAPS[tr.kind];
+      const pulse = 0.5 + 0.5 * Math.sin(tr.pulsePhase);
+      ctx.save();
+      if (tr.kind === 'cryo') {
+        ctx.fillStyle = 'rgba(123, 232, 255, 0.14)';
+        ctx.beginPath();
+        ctx.arc(tr.x, tr.y, tr.radius, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(123, 232, 255, 0.65)';
+        ctx.lineWidth = 2.4;
+        ctx.setLineDash([8, 6]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      } else if (tr.kind === 'mine') {
+        ctx.fillStyle = 'rgba(255, 116, 101, 0.16)';
+        ctx.beginPath();
+        ctx.arc(tr.x, tr.y, 44, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#20262D';
+        ctx.strokeStyle = spec.accentHex;
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.arc(tr.x, tr.y, 10, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = pulse > 0.5 ? '#FF7465' : '#FFC461';
+        ctx.beginPath();
+        ctx.arc(tr.x, tr.y, 3.8, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        // Auto Defense Turret base + rotating barrel
+        ctx.strokeStyle = 'rgba(102, 217, 195, 0.22)';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(tr.x, tr.y, tr.radius, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = '#1C2229';
+        ctx.strokeStyle = '#66D9C3';
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.arc(tr.x, tr.y, 14, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.strokeStyle = '#F4EFE6';
+        ctx.lineWidth = 4;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(tr.x, tr.y);
+        ctx.lineTo(tr.x + Math.cos(tr.aimAngle) * 20, tr.y + Math.sin(tr.aimAngle) * 20);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // 5. Extraction Mode Generators & Helipad Zone
+    if (this.extractionState.active) {
+      for (let i = 0; i < this.extractionState.generators.length; i++) {
+        const g = this.extractionState.generators[i];
+        const color = g.activated ? '#66D9C3' : '#FFC461';
+        ctx.save();
+        ctx.fillStyle = g.activated ? 'rgba(102, 217, 195, 0.16)' : 'rgba(255, 196, 97, 0.12)';
+        ctx.beginPath();
+        ctx.arc(g.x, g.y, 88, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 3;
+        ctx.stroke();
+        if (g.progress > 0 && !g.activated) {
+          ctx.strokeStyle = '#66D9C3';
+          ctx.lineWidth = 6;
+          ctx.beginPath();
+          ctx.arc(g.x, g.y, 82, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * g.progress);
+          ctx.stroke();
+        }
+        // Central Generator housing
+        ctx.fillStyle = '#20262D';
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 2.4;
+        ctx.fillRect(g.x - 16, g.y - 16, 32, 32);
+        ctx.strokeRect(g.x - 16, g.y - 16, 32, 32);
+        ctx.fillStyle = color;
+        ctx.font = '700 13px "Barlow Condensed", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(g.activated ? 'OK' : `J${g.id}`, g.x, g.y + 4);
+        ctx.restore();
+      }
+
+      if (this.extractionState.phase === 'holdout') {
+        const hx = this.extractionState.helipadX;
+        const hy = this.extractionState.helipadY;
+        const hr = this.extractionState.helipadRadius;
+        const pct = 1 - this.extractionState.holdoutRemaining / Math.max(1, this.extractionState.holdoutTotal);
+        ctx.save();
+        ctx.fillStyle = this.extractionState.playerInsideHelipad
+          ? 'rgba(102, 217, 195, 0.22)'
+          : 'rgba(255, 196, 97, 0.14)';
+        ctx.beginPath();
+        ctx.arc(hx, hy, hr, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#66D9C3';
+        ctx.lineWidth = 4;
+        ctx.setLineDash([12, 8]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.strokeStyle = '#FFC461';
+        ctx.lineWidth = 7;
+        ctx.beginPath();
+        ctx.arc(hx, hy, hr - 8, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * pct);
+        ctx.stroke();
+        // Helipad "H" marking
+        ctx.fillStyle = '#F4EFE6';
+        ctx.font = '800 54px "Barlow Condensed", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('H', hx, hy + 18);
+        ctx.restore();
+      }
+    }
+  }
+
+  private renderCombatDrone(ctx: CanvasRenderingContext2D): void {
+    const dr = this.droneRuntime;
+    const S = WORLD_PERSPECTIVE_Y;
+    const dx = dr.x;
+    const dy = dr.y * S;
+    const hoverY = dy - 38 + Math.sin(this.worldTime * 5.2) * 3.5;
+
+    ctx.save();
+    // Ground shadow
+    ctx.fillStyle = 'rgba(4, 6, 10, 0.35)';
+    ctx.beginPath();
+    ctx.ellipse(dx, dy + 4, 11, 5, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Drone chassis
+    ctx.fillStyle = '#20262D';
+    ctx.strokeStyle = '#66D9C3';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(dx, hoverY, 9.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Glowing teal core
+    ctx.fillStyle = dr.muzzleFlash > 0 ? '#FFC461' : '#66D9C3';
+    ctx.beginPath();
+    ctx.arc(dx, hoverY, 4.2, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Twin rotor rings
+    const rotorSpin = Math.sin(this.worldTime * 28) * 3;
+    ctx.strokeStyle = 'rgba(244, 239, 230, 0.6)';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(dx - 14, hoverY - 3);
+    ctx.lineTo(dx - 6 + rotorSpin * 0.3, hoverY - 3);
+    ctx.moveTo(dx + 6, hoverY - 3);
+    ctx.lineTo(dx + 14 - rotorSpin * 0.3, hoverY - 3);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  private renderAiAlly(ctx: CanvasRenderingContext2D, ally: AiAllyRuntime): void {
+    const S = WORLD_PERSPECTIVE_Y;
+    const ax = ally.x;
+    const ay = ally.y * S;
+    const facing = angleToDirection8(ally.aimAngle);
+    const frames = this.sprites.hunters[ally.hunterId]?.[facing];
+    const moving = Math.hypot(ally.vx, ally.vy) > 10;
+    const frameIdx = getWalkFrameIndex(ally.walkDist, moving, getStridePixels('hunter'));
+    const sprite = frames?.[frameIdx] ?? frames?.[0];
+
+    ctx.save();
+    // Ground shadow + teal companion ring
+    ctx.fillStyle = 'rgba(5, 7, 10, 0.5)';
+    ctx.beginPath();
+    ctx.ellipse(ax, ay + 8, 17, 7.6, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#66D9C3';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.ellipse(ax, ay + 7, 19.5, 8.8, 0, 0, Math.PI * 2);
+    ctx.stroke();
+
+    if (sprite) {
+      const targetH = 74;
+      const sc = targetH / sprite.height;
+      const drawW = sprite.width * sc;
+      const drawH = sprite.height * sc;
+      ctx.drawImage(sprite.canvas, ax - drawW * 0.5, ay + 8 - drawH * sprite.footY, drawW, drawH);
+    }
+
+    // Compact "TAKIM" tag above companion
+    ctx.fillStyle = 'rgba(21, 25, 30, 0.85)';
+    ctx.fillRect(ax - 22, ay - 76, 44, 14);
+    ctx.strokeStyle = '#66D9C3';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(ax - 22, ay - 76, 44, 14);
+    ctx.fillStyle = '#66D9C3';
+    ctx.font = '700 10px "Barlow Condensed", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('TAKIM', ax, ay - 66);
+    ctx.restore();
+  }
+
+  private renderDynamicWeatherOverlay(ctx: CanvasRenderingContext2D, S: number): void {
+    const w = this.weatherState;
+    if (w.kind === 'clear' || w.intensity <= 0.02) return;
+    const alpha = Math.max(0, Math.min(1, w.intensity));
+
+    ctx.save();
+    if (w.kind === 'rain') {
+      ctx.fillStyle = `rgba(18, 34, 52, ${0.18 * alpha})`;
+      ctx.fillRect(0, 0, this.viewWidth, this.viewHeight);
+      if (!this.lowEffectsMode) {
+        ctx.strokeStyle = `rgba(164, 214, 248, ${0.34 * alpha})`;
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        const tShift = (this.worldTime * 540) % this.viewHeight;
+        for (let i = 0; i < 42; i++) {
+          const rx = ((i * 97 + this.worldTime * 120) % (this.viewWidth + 120)) - 60;
+          const ry = (i * 53 + tShift) % this.viewHeight;
+          ctx.moveTo(rx, ry);
+          ctx.lineTo(rx - 9, ry + 26);
+        }
+        ctx.stroke();
+      }
+    } else if (w.kind === 'fog') {
+      const fogGrad = ctx.createRadialGradient(
+        this.viewWidth * 0.5,
+        this.viewHeight * 0.5,
+        Math.min(this.viewWidth, this.viewHeight) * 0.16,
+        this.viewWidth * 0.5,
+        this.viewHeight * 0.5,
+        Math.max(this.viewWidth, this.viewHeight) * 0.64
+      );
+      fogGrad.addColorStop(0, 'rgba(168, 197, 192, 0.02)');
+      fogGrad.addColorStop(0.6, `rgba(130, 156, 152, ${0.26 * alpha})`);
+      fogGrad.addColorStop(1, `rgba(92, 114, 112, ${0.52 * alpha})`);
+      ctx.fillStyle = fogGrad;
+      ctx.fillRect(0, 0, this.viewWidth, this.viewHeight);
+    } else if (w.kind === 'sandstorm') {
+      ctx.fillStyle = `rgba(176, 124, 58, ${0.24 * alpha})`;
+      ctx.fillRect(0, 0, this.viewWidth, this.viewHeight);
+      if (!this.lowEffectsMode) {
+        ctx.strokeStyle = `rgba(255, 208, 134, ${0.36 * alpha})`;
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        for (let i = 0; i < 28; i++) {
+          const sx = this.viewWidth - ((i * 113 + this.worldTime * 460) % (this.viewWidth + 180));
+          const sy = (i * 41 + Math.sin(this.worldTime * 2 + i) * 18) % this.viewHeight;
+          ctx.moveTo(sx, sy);
+          ctx.lineTo(sx - 56, sy + 8);
+        }
+        ctx.stroke();
+      }
+    } else if (w.kind === 'blackout') {
+      // Dramatic power-outage darkness wave with directional tactical flashlight cone cutout!
+      const pxScreen = this.viewWidth * 0.5 + (this.player.x - this.camX);
+      const pyScreen = this.viewHeight * 0.5 + (this.player.y - this.camY) * S - 10;
+      const aimX = Math.cos(this.player.aimAngle);
+      const aimY = Math.sin(this.player.aimAngle) * S;
+      const screenAimAngle = Math.atan2(aimY, aimX);
+      const coneLen = 390;
+      const halfCone = 0.44;
+
+      // Ambient darkness ring centered on hunter (outer pitch-black, inner soft lantern radius)
+      const darkGrad = ctx.createRadialGradient(
+        pxScreen,
+        pyScreen,
+        78,
+        pxScreen,
+        pyScreen,
+        Math.max(this.viewWidth, this.viewHeight) * 0.62
+      );
+      darkGrad.addColorStop(0, `rgba(6, 9, 13, ${0.14 * alpha})`);
+      darkGrad.addColorStop(0.28, `rgba(6, 9, 13, ${0.68 * alpha})`);
+      darkGrad.addColorStop(1, `rgba(4, 6, 10, ${0.86 * alpha})`);
+
+      // Clip out the flashlight beam wedge so enemies inside the beam stay crisp & bright!
+      ctx.beginPath();
+      ctx.rect(0, 0, this.viewWidth, this.viewHeight);
+      ctx.moveTo(pxScreen, pyScreen);
+      ctx.arc(pxScreen, pyScreen, coneLen, screenAimAngle - halfCone, screenAimAngle + halfCone);
+      ctx.closePath();
+      ctx.fillStyle = darkGrad;
+      ctx.fill('evenodd');
+
+      // Warm flashlight beam rim glow inside blackout
+      const beamGrad = ctx.createRadialGradient(pxScreen, pyScreen, 16, pxScreen, pyScreen, coneLen);
+      beamGrad.addColorStop(0, `rgba(255, 232, 178, ${0.24 * alpha})`);
+      beamGrad.addColorStop(0.55, `rgba(255, 214, 140, ${0.09 * alpha})`);
+      beamGrad.addColorStop(1, 'rgba(255, 214, 140, 0)');
+      ctx.fillStyle = beamGrad;
+      ctx.beginPath();
+      ctx.moveTo(pxScreen, pyScreen);
+      ctx.arc(pxScreen, pyScreen, coneLen, screenAimAngle - halfCone, screenAimAngle + halfCone);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
   }
 }

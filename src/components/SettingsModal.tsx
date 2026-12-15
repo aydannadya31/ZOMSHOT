@@ -43,6 +43,7 @@ interface SettingsModalProps {
   userUid?: string | null;
   onUpdate: (next: GameSettings) => void;
   onRemoveFromLeaderboard?: () => Promise<boolean>;
+  onOpenControlEditor?: () => void;
   onResetGame: () => void;
   onClose: () => void;
 }
@@ -54,6 +55,7 @@ export function SettingsModal({
   userUid = null,
   onUpdate,
   onRemoveFromLeaderboard,
+  onOpenControlEditor,
   onResetGame,
   onClose,
 }: SettingsModalProps) {
@@ -189,6 +191,36 @@ export function SettingsModal({
             testId="setting-vibration-toggle"
             onToggle={() => toggleField('vibrationEnabled')}
           />
+
+          {onOpenControlEditor && (
+            <div className="flex items-center justify-between gap-3 bg-[#1b1f23] border border-[#312d27] rounded-lg px-3.5 py-2.5">
+              <div className="flex items-start gap-2.5 min-w-0">
+                <div className="w-8 h-8 rounded-md bg-[#121518] border border-[#2c2823] flex items-center justify-center shrink-0 mt-0.5">
+                  <Smartphone className="w-4 h-4 text-[#66D9C3]" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-sm font-bold text-[#f5edd8] leading-tight">
+                    {settings.language === 'en'
+                      ? 'Mobile Control Layout & Haptics'
+                      : 'Mobil Kontrol Düzeni & Titreşim'}
+                  </div>
+                  <div className="text-xs text-[#9c9282] leading-snug mt-0.5">
+                    {settings.language === 'en'
+                      ? 'Left/Right hand mode, button size, position & auto-aim assist'
+                      : 'Sol/Sağ el düzeni, buton boyutu, konum ve oto-nişan desteği'}
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                data-testid="setting-open-control-editor-btn"
+                onClick={onOpenControlEditor}
+                className="min-h-[44px] px-3.5 rounded-md border border-[#66D9C3]/60 bg-[#172b25] hover:bg-[#1f3b32] text-[#e9fff7] text-xs font-bold uppercase tracking-wider cursor-pointer shrink-0 transition-colors"
+              >
+                {settings.language === 'en' ? 'Customize' : 'Düzenle'}
+              </button>
+            </div>
+          )}
 
           <ToggleRow
             icon={<Music className="w-4 h-4 text-[#6ee0ac]" />}

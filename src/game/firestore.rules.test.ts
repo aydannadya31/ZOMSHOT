@@ -254,3 +254,24 @@ test('buildUserCloudSavePayload produces only keys permitted by isValidUserProfi
   assert.equal('uid' in compatPayload, false, 'compat fallback must omit immutable uid');
   assert.equal('createdAt' in compatPayload, false, 'compat fallback must omit immutable createdAt');
 });
+
+test('Firestore blueprint and security rules validate WeeklyChallengeEntry and weeklyChallenges leaderboard path', () => {
+  const bp = JSON.parse(fs.readFileSync(BLUEPRINT_PATH, 'utf8'));
+  assert.ok(bp.entities?.WeeklyChallengeEntry, 'WeeklyChallengeEntry schema must exist in blueprint');
+  assert.ok(
+    bp.firestore?.['/weeklyChallenges/{weekId}/entries/{userId}'],
+    '/weeklyChallenges/{weekId}/entries/{userId} must be documented in blueprint'
+  );
+  assert.equal(
+    bp.entities.WeeklyChallengeEntry.properties.email,
+    undefined,
+    'WeeklyChallengeEntry must never contain email PII'
+  );
+
+  const rules = fs.readFileSync(RULES_PATH, 'utf8');
+  assert.match(rules, /function\s+isValidWeekId/);
+  assert.match(rules, /function\s+isValidWeeklyChallengeEntry/);
+  assert.match(rules, /match\s+\/weeklyChallenges\/\{weekId\}\/entries\/\{userId\}/);
+  assert.match(rules, /allow\s+list\s*:\s*if\s+isValidWeekId\(weekId\)\s*&&\s*request\.query\.limit\s*!=\s*null\s*&&\s*request\.query\.limit\s*<=\s*50/);
+});
+

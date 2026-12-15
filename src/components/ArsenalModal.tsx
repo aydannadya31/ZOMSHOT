@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Check, Crosshair, Flame, Lock, Shield, Sparkles, X, Zap } from 'lucide-react';
+import { Bot, Check, Crosshair, Flame, Lock, Shield, Sparkles, Users, Wrench, X, Zap } from 'lucide-react';
 import {
   MAX_OUTFIT_UPGRADE_LEVEL,
   MAX_WEAPON_UPGRADE_LEVEL,
@@ -18,8 +18,22 @@ import {
   type WeaponId,
   type WeaponLevelsMap,
 } from '../game/arsenal';
+import { HUNTER_DOSSIERS, PLAYABLE_HUNTER_ORDER } from '../game/hunters';
 import type { GameLanguage } from '../game/settings';
+import {
+  MAX_DRONE_LEVEL,
+  computeDroneStats,
+  getDroneUpgradeCost,
+  type CompanionConfig,
+} from '../game/tacticalDefense';
 import type { HunterId, UpgradeLevels } from '../game/types';
+import {
+  WEAPON_ATTACHMENTS,
+  WEAPON_ELEMENTS,
+  type WeaponAttachmentId,
+  type WeaponElementId,
+  type WeaponModLoadout,
+} from '../game/weaponMods';
 import { HoldRepeatButton } from './HoldRepeatButton';
 import { CoinIcon } from './Icons';
 
@@ -33,12 +47,18 @@ interface ArsenalModalProps {
   outfitLevels: OutfitLevelsMap;
   highestLevelReached: number;
   language: GameLanguage;
-  initialTab?: 'weapons' | 'outfits';
+  initialTab?: 'weapons' | 'outfits' | 'mods';
   allowPurchasing?: boolean;
+  weaponModLoadout?: WeaponModLoadout;
+  companionConfig?: CompanionConfig;
   onEquipWeapon: (id: WeaponId) => void;
   onBuyOrUpgradeWeapon: (id: WeaponId) => boolean | void;
   onEquipOutfit: (id: OutfitId) => void;
   onUpgradeOutfit: (id: OutfitId) => boolean | void;
+  onSelectElement?: (id: WeaponElementId) => void;
+  onSelectAttachment?: (id: WeaponAttachmentId) => void;
+  onUpgradeDrone?: () => void;
+  onSelectAllyHunter?: (id: HunterId | null) => void;
   onClose: () => void;
 }
 
@@ -54,13 +74,19 @@ export function ArsenalModal({
   language,
   initialTab = 'weapons',
   allowPurchasing = true,
+  weaponModLoadout,
+  companionConfig,
   onEquipWeapon,
   onBuyOrUpgradeWeapon,
   onEquipOutfit,
   onUpgradeOutfit,
+  onSelectElement,
+  onSelectAttachment,
+  onUpgradeDrone,
+  onSelectAllyHunter,
   onClose,
 }: ArsenalModalProps) {
-  const [tab, setTab] = useState<'weapons' | 'outfits'>(initialTab);
+  const [tab, setTab] = useState<'weapons' | 'outfits' | 'mods'>(initialTab);
   const isTr = language === 'tr';
 
   const unlockedWeaponCount = WEAPONS_CATALOG.filter((w) => isWeaponUnlocked(weaponLevels, w.id)).length;
@@ -157,6 +183,24 @@ export function ArsenalModal({
               {isTr ? 'Kıyafetler' : 'Outfits'} ({unlockedOutfitCount}/{OUTFITS_CATALOG.length})
             </span>
           </button>
+
+          {weaponModLoadout && companionConfig && (
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === 'mods'}
+              data-testid="arsenal-tab-mods"
+              onClick={() => setTab('mods')}
+              className={`min-h-[44px] px-4 py-2 rounded-lg font-display text-base sm:text-lg font-bold tracking-wider uppercase border flex items-center gap-2 transition-colors cursor-pointer ${
+                tab === 'mods'
+                  ? 'bg-[#20262D] border-[#FFC461] text-[#FFC461]'
+                  : 'bg-transparent border-[#F4EFE6]/12 text-[#B6B0A4] hover:text-[#F4EFE6] hover:border-[#F4EFE6]/30'
+              }`}
+            >
+              <Wrench className="w-4 h-4 shrink-0" />
+              <span>{isTr ? 'Mod & Takım' : 'Mods & Squad'}</span>
+            </button>
+          )}
         </div>
 
         {/* Scrollable Content */}
@@ -512,6 +556,307 @@ export function ArsenalModal({
                   );
                 })}
               </div>
+            </div>
+          )}
+
+          {tab === 'mods' && weaponModLoadout && companionConfig && (
+            <div className="space-y-5" data-testid="arsenal-mods-panel">
+              {/* 1. Weapon Elements */}
+              <section>
+                <div className="flex items-center justify-between gap-2 mb-2.5">
+                  <h3 className="font-display text-lg font-bold uppercase tracking-wider text-[#FFC461] flex items-center gap-2">
+                    <Flame className="w-4 h-4 shrink-0" />
+                    <span>{isTr ? 'Mermi Elementleri' : 'Ammo Elements'}</span>
+                  </h3>
+                  <span className="text-xs text-[#B6B0A4]">
+                    {isTr ? 'Tüm silahlara anında uygulanır' : 'Applies immediately to all weapons'}
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                  {WEAPON_ELEMENTS.map((el) => {
+                    const unlocked = weaponModLoadout.unlockedElements.includes(el.id);
+                    const equipped = weaponModLoadout.equippedElement === el.id;
+                    const canAfford = coins >= el.unlockCostCoins;
+                    return (
+                      <div
+                        key={el.id}
+                        data-testid={`element-card-${el.id}`}
+                        className={`rounded-lg border p-3 flex flex-col justify-between gap-2.5 ${
+                          equipped
+                            ? 'bg-[#20262D] border-[#FFC461]'
+                            : 'bg-[#15191E] border-[#F4EFE6]/12'
+                        }`}
+                      >
+                        <div>
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-display text-base font-bold text-[#F4EFE6]">
+                              {isTr ? el.nameTr : el.nameEn}
+                            </span>
+                            <span
+                              className="w-3 h-3 rounded-full shrink-0 border border-[#F4EFE6]/30"
+                              style={{ backgroundColor: el.bulletTint }}
+                            />
+                          </div>
+                          <p className="mt-1 text-xs text-[#B6B0A4] leading-snug">
+                            {isTr ? el.descTr : el.descEn}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={equipped || (!unlocked && !canAfford)}
+                          data-testid={`select-element-${el.id}`}
+                          onClick={() => onSelectElement?.(el.id)}
+                          className={`min-h-[44px] w-full px-3 py-2 rounded-lg font-display text-sm font-bold uppercase tracking-wider border flex items-center justify-center gap-1.5 transition-colors ${
+                            equipped
+                              ? 'bg-[#66D9C3]/15 border-[#66D9C3]/65 text-[#66D9C3] cursor-default'
+                              : unlocked
+                                ? 'bg-[#20262D] hover:bg-[#2B333D] border-[#F4EFE6]/20 text-[#F4EFE6] cursor-pointer'
+                                : canAfford
+                                  ? 'bg-[#FFC461] hover:bg-[#FFD07A] border-[#FFE0A3] text-[#15191E] cursor-pointer'
+                                  : 'bg-[#15191E] border-[#F4EFE6]/10 text-[#B6B0A4]/50 cursor-not-allowed'
+                          }`}
+                        >
+                          {equipped ? (
+                            <>
+                              <Check className="w-4 h-4" />
+                              <span>{isTr ? 'Aktif' : 'Active'}</span>
+                            </>
+                          ) : unlocked ? (
+                            <span>{isTr ? 'Seç' : 'Equip'}</span>
+                          ) : (
+                            <>
+                              <span>{isTr ? 'Aç' : 'Unlock'}</span>
+                              <span className="inline-flex items-center gap-1 font-mono-num text-xs">
+                                <CoinIcon className="w-3.5 h-3.5" />
+                                {el.unlockCostCoins}
+                              </span>
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+
+              {/* 2. Weapon Attachments */}
+              <section>
+                <div className="flex items-center justify-between gap-2 mb-2.5">
+                  <h3 className="font-display text-lg font-bold uppercase tracking-wider text-[#66D9C3] flex items-center gap-2">
+                    <Wrench className="w-4 h-4 shrink-0" />
+                    <span>{isTr ? 'Silah Eklentileri' : 'Weapon Attachments'}</span>
+                  </h3>
+                  <span className="text-xs text-[#B6B0A4]">
+                    {isTr ? 'Nişangâh, şarjör ve ağır namlu' : 'Optics, mags & heavy barrel'}
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                  {WEAPON_ATTACHMENTS.map((att) => {
+                    const unlocked = weaponModLoadout.unlockedAttachments.includes(att.id);
+                    const equipped = weaponModLoadout.equippedAttachment === att.id;
+                    const canAfford = coins >= att.unlockCostCoins;
+                    return (
+                      <div
+                        key={att.id}
+                        data-testid={`attachment-card-${att.id}`}
+                        className={`rounded-lg border p-3 flex flex-col justify-between gap-2.5 ${
+                          equipped
+                            ? 'bg-[#20262D] border-[#66D9C3]'
+                            : 'bg-[#15191E] border-[#F4EFE6]/12'
+                        }`}
+                      >
+                        <div>
+                          <div className="font-display text-base font-bold text-[#F4EFE6]">
+                            {isTr ? att.nameTr : att.nameEn}
+                          </div>
+                          <p className="mt-1 text-xs text-[#B6B0A4] leading-snug">
+                            {isTr ? att.descTr : att.descEn}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={equipped || (!unlocked && !canAfford)}
+                          data-testid={`select-attachment-${att.id}`}
+                          onClick={() => onSelectAttachment?.(att.id)}
+                          className={`min-h-[44px] w-full px-3 py-2 rounded-lg font-display text-sm font-bold uppercase tracking-wider border flex items-center justify-center gap-1.5 transition-colors ${
+                            equipped
+                              ? 'bg-[#66D9C3]/15 border-[#66D9C3]/65 text-[#66D9C3] cursor-default'
+                              : unlocked
+                                ? 'bg-[#20262D] hover:bg-[#2B333D] border-[#F4EFE6]/20 text-[#F4EFE6] cursor-pointer'
+                                : canAfford
+                                  ? 'bg-[#FFC461] hover:bg-[#FFD07A] border-[#FFE0A3] text-[#15191E] cursor-pointer'
+                                  : 'bg-[#15191E] border-[#F4EFE6]/10 text-[#B6B0A4]/50 cursor-not-allowed'
+                          }`}
+                        >
+                          {equipped ? (
+                            <>
+                              <Check className="w-4 h-4" />
+                              <span>{isTr ? 'Takılı' : 'Equipped'}</span>
+                            </>
+                          ) : unlocked ? (
+                            <span>{isTr ? 'Tak' : 'Attach'}</span>
+                          ) : (
+                            <>
+                              <span>{isTr ? 'Aç' : 'Unlock'}</span>
+                              <span className="inline-flex items-center gap-1 font-mono-num text-xs">
+                                <CoinIcon className="w-3.5 h-3.5" />
+                                {att.unlockCostCoins}
+                              </span>
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+
+              {/* 3. Combat Drone & AI Squadmate */}
+              <section className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+                {/* Combat Drone */}
+                {(() => {
+                  const droneStats = computeDroneStats(companionConfig.droneLevel);
+                  const isMax = companionConfig.droneLevel >= MAX_DRONE_LEVEL;
+                  const upgradeCost = getDroneUpgradeCost(companionConfig.droneLevel);
+                  const canAfford = coins >= upgradeCost;
+                  return (
+                    <div
+                      data-testid="arsenal-drone-card"
+                      className="rounded-lg bg-[#20262D] border border-[#66D9C3]/40 p-4 flex flex-col justify-between gap-3"
+                    >
+                      <div>
+                        <div className="flex items-center justify-between gap-2">
+                          <h3 className="font-display text-lg font-bold uppercase tracking-wider text-[#66D9C3] flex items-center gap-2">
+                            <Bot className="w-4 h-4 shrink-0" />
+                            <span>{isTr ? 'Savaş Dronu' : 'Combat Drone'}</span>
+                          </h3>
+                          <span className="font-mono-num text-xs font-bold text-[#FFC461]">
+                            Lv {companionConfig.droneLevel}/{MAX_DRONE_LEVEL}
+                          </span>
+                        </div>
+                        <p className="mt-1 text-xs text-[#B6B0A4] leading-snug">
+                          {isTr
+                            ? 'Etrafında yörüngede uçarak otomatik ateş açar ve yerdeki altınları mıknatıs gibi çeker.'
+                            : 'Orbits around you, auto-firing at nearby zombies while magnetically pulling coins.'}
+                        </p>
+                        <div className="mt-2.5 grid grid-cols-3 gap-1.5 text-xs font-mono-num">
+                          <div className="rounded bg-[#15191E] border border-[#F4EFE6]/10 px-2 py-1.5">
+                            <div className="text-[10px] text-[#B6B0A4] uppercase">
+                              {isTr ? 'Hasar' : 'DMG'}
+                            </div>
+                            <div className="font-bold text-[#FFC461]">{droneStats.damage}</div>
+                          </div>
+                          <div className="rounded bg-[#15191E] border border-[#F4EFE6]/10 px-2 py-1.5">
+                            <div className="text-[10px] text-[#B6B0A4] uppercase">
+                              {isTr ? 'Menzil' : 'Range'}
+                            </div>
+                            <div className="font-bold text-[#66D9C3]">{droneStats.range}px</div>
+                          </div>
+                          <div className="rounded bg-[#15191E] border border-[#F4EFE6]/10 px-2 py-1.5">
+                            <div className="text-[10px] text-[#B6B0A4] uppercase">
+                              {isTr ? 'Mıknatıs' : 'Magnet'}
+                            </div>
+                            <div className="font-bold text-[#F4EFE6]">
+                              {droneStats.lootMagnetRadius}px
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        disabled={isMax || !canAfford}
+                        data-testid="upgrade-drone-btn"
+                        onClick={() => onUpgradeDrone?.()}
+                        className={`min-h-[44px] w-full px-3 py-2 rounded-lg font-display text-sm font-bold uppercase tracking-wider border flex items-center justify-center gap-2 transition-colors ${
+                          isMax
+                            ? 'bg-[#15191E] border-[#66D9C3]/40 text-[#66D9C3] cursor-not-allowed'
+                            : canAfford
+                              ? 'bg-[#FFC461] hover:bg-[#FFD07A] border-[#FFE0A3] text-[#15191E] cursor-pointer'
+                              : 'bg-[#15191E] border-[#F4EFE6]/10 text-[#B6B0A4]/50 cursor-not-allowed'
+                        }`}
+                      >
+                        {isMax ? (
+                          <span>{isTr ? 'MAKSİMUM SEVİYE' : 'MAX LEVEL'}</span>
+                        ) : (
+                          <>
+                            <span>{isTr ? 'Dronu Geliştir' : 'Upgrade Drone'}</span>
+                            <span className="inline-flex items-center gap-1 font-mono-num text-xs">
+                              <CoinIcon className="w-3.5 h-3.5" />
+                              {upgradeCost}
+                            </span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  );
+                })()}
+
+                {/* AI Squadmate Hunter */}
+                <div
+                  data-testid="arsenal-ally-card"
+                  className="rounded-lg bg-[#20262D] border border-[#F4EFE6]/14 p-4 flex flex-col justify-between gap-3"
+                >
+                  <div>
+                    <div className="flex items-center justify-between gap-2">
+                      <h3 className="font-display text-lg font-bold uppercase tracking-wider text-[#F4EFE6] flex items-center gap-2">
+                        <Users className="w-4 h-4 text-[#FFC461] shrink-0" />
+                        <span>{isTr ? 'AI Takım Arkadaşı' : 'AI Squadmate'}</span>
+                      </h3>
+                      <span className="text-xs font-semibold text-[#66D9C3]">
+                        {companionConfig.allyHunterId
+                          ? HUNTER_DOSSIERS[companionConfig.allyHunterId].name
+                          : isTr
+                            ? 'Devre Dışı'
+                            : 'None'}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-xs text-[#B6B0A4] leading-snug">
+                      {isTr
+                        ? 'Seçtiğin yapay zekâ avcı yanında çatışır ve zombi sürülerini çapraz ateşe alır.'
+                        : 'Selected AI hunter fights alongside you and provides automatic covering fire.'}
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-3 sm:grid-cols-4 gap-1.5">
+                    <button
+                      type="button"
+                      data-testid="select-ally-none"
+                      onClick={() => onSelectAllyHunter?.(null)}
+                      className={`min-h-[44px] px-2 py-1.5 rounded-lg border text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer ${
+                        companionConfig.allyHunterId === null
+                          ? 'bg-[#66D9C3]/18 border-[#66D9C3] text-[#66D9C3]'
+                          : 'bg-[#15191E] border-[#F4EFE6]/12 text-[#B6B0A4] hover:text-[#F4EFE6]'
+                      }`}
+                    >
+                      {isTr ? 'Yok' : 'None'}
+                    </button>
+                    {PLAYABLE_HUNTER_ORDER.map((id) => {
+                      const isSelf = id === hunterId;
+                      const selected = companionConfig.allyHunterId === id;
+                      const dossier = HUNTER_DOSSIERS[id];
+                      return (
+                        <button
+                          key={id}
+                          type="button"
+                          disabled={isSelf}
+                          data-testid={`select-ally-${id}`}
+                          onClick={() => onSelectAllyHunter?.(id)}
+                          className={`min-h-[44px] px-2 py-1.5 rounded-lg border text-xs font-bold transition-colors ${
+                            selected
+                              ? 'bg-[#FFC461]/20 border-[#FFC461] text-[#FFC461] cursor-pointer'
+                              : isSelf
+                                ? 'bg-[#15191E]/60 border-[#F4EFE6]/08 text-[#B6B0A4]/40 cursor-not-allowed'
+                                : 'bg-[#15191E] border-[#F4EFE6]/14 text-[#F4EFE6] hover:border-[#FFC461]/55 cursor-pointer'
+                          }`}
+                        >
+                          {dossier.name}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </section>
             </div>
           )}
         </div>

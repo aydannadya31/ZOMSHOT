@@ -1,3 +1,4 @@
+import type { ActiveSkillRuntimeState } from './activeSkills';
 import type { AchievementId, MedalTier } from './achievements';
 import type {
   OutfitId,
@@ -7,8 +8,13 @@ import type {
   ZombieInspectionSession,
 } from './arsenal';
 import type { ContinuousMissionState } from './continuousMissions';
+import type { ExtractionState, GameModeId } from './extractionMode';
 import type { HordeAlertToast, HordeHudState, HordeRewardToast } from './hordeEvent';
 import type { GameMapId, MapBiomeSystem } from './maps';
+import type { RoguelikePerkId, RoguelikePerkSpec, RoguelikePerkStacks } from './roguelikePerks';
+import type { TacticalTrapKind } from './tacticalDefense';
+import type { WeaponAttachmentId, WeaponElementId } from './weaponMods';
+import type { WeatherRuntimeState } from './weatherSystem';
 
 export type GamePhase = 'title' | 'playing' | 'time_freeze' | 'shop' | 'paused' | 'gameover';
 
@@ -118,6 +124,13 @@ export interface ZombieEntity {
   bossBaseCooldown?: number;
   bossAttackKind?: 'charge' | 'acid_nova' | 'slam';
   bossSpecialCooldown?: number;
+  bossEnraged?: boolean;
+  bossBiomeAccent?: string;
+  burnTimer?: number;
+  burnDps?: number;
+  chillTimer?: number;
+  chillFrac?: number;
+  stunTimer?: number;
   extraSkinIdx?: number; // -1 for base sheet, 0..9 for extra zombie gallery
 }
 
@@ -240,6 +253,9 @@ export interface Projectile {
   color: string;
   splashRadius?: number;
   pierceWalls?: boolean;
+  element?: WeaponElementId;
+  isCrit?: boolean;
+  armorIgnoreFrac?: number;
 }
 
 export interface AcidPool {
@@ -442,7 +458,11 @@ export interface MinimapBlip {
     | 'safehouse'
     | 'material'
     | 'vehicle'
-    | 'chrono_watch';
+    | 'chrono_watch'
+    | 'generator'
+    | 'helipad'
+    | 'ally'
+    | 'trap';
 }
 
 export interface HudSnapshot {
@@ -535,6 +555,26 @@ export interface HudSnapshot {
   tookDamageThisRound: boolean;
   minimapBlips: MinimapBlip[];
   minimapObstacles: Array<{ dx: number; dy: number; w: number; h: number; isSafeHouse?: boolean }>;
+  // New 10-feature expansion HUD fields
+  gameMode: GameModeId;
+  activeSkill: ActiveSkillRuntimeState;
+  roguelikePerks: RoguelikePerkStacks;
+  pendingPerkChoices: RoguelikePerkSpec[] | null;
+  bossEnraged: boolean;
+  bossSpecialLabel: string | null;
+  selectedTrapKind: TacticalTrapKind;
+  activeTrapCount: number;
+  equippedElement: WeaponElementId;
+  equippedAttachment: WeaponAttachmentId;
+  droneLevel: number;
+  allyHunterId: HunterId | null;
+  extraction: ExtractionState;
+  extractionTargetAngle: number | null;
+  extractionTargetDist: number | null;
+  extractionTargetLabel: string | null;
+  weather: WeatherRuntimeState;
+  weeklyChallengeTitle: string | null;
+  weeklyChallengeWeekId: string | null;
 }
 
 export interface RunSummary {
@@ -545,4 +585,8 @@ export interface RunSummary {
   coins: number;
   chunksDiscovered: number;
   isNewBest: boolean;
+  gameMode?: GameModeId;
+  extractedVictory?: boolean;
+  weeklyChallengeWeekId?: string | null;
+  perksPicked?: RoguelikePerkId[];
 }

@@ -295,6 +295,80 @@
         "characterSkinId",
         "updatedAt"
       ]
+    },
+    "WeeklyChallengeEntry": {
+      "title": "WeeklyChallengeEntry",
+      "description": "Public non-PII weekly challenge high-score entry scoped by ISO week ID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID."
+        },
+        "weekId": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 8,
+          "pattern": "^[0-9]{4}-W[0-9]{2}$",
+          "description": "ISO week identifier (e.g. 2026-W50)."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "Public non-PII player callsign."
+        },
+        "score": {
+          "type": "number",
+          "description": "Best weekly challenge score."
+        },
+        "round": {
+          "type": "number",
+          "description": "Highest round reached in the weekly challenge."
+        },
+        "kills": {
+          "type": "number",
+          "description": "Zombies eliminated during the weekly challenge run."
+        },
+        "hunterId": {
+          "type": "string",
+          "enum": ["male", "female", "female2", "male3", "male2", "female3"],
+          "description": "Playable hunter used during the run."
+        },
+        "mapId": {
+          "type": "string",
+          "enum": [
+            "standard",
+            "industrial_foundry",
+            "toxic_harbor",
+            "frozen_outpost",
+            "crimson_desert",
+            "obsidian_citadel",
+            "ancient_jungle",
+            "cursed_swamp",
+            "sunken_temple",
+            "crystal_cavern",
+            "meteor_crater"
+          ],
+          "description": "Challenge arena map ID."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of latest weekly submission."
+        }
+      },
+      "required": [
+        "uid",
+        "weekId",
+        "displayName",
+        "score",
+        "round",
+        "kills",
+        "hunterId",
+        "mapId",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -309,6 +383,12 @@
         "$ref": "#/entities/LeaderboardEntry"
       },
       "description": "Public non-PII high score entries readable by authenticated players and writable strictly by the owning user."
+    },
+    "/weeklyChallenges/{weekId}/entries/{userId}": {
+      "schema": {
+        "$ref": "#/entities/WeeklyChallengeEntry"
+      },
+      "description": "Public non-PII weekly challenge leaderboard entries keyed by ISO week ID and user UID."
     }
   }
 }

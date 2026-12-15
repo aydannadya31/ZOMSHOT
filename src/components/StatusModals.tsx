@@ -263,18 +263,38 @@ export function GameOverModal({
       <div
         ref={dialogRef}
         tabIndex={-1}
-        className="w-full max-w-md bg-[#15191E] border border-[#FF7465]/45 rounded-lg p-6 shadow-[0_24px_56px_rgba(0,0,0,0.9)] outline-none"
+        className={`w-full max-w-md bg-[#15191E] border rounded-lg p-6 shadow-[0_24px_56px_rgba(0,0,0,0.9)] outline-none ${
+          summary.extractedVictory ? 'border-[#66D9C3]/65' : 'border-[#FF7465]/45'
+        }`}
       >
-        <div className="text-xs font-semibold uppercase tracking-widest text-[#FF7465]">
-          {t.allLivesLost} · {t.roundLabel} {summary.round}
+        <div
+          className={`text-xs font-semibold uppercase tracking-widest ${
+            summary.extractedVictory ? 'text-[#66D9C3]' : 'text-[#FF7465]'
+          }`}
+        >
+          {summary.extractedVictory
+            ? isTr
+              ? `TAHLİYE BAŞARILI · +25 TL · ${t.roundLabel} ${summary.round}`
+              : `EXTRACTION COMPLETE · +25 TL · ${t.roundLabel} ${summary.round}`
+            : `${t.allLivesLost} · ${t.roundLabel} ${summary.round}`}
         </div>
         <h2
           id="gameover-heading"
           className="font-display text-4xl font-bold tracking-wide text-[#F4EFE6] mt-1"
         >
-          {t.gameOverTitle}
+          {summary.extractedVictory
+            ? isTr
+              ? 'HELİKOPTER TAHLİYESİ!'
+              : 'EXTRACTION VICTORY!'
+            : t.gameOverTitle}
         </h2>
-        <p className="mt-1 text-xs text-[#B6B0A4]">{t.gameOverDesc}</p>
+        <p className="mt-1 text-xs text-[#B6B0A4]">
+          {summary.extractedVictory
+            ? isTr
+              ? 'Tüm jeneratörler çalıştırıldı ve heliped savunuldu. Ekstra Coin, Puan ve +25 TL hesabına eklendi!'
+              : 'All generators powered and helipad defended. Bonus Coins, Score, and +25 TL credited!'
+            : t.gameOverDesc}
+        </p>
         {summary.isNewBest && (
           <p className="mt-1 text-sm font-semibold text-[#FFC461]">{t.newRecord}</p>
         )}
