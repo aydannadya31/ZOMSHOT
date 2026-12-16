@@ -1,12 +1,12 @@
 {
-  "projectId": "zomshot-prod",
-  "appId": "1:980881824556:web:7a3c5a6781ad2d50782a89",
-  "apiKey": "AIzaSyA6CQFLAXzyZJKrBaBx6LjWD1JKpd9iEqA",
-  "authDomain": "zomshot-prod.firebaseapp.com",
+  "projectId": "zomshot-live",
+  "appId": "1:505410649888:web:0d024d58424f2562c4a145",
+  "apiKey": "AIzaSyBfsARUbieuyP3tuNEbWLix5-Vs0Ih7rZw",
+  "authDomain": "zomshot-live.firebaseapp.com",
   "firestoreDatabaseId": "(default)",
-  "storageBucket": "zomshot-prod.firebasestorage.app",
-  "messagingSenderId": "980881824556",
-  "measurementId": "G-3GWE31R0EG",
+  "storageBucket": "zomshot-live.firebasestorage.app",
+  "messagingSenderId": "505410649888",
+  "measurementId": "",
   "oAuthClientId": "",
   "recaptchaSiteKey": ""
 }
