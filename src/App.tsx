@@ -426,6 +426,8 @@ const INITIAL_HUD: HudSnapshot = {
   equippedElement: 'standard',
   equippedAttachment: 'none',
   droneLevel: 1,
+  droneActive: true,
+  droneManualControl: false,
   allyHunterId: null,
   extraction: createInitialExtractionState(false),
   extractionTargetAngle: null,
@@ -2912,6 +2914,11 @@ export default function App() {
     canvasRef.current?.focus();
   };
 
+  const handleToggleRoofDroneControl = () => {
+    engineRef.current?.toggleRoofDroneControl();
+    canvasRef.current?.focus();
+  };
+
   const handleEnterHouse = () => {
     engineRef.current?.enterSafeHouseInterior();
   };
@@ -3062,6 +3069,7 @@ export default function App() {
           onToggleAutoFire={handleToggleAutoFire}
           onPlaceBarricade={handlePlaceBarricade}
           onToggleRoofRest={handleToggleRoofRest}
+          onToggleRoofDroneControl={handleToggleRoofDroneControl}
           onEnterHouse={handleEnterHouse}
           onToggleVehicle={handleToggleVehicle}
           onEquipWeapon={handleEquipWeapon}

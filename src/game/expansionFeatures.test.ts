@@ -32,7 +32,10 @@ import {
   MAX_DRONE_LEVEL,
   TACTICAL_TRAPS,
   computeDroneStats,
+  createInitialDroneRuntime,
   getDroneUpgradeCost,
+  stepCombatDroneMovement,
+  stepManualDroneMovement,
 } from './tacticalDefense';
 import type { HunterId } from './types';
 import {
@@ -129,9 +132,44 @@ test('5 & 7. Tactical Traps and Upgradeable Combat Drone scale cleanly through L
   const lv5Overclock = computeDroneStats(MAX_DRONE_LEVEL, 2);
   assert.equal(lv1.active, true);
   assert.ok(lv5.damage > lv1.damage);
+  assert.ok(lv5.huntRadius > lv1.huntRadius);
+  assert.ok(lv5.flightSpeed > lv1.flightSpeed);
   assert.ok(lv5.lootMagnetRadius > lv1.lootMagnetRadius);
   assert.ok(lv5Overclock.damage > lv5.damage);
   assert.equal(getDroneUpgradeCost(MAX_DRONE_LEVEL), 0);
+
+  // Aerial Combat Drone flies over walls without blocking, climbs altitude, and hunts zombies
+  const drone = createInitialDroneRuntime(100, 100);
+  const zombieBehindWall = { id: 99, x: 340, y: 100, alive: true };
+  for (let i = 0; i < 20; i++) {
+    stepCombatDroneMovement(drone, 100, 100, lv1, [zombieBehindWall], 0.05, true);
+  }
+  assert.equal(drone.isHunting, true);
+  assert.equal(drone.isOverWall, true);
+  assert.equal(drone.targetZombieId, 99);
+  assert.ok(drone.x > 200, 'drone should fly across wall toward hunted zombie');
+  assert.ok(drone.altitude > 58, 'drone should climb higher while crossing over walls');
+
+  // When zombie is eliminated, drone disengages hunting and returns to orbit the player
+  const deadZombie = { id: 99, x: 340, y: 100, alive: false };
+  for (let i = 0; i < 25; i++) {
+    stepCombatDroneMovement(drone, 100, 100, lv1, [deadZombie], 0.05, false);
+  }
+  assert.equal(drone.isHunting, false);
+  assert.equal(drone.targetZombieId, null);
+  assert.ok(Math.hypot(drone.x - 100, drone.y - 100) < 90, 'drone should return to player orbit');
+
+  // Manual roof-rest drone piloting flies freely over walls and respects signal tether radius
+  const pilotDrone = createInitialDroneRuntime(200, 200);
+  let lastStep = stepManualDroneMovement(pilotDrone, 200, 200, lv1, 1, 0, 0.1, true);
+  assert.equal(pilotDrone.isOverWall, true);
+  assert.ok(pilotDrone.x > 220, 'manual pilot should move drone across walls');
+  for (let i = 0; i < 40; i++) {
+    lastStep = stepManualDroneMovement(pilotDrone, 200, 200, lv1, 1, 0, 0.1, true);
+  }
+  assert.equal(lastStep.atSignalEdge, true);
+  assert.ok(Math.abs(lastStep.distanceFromAnchor - lastStep.maxRadius) < 1);
+  assert.ok(pilotDrone.altitude > 65, 'piloted drone should fly at high wall-clearing altitude');
 });
 
 test('6. Weapon Elements and Attachments purchase, equip, and sanitize safely', () => {

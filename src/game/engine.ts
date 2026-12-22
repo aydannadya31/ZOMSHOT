@@ -194,8 +194,11 @@ import {
 } from './weaponMods';
 import {
   computeDroneStats,
+  createInitialDroneRuntime,
   loadCompanionConfig,
   saveCompanionConfig,
+  stepCombatDroneMovement,
+  stepManualDroneMovement,
   TACTICAL_TRAPS,
   type AiAllyRuntime,
   type CombatDroneRuntime,
@@ -596,14 +599,10 @@ export class GameEngine {
   private deployedTraps: DeployedTrapEntity[] = [];
   private weaponModLoadout: WeaponModLoadout = loadWeaponModLoadout();
   private companionConfig: CompanionConfig = loadCompanionConfig();
-  private droneRuntime: CombatDroneRuntime = {
-    x: CHUNK_SIZE * 0.5,
-    y: CHUNK_SIZE * 0.5,
-    orbitAngle: 0,
-    fireCooldown: 0.4,
-    aimAngle: 0,
-    muzzleFlash: 0,
-  };
+  private droneRuntime: CombatDroneRuntime = createInitialDroneRuntime(
+    CHUNK_SIZE * 0.5,
+    CHUNK_SIZE * 0.5
+  );
   private aiAllyRuntime: AiAllyRuntime | null = null;
   private extractionState: ExtractionState = createInitialExtractionState(false);
   private weatherState: WeatherRuntimeState = createInitialWeatherState(false);
@@ -676,6 +675,7 @@ export class GameEngine {
   private barricadeOrientationOverride: boolean | null = null;
   private nearbySafeHouse: RectObstacle | null = null;
   private isRestingOnRoof = false;
+  private roofDroneManualControl = false;
   private restingBuilding: RectObstacle | null = null;
   private roofExitX = CHUNK_SIZE * 0.5;
   private roofExitY = CHUNK_SIZE * 0.5;
@@ -2659,14 +2659,7 @@ export class GameEngine {
     this.player = this.createFreshPlayer();
     this.camX = this.player.x;
     this.camY = this.player.y;
-    this.droneRuntime = {
-      x: this.player.x + 36,
-      y: this.player.y - 18,
-      orbitAngle: 0,
-      fireCooldown: 0.4,
-      aimAngle: 0,
-      muzzleFlash: 0,
-    };
+    this.droneRuntime = createInitialDroneRuntime(this.player.x + 36, this.player.y - 18);
     const allyId =
       this.companionConfig.allyHunterId && this.companionConfig.allyHunterId !== this.hunterId
         ? this.companionConfig.allyHunterId
@@ -3888,6 +3881,7 @@ export class GameEngine {
       this.player.y = this.roofExitY;
       this.player.invulnTimer = 1.6;
       this.isRestingOnRoof = false;
+      this.roofDroneManualControl = false;
       this.restingBuilding = null;
       this.clearInputs();
 
@@ -3965,7 +3959,11 @@ export class GameEngine {
       return true;
     }
 
-    if (this.nearbySafeHouse) {
+    if (!this.nearbySafeHouse) {
+      this.updateSafeHouseProximity();
+    }
+
+    if (this.nearbySafeHouse && !this.activeVehicle) {
       this.roofExitX = this.player.x;
       this.roofExitY = this.player.y;
       this.restingBuilding = this.nearbySafeHouse;
@@ -3996,10 +3994,43 @@ export class GameEngine {
     return false;
   }
 
+  public toggleRoofDroneControl(): boolean {
+    if (
+      this.phase !== 'playing' ||
+      !this.isRestingOnRoof ||
+      !this.restingBuilding ||
+      this.activeHouseInterior ||
+      this.pendingGameOver
+    ) {
+      return false;
+    }
+    const rogueMods = computeRoguelikeModifiers(this.roguelikePerks);
+    const droneStats = computeDroneStats(
+      this.companionConfig.droneLevel,
+      rogueMods.droneOverclockStacks
+    );
+    if (!droneStats.active) return false;
+
+    this.sound.unlock();
+    this.roofDroneManualControl = !this.roofDroneManualControl;
+    this.clearInputs();
+    this.addFloatingText(
+      this.droneRuntime.x,
+      this.droneRuntime.y - 46,
+      this.roofDroneManualControl ? 'DRON KONTROLÜ AKTİF!' : 'OTONOM DRON MODU',
+      this.roofDroneManualControl ? '#FFC461' : '#66D9C3',
+      1.08
+    );
+    this.sound.playUpgradeBuy();
+    this.pushHudSnapshot();
+    return true;
+  }
+
   public enterSafeHouseInterior(): boolean {
     if (this.phase !== 'playing' || !this.isRestingOnRoof || !this.restingBuilding) {
       return false;
     }
+    this.roofDroneManualControl = false;
     this.sound.unlock();
     const b = this.restingBuilding;
     const buildingKey = `${Math.round(b.x)}_${Math.round(b.y)}`;
@@ -4293,6 +4324,7 @@ export class GameEngine {
     if (!activePlay) {
       this.barricadePlacementMode = false;
       this.barricadeOrientationOverride = null;
+      this.roofDroneManualControl = false;
     }
     this.sound.setAmbienceActive(activePlay);
     if (!activePlay) {
@@ -4410,8 +4442,12 @@ export class GameEngine {
       }
       if (code === 'KeyF') {
         e.preventDefault();
-        if (this.activeVehicle || (!this.isRestingOnRoof && this.nearbyVehicle)) {
+        if (this.isRestingOnRoof) {
+          this.toggleRoofRest();
+        } else if (this.activeVehicle || this.nearbyVehicle) {
           this.toggleVehicle();
+        } else if (this.nearbySafeHouse) {
+          this.toggleRoofRest();
         } else {
           this.triggerMeleeAction();
         }
@@ -4420,6 +4456,11 @@ export class GameEngine {
       if (code === 'KeyV') {
         e.preventDefault();
         this.cycleTrapKind();
+        return;
+      }
+      if (code === 'KeyC' && this.isRestingOnRoof && !this.activeHouseInterior) {
+        e.preventDefault();
+        this.toggleRoofDroneControl();
         return;
       }
       if (code.startsWith('Digit')) {
@@ -5341,23 +5382,40 @@ export class GameEngine {
       return;
     }
 
-    // Rooftop Safe-House rest mode: pauses 2-min countdown & gently restores HP + Shield
+    // Rooftop Safe-House rest mode: pauses 2-min countdown, gently restores HP + Shield,
+    // keeps Combat Drone actively hunting over walls, and supports manual [C] drone piloting!
     if (this.isRestingOnRoof && this.restingBuilding) {
       this.sound.setHordeAlarmActive(false);
       const b = this.restingBuilding;
+      const roofCx = b.x + b.w * 0.5;
+      const roofCy = b.y + b.h * 0.5;
       this.player.hp = Math.min(this.player.maxHp, this.player.hp + 10 * dt);
       this.player.displayHp = this.player.hp;
       this.player.shield = Math.min(this.player.maxShield, this.player.shield + 18 * dt);
 
       this.rebuildFrameDynamicObstacles();
       this.updateZombies(dt);
+      this.updateCorpses(dt);
+      this.updateCombatDrone(dt, roofCx, roofCy);
+      this.updateProjectiles(dt);
+      this.updateCoins(dt);
       this.updateParticlesAndTexts(dt);
 
-      const targetCamX = b.x + b.w * 0.5;
-      const targetCamY = b.y + b.h * 0.5 - 35;
-      const followRate = 1 - Math.exp(-6.5 * dt);
-      this.camX += (targetCamX - this.camX) * followRate;
-      this.camY += (targetCamY - this.camY) * followRate;
+      const dr = this.droneRuntime;
+      if (this.roofDroneManualControl) {
+        this.ensureSurroundingChunks(dr.x, dr.y, 2, true, true);
+        const targetCamX = dr.x + Math.cos(dr.aimAngle) * 40;
+        const targetCamY = dr.y + Math.sin(dr.aimAngle) * 28;
+        const followRate = 1 - Math.exp(-9.5 * dt);
+        this.camX += (targetCamX - this.camX) * followRate;
+        this.camY += (targetCamY - this.camY) * followRate;
+      } else {
+        const targetCamX = roofCx;
+        const targetCamY = roofCy - 35;
+        const followRate = 1 - Math.exp(-6.5 * dt);
+        this.camX += (targetCamX - this.camX) * followRate;
+        this.camY += (targetCamY - this.camY) * followRate;
+      }
 
       this.hudSyncTimer += dt;
       const hudInterval = this.isMobilePerfMode ? 0.14 : HUD_SYNC_INTERVAL;
@@ -5791,7 +5849,7 @@ export class GameEngine {
     const p = this.player;
     const obs = this.getNearbyObstacles(p.x, p.y);
     let found: RectObstacle | null = null;
-    let bestDist = 72;
+    let bestDist = 84;
 
     for (let i = 0; i < obs.length; i++) {
       const o = obs[i];
@@ -7899,20 +7957,36 @@ export class GameEngine {
       const dy = this.player.y - c.y;
       const dist = Math.hypot(dx, dy);
 
-      if (globalMagnet || dist < magnetRange) {
+      // When resting on roof or piloting the drone, the Combat Drone also magnetizes & collects coins
+      const droneCollects = droneStats.active && (this.isRestingOnRoof || this.roofDroneManualControl);
+      const dr = this.droneRuntime;
+      const ddx = dr.x - c.x;
+      const ddy = dr.y - c.y;
+      const droneDist = droneCollects ? Math.hypot(ddx, ddy) : Infinity;
+      const pullToDrone = droneCollects && (this.isRestingOnRoof || droneDist < dist);
+
+      const activeDx = pullToDrone ? ddx : dx;
+      const activeDy = pullToDrone ? ddy : dy;
+      const activeDist = pullToDrone ? droneDist : dist;
+      const activeMagnetRange = pullToDrone
+        ? Math.max(130, droneStats.lootMagnetRadius)
+        : magnetRange;
+
+      if (globalMagnet || activeDist < activeMagnetRange) {
         c.magnetized = true;
       }
 
-      if (c.magnetized && dist > 1) {
+      if (c.magnetized && activeDist > 1) {
         const pullSpeed = globalMagnet
-          ? Math.max(620, Math.min(1450, dist * 2.5))
-          : 420;
-        const step = Math.min(dist, pullSpeed * dt);
-        c.x += (dx / dist) * step;
-        c.y += (dy / dist) * step;
+          ? Math.max(620, Math.min(1450, activeDist * 2.5))
+          : 440;
+        const step = Math.min(activeDist, pullSpeed * dt);
+        c.x += (activeDx / activeDist) * step;
+        c.y += (activeDy / activeDist) * step;
       }
 
-      if (dist < this.player.radius + 14) {
+      const collectDist = pullToDrone ? 32 : this.player.radius + 14;
+      if (activeDist < collectDist) {
         const earned = Math.max(1, Math.round(c.value * rogueMods.coinValueMult));
         this.coins += earned;
         this.score += earned * 2;
@@ -8011,6 +8085,171 @@ export class GameEngine {
     this.addFloatingText(chest.x, chest.y - 30, outcome.title, '#ffd166', 1.15);
     this.checkAllFourMasteryUnlocked(wasAllMaxed);
     this.pushHudSnapshot();
+  }
+
+  private updateCombatDrone(dt: number, anchorX: number, anchorY: number): void {
+    const rogueMods = computeRoguelikeModifiers(this.roguelikePerks);
+    const droneStats = computeDroneStats(
+      this.companionConfig.droneLevel,
+      rogueMods.droneOverclockStacks
+    );
+    if (!droneStats.active) {
+      this.roofDroneManualControl = false;
+      return;
+    }
+
+    const dr = this.droneRuntime;
+    const droneObs = this.getNearbyObstacles(dr.x, dr.y);
+    const isOverWall = pointCollidesWithObstacles(dr.x, dr.y, 6, droneObs);
+    if (dr.muzzleFlash > 0) dr.muzzleFlash = Math.max(0, dr.muzzleFlash - dt);
+    dr.fireCooldown = Math.max(0, dr.fireCooldown - dt);
+
+    const isManualPilot =
+      this.isRestingOnRoof && this.roofDroneManualControl && !this.activeHouseInterior;
+
+    if (isManualPilot) {
+      const kbX =
+        (this.keysPressed.has('KeyD') || this.keysPressed.has('ArrowRight') ? 1 : 0) -
+        (this.keysPressed.has('KeyA') || this.keysPressed.has('ArrowLeft') ? 1 : 0);
+      const kbY =
+        (this.keysPressed.has('KeyS') || this.keysPressed.has('ArrowDown') ? 1 : 0) -
+        (this.keysPressed.has('KeyW') || this.keysPressed.has('ArrowUp') ? 1 : 0);
+      const moveX = kbX + this.touchMoveX;
+      const moveY = kbY + this.touchMoveY;
+
+      stepManualDroneMovement(dr, anchorX, anchorY, droneStats, moveX, moveY, dt, isOverWall);
+
+      let nearestInRange: ZombieEntity | null = null;
+      let nearestDist = droneStats.range;
+      for (let zi = 0; zi < this.zombies.length; zi++) {
+        const z = this.zombies[zi];
+        if (z.aiState === 'ko') continue;
+        const d = Math.hypot(z.x - dr.x, z.y - dr.y);
+        if (d < nearestDist) {
+          nearestDist = d;
+          nearestInRange = z;
+        }
+      }
+
+      if (nearestInRange) {
+        dr.targetZombieId = nearestInRange.id;
+        dr.targetX = nearestInRange.x;
+        dr.targetY = nearestInRange.y;
+      } else {
+        dr.targetZombieId = null;
+        dr.targetX = null;
+        dr.targetY = null;
+      }
+
+      const manualTrigger =
+        this.mouseDown || this.keysPressed.has('Space') || this.touchFiring;
+      const autoTrigger = this.autoFire && Boolean(nearestInRange);
+
+      if (this.touchFiring && Math.hypot(this.touchAimX, this.touchAimY) > 0.12) {
+        dr.aimAngle = Math.atan2(this.touchAimY, this.touchAimX);
+      } else if (!this.isTouchDevice && this.hasMouseMoved && (manualTrigger || !nearestInRange)) {
+        const worldMouse = this.screenToWorld(this.mouseClientX, this.mouseClientY);
+        dr.aimAngle = Math.atan2(worldMouse.y - dr.y, worldMouse.x - dr.x);
+      } else if (nearestInRange) {
+        dr.aimAngle = Math.atan2(nearestInRange.y - dr.y, nearestInRange.x - dr.x);
+      } else if (Math.hypot(moveX, moveY) > 0.1) {
+        dr.aimAngle = Math.atan2(moveY, moveX);
+      }
+
+      if (dr.fireCooldown <= 0 && (manualTrigger || autoTrigger)) {
+        dr.fireCooldown = droneStats.fireInterval;
+        dr.muzzleFlash = 0.085;
+        const projectileSpeed = 920;
+        const projectileLife = Math.max(0.58, (droneStats.range + 110) / projectileSpeed);
+        this.projectiles.push({
+          id: this.nextEntityId++,
+          fromPlayer: true,
+          x: dr.x + Math.cos(dr.aimAngle) * 11,
+          y: dr.y - 6 + Math.sin(dr.aimAngle) * 11,
+          vx: Math.cos(dr.aimAngle) * projectileSpeed,
+          vy: Math.sin(dr.aimAngle) * projectileSpeed,
+          radius: 4.0,
+          damage: droneStats.damage,
+          life: projectileLife,
+          maxLife: projectileLife,
+          pierceLeft: droneStats.level >= 4 ? 1 : 0,
+          pierceWalls: true, // Aerial drone fires over walls, barricades, and rooftops
+          hitIds: [],
+          color: '#FFC461',
+          element: this.weaponModLoadout.equippedElement,
+        });
+      }
+      return;
+    }
+
+    // Autonomous wall-crossing zombie hunting (works on the ground AND while resting on the roof)
+    const effectiveStats = this.isRestingOnRoof
+      ? { ...droneStats, huntRadius: Math.round(droneStats.huntRadius * 1.25) }
+      : droneStats;
+
+    const candidates = this.zombies.map((z) => ({
+      id: z.id,
+      x: z.x,
+      y: z.y,
+      alive: z.aiState !== 'ko',
+    }));
+    const huntedTarget = stepCombatDroneMovement(
+      dr,
+      anchorX,
+      anchorY,
+      effectiveStats,
+      candidates,
+      dt,
+      isOverWall
+    );
+
+    if (dr.fireCooldown <= 0) {
+      let bestTarget: ZombieEntity | null = null;
+      let bestD = droneStats.range;
+      if (huntedTarget) {
+        const dLocked = Math.hypot(huntedTarget.x - dr.x, huntedTarget.y - dr.y);
+        if (dLocked <= droneStats.range) {
+          bestTarget =
+            this.zombies.find((z) => z.id === huntedTarget.id && z.aiState !== 'ko') ?? null;
+          if (bestTarget) bestD = dLocked;
+        }
+      }
+      if (!bestTarget) {
+        for (let zi = 0; zi < this.zombies.length; zi++) {
+          const z = this.zombies[zi];
+          if (z.aiState === 'ko') continue;
+          const d = Math.hypot(z.x - dr.x, z.y - dr.y);
+          if (d < bestD) {
+            bestD = d;
+            bestTarget = z;
+          }
+        }
+      }
+      if (bestTarget) {
+        dr.fireCooldown = droneStats.fireInterval;
+        dr.aimAngle = Math.atan2(bestTarget.y - dr.y, bestTarget.x - dr.x);
+        dr.muzzleFlash = 0.08;
+        const projectileSpeed = 880;
+        const projectileLife = Math.max(0.55, (droneStats.range + 90) / projectileSpeed);
+        this.projectiles.push({
+          id: this.nextEntityId++,
+          fromPlayer: true,
+          x: dr.x + Math.cos(dr.aimAngle) * 10,
+          y: dr.y - 6 + Math.sin(dr.aimAngle) * 10,
+          vx: Math.cos(dr.aimAngle) * projectileSpeed,
+          vy: Math.sin(dr.aimAngle) * projectileSpeed,
+          radius: 3.8,
+          damage: droneStats.damage,
+          life: projectileLife,
+          maxLife: projectileLife,
+          pierceLeft: droneStats.level >= 4 ? 1 : 0,
+          pierceWalls: true, // Aerial drone fires over walls, barricades, and rooftops
+          hitIds: [],
+          color: '#66D9C3',
+          element: this.weaponModLoadout.equippedElement,
+        });
+      }
+    }
   }
 
   private updateExpansionSystems(dt: number): void {
@@ -8166,53 +8405,8 @@ export class GameEngine {
       }
     }
 
-    // 4. Upgradeable Combat Drone
-    const rogueMods = computeRoguelikeModifiers(this.roguelikePerks);
-    const droneStats = computeDroneStats(this.companionConfig.droneLevel, rogueMods.droneOverclockStacks);
-    if (droneStats.active) {
-      const dr = this.droneRuntime;
-      dr.orbitAngle += dt * 1.9;
-      const targetX = p.x + Math.cos(dr.orbitAngle) * 44;
-      const targetY = p.y - 12 + Math.sin(dr.orbitAngle) * 32;
-      dr.x += (targetX - dr.x) * Math.min(1, dt * 9);
-      dr.y += (targetY - dr.y) * Math.min(1, dt * 9);
-      if (dr.muzzleFlash > 0) dr.muzzleFlash = Math.max(0, dr.muzzleFlash - dt);
-      dr.fireCooldown = Math.max(0, dr.fireCooldown - dt);
-      if (dr.fireCooldown <= 0) {
-        let bestTarget: ZombieEntity | null = null;
-        let bestD = droneStats.range;
-        for (let zi = 0; zi < this.zombies.length; zi++) {
-          const z = this.zombies[zi];
-          if (z.aiState === 'ko') continue;
-          const d = Math.hypot(z.x - dr.x, z.y - dr.y);
-          if (d < bestD) {
-            bestD = d;
-            bestTarget = z;
-          }
-        }
-        if (bestTarget) {
-          dr.fireCooldown = droneStats.fireInterval;
-          dr.aimAngle = Math.atan2(bestTarget.y - dr.y, bestTarget.x - dr.x);
-          dr.muzzleFlash = 0.08;
-          this.projectiles.push({
-            id: this.nextEntityId++,
-            fromPlayer: true,
-            x: dr.x + Math.cos(dr.aimAngle) * 10,
-            y: dr.y - 6 + Math.sin(dr.aimAngle) * 10,
-            vx: Math.cos(dr.aimAngle) * 860,
-            vy: Math.sin(dr.aimAngle) * 860,
-            radius: 3.8,
-            damage: droneStats.damage,
-            life: 0.5,
-            maxLife: 0.5,
-            pierceLeft: droneStats.level >= 4 ? 1 : 0,
-            hitIds: [],
-            color: '#66D9C3',
-            element: this.weaponModLoadout.equippedElement,
-          });
-        }
-      }
-    }
+    // 4. Upgradeable Combat Drone (flies above walls & buildings to actively hunt zombies)
+    this.updateCombatDrone(dt, p.x, p.y);
 
     // 5. AI Companion Hunter Squadmate
     if (this.aiAllyRuntime) {
@@ -9209,6 +9403,11 @@ export class GameEngine {
       equippedElement: this.weaponModLoadout.equippedElement,
       equippedAttachment: this.weaponModLoadout.equippedAttachment,
       droneLevel: this.companionConfig.droneLevel,
+      droneActive: computeDroneStats(
+        this.companionConfig.droneLevel,
+        computeRoguelikeModifiers(this.roguelikePerks).droneOverclockStacks
+      ).active,
+      droneManualControl: this.isRestingOnRoof && this.roofDroneManualControl,
       allyHunterId: this.companionConfig.allyHunterId,
       extraction: {
         ...this.extractionState,
@@ -9939,22 +10138,12 @@ export class GameEngine {
       });
     }
 
-    // 4b. AI Companion Hunter & Orbiting Combat Drone
+    // 4b. AI Companion Hunter (ground-sorted)
     if (this.aiAllyRuntime) {
       const allyRef = this.aiAllyRuntime;
       drawList.push({
         sortY: allyRef.y,
         draw: () => this.renderAiAlly(ctx, allyRef),
-      });
-    }
-    const droneStatsDraw = computeDroneStats(
-      this.companionConfig.droneLevel,
-      computeRoguelikeModifiers(this.roguelikePerks).droneOverclockStacks
-    );
-    if (droneStatsDraw.active && this.phase === 'playing') {
-      drawList.push({
-        sortY: this.droneRuntime.y + 8,
-        draw: () => this.renderCombatDrone(ctx),
       });
     }
 
@@ -9963,8 +10152,15 @@ export class GameEngine {
       drawList[i].draw();
     }
 
-    // 5. Projectiles & dynamic volumetric muzzle flash illumination
+    // 5. Projectiles, aerial Combat Drone (always flies above walls/rooftops) & muzzle flash
     this.renderProjectiles(ctx);
+    const droneStatsDraw = computeDroneStats(
+      this.companionConfig.droneLevel,
+      computeRoguelikeModifiers(this.roguelikePerks).droneOverclockStacks
+    );
+    if (droneStatsDraw.active && this.phase === 'playing') {
+      this.renderCombatDrone(ctx);
+    }
     if (this.muzzleFlashTimer > 0) {
       const my = this.muzzleY * S - 14;
       const flashAlpha = Math.min(1, this.muzzleFlashTimer / 0.055);
@@ -11565,40 +11761,83 @@ export class GameEngine {
     const S = WORLD_PERSPECTIVE_Y;
     const dx = dr.x;
     const dy = dr.y * S;
-    const hoverY = dy - 38 + Math.sin(this.worldTime * 5.2) * 3.5;
+    const baseAltitude = Number.isFinite(dr.altitude) ? dr.altitude : 40;
+    const hoverY = dy - baseAltitude + Math.sin(this.worldTime * 5.2) * 3.5;
 
     ctx.save();
-    // Ground shadow
-    ctx.fillStyle = 'rgba(4, 6, 10, 0.35)';
+    // Subtle aerial target-lock sightline when hunting a zombie (including over walls)
+    if (dr.isHunting && dr.targetX !== null && dr.targetY !== null) {
+      const tx = dr.targetX;
+      const ty = dr.targetY * S - 14;
+      ctx.save();
+      ctx.strokeStyle = dr.muzzleFlash > 0 ? 'rgba(255, 196, 97, 0.55)' : 'rgba(102, 217, 195, 0.28)';
+      ctx.lineWidth = dr.muzzleFlash > 0 ? 1.8 : 1.1;
+      ctx.setLineDash([5, 5]);
+      ctx.beginPath();
+      ctx.moveTo(dx, hoverY);
+      ctx.lineTo(tx, ty);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Ground/rooftop shadow scales down softly as altitude rises over walls
+    const altScale = Math.max(0.55, 1 - (baseAltitude - 38) * 0.01);
+    ctx.fillStyle = dr.isOverWall ? 'rgba(4, 6, 10, 0.22)' : 'rgba(4, 6, 10, 0.36)';
     ctx.beginPath();
-    ctx.ellipse(dx, dy + 4, 11, 5, 0, 0, Math.PI * 2);
+    ctx.ellipse(dx, dy + 4, 11.5 * altScale, 5.2 * altScale, 0, 0, Math.PI * 2);
     ctx.fill();
+
+    // Quad-rotor struts & spinning rotor discs
+    const rotorSpin = Math.sin(this.worldTime * 30) * 3;
+    ctx.strokeStyle = 'rgba(244, 239, 230, 0.68)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(dx - 15, hoverY - 3.5);
+    ctx.lineTo(dx - 5.5 + rotorSpin * 0.25, hoverY - 3.5);
+    ctx.moveTo(dx + 5.5, hoverY - 3.5);
+    ctx.lineTo(dx + 15 - rotorSpin * 0.25, hoverY - 3.5);
+    ctx.moveTo(dx - 11, hoverY + 4.5);
+    ctx.lineTo(dx - 4.5 - rotorSpin * 0.2, hoverY + 4.5);
+    ctx.moveTo(dx + 4.5, hoverY + 4.5);
+    ctx.lineTo(dx + 11 + rotorSpin * 0.2, hoverY + 4.5);
+    ctx.stroke();
 
     // Drone chassis
     ctx.fillStyle = '#20262D';
-    ctx.strokeStyle = '#66D9C3';
+    ctx.strokeStyle = dr.isOverWall ? '#9BF5E4' : '#66D9C3';
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.arc(dx, hoverY, 9.5, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
 
-    // Glowing teal core
-    ctx.fillStyle = dr.muzzleFlash > 0 ? '#FFC461' : '#66D9C3';
+    // Directional micro-turret barrel pointing at aimAngle
+    ctx.strokeStyle = '#E6E2D9';
+    ctx.lineWidth = 2.2;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(dx, hoverY);
+    ctx.lineTo(dx + Math.cos(dr.aimAngle) * 11, hoverY + Math.sin(dr.aimAngle) * 7.5);
+    ctx.stroke();
+
+    // Glowing teal/amber core
+    const isPiloted = this.isRestingOnRoof && this.roofDroneManualControl;
+    ctx.fillStyle = dr.muzzleFlash > 0 ? '#FFC461' : isPiloted ? '#FFC461' : dr.isHunting ? '#7FF5DF' : '#66D9C3';
     ctx.beginPath();
     ctx.arc(dx, hoverY, 4.2, 0, Math.PI * 2);
     ctx.fill();
 
-    // Twin rotor rings
-    const rotorSpin = Math.sin(this.worldTime * 28) * 3;
-    ctx.strokeStyle = 'rgba(244, 239, 230, 0.6)';
-    ctx.lineWidth = 1.4;
-    ctx.beginPath();
-    ctx.moveTo(dx - 14, hoverY - 3);
-    ctx.lineTo(dx - 6 + rotorSpin * 0.3, hoverY - 3);
-    ctx.moveTo(dx + 6, hoverY - 3);
-    ctx.lineTo(dx + 14 - rotorSpin * 0.3, hoverY - 3);
-    ctx.stroke();
+    // Pilot HUD ring around drone when manually controlled from the rest roof
+    if (isPiloted) {
+      const pulse = 18 + Math.sin(this.worldTime * 7) * 2;
+      ctx.strokeStyle = 'rgba(255, 196, 97, 0.85)';
+      ctx.lineWidth = 1.6;
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.arc(dx, hoverY, pulse, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
     ctx.restore();
   }
 

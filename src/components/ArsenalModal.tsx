@@ -1126,8 +1126,8 @@ export function ArsenalModal({
                         </div>
                         <p className="mt-1 text-xs text-[#B6B0A4] leading-snug">
                           {isTr
-                            ? 'Etrafında yörüngede uçarak otomatik ateş açar ve yerdeki altınları mıknatıs gibi çeker.'
-                            : 'Orbits around you, auto-firing at nearby zombies while magnetically pulling coins.'}
+                            ? 'Duvarları ve binaları aşarak zombileri havadan avlar, duvar arkasına ateş açar ve yerdeki altınları mıknatıs gibi çeker.'
+                            : 'Flies over walls and buildings to hunt zombies from above, fires over obstacles, and pulls coins magnetically.'}
                         </p>
                         <div className="mt-2.5 grid grid-cols-3 gap-1.5 text-xs font-mono-num">
                           <div className="rounded bg-[#15191E] border border-[#F4EFE6]/10 px-2 py-1.5">

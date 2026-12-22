@@ -582,6 +582,8 @@ export interface HudSnapshot {
   equippedElement: WeaponElementId;
   equippedAttachment: WeaponAttachmentId;
   droneLevel: number;
+  droneActive: boolean;
+  droneManualControl: boolean;
   allyHunterId: HunterId | null;
   extraction: ExtractionState;
   extractionTargetAngle: number | null;

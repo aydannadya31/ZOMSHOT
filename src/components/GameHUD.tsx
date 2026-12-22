@@ -56,6 +56,7 @@ interface GameHUDProps {
   onToggleAutoFire: () => void;
   onPlaceBarricade: () => void;
   onToggleRoofRest: () => void;
+  onToggleRoofDroneControl?: () => void;
   onEnterHouse: () => void;
   onToggleVehicle: () => void;
   onEquipWeapon: (id: WeaponId) => void;
@@ -88,6 +89,7 @@ export function GameHUD({
   onToggleAutoFire,
   onPlaceBarricade,
   onToggleRoofRest,
+  onToggleRoofDroneControl,
   onEnterHouse,
   onToggleVehicle,
   onEquipWeapon,
@@ -1382,13 +1384,56 @@ export function GameHUD({
           </div>
         </div>
       ) : !hud.houseInterior && (hud.nearSafeHouse || hud.isRestingOnRoof) ? (
-        <div className="pointer-events-auto absolute bottom-[104px] md:bottom-6 short:bottom-[86px] left-1/2 -translate-x-1/2 flex flex-col items-center gap-1.5 z-20">
+        <div className="pointer-events-auto absolute bottom-[112px] md:bottom-[76px] short:bottom-[88px] left-1/2 -translate-x-1/2 flex flex-col items-center gap-1.5 z-30">
           {hud.isRestingOnRoof && (
-            <div className="bg-[#15191E]/94 border border-[#66D9C3] px-3.5 py-1.5 rounded-lg text-xs font-semibold text-[#66D9C3] shadow-[0_8px_20px_rgba(0,0,0,0.68)] text-center max-w-[280px] sm:max-w-none truncate">
-              {t.roofRestBanner}
+            <div
+              data-testid="roof-rest-banner"
+              className={`bg-[#15191E]/94 border px-3.5 py-1.5 rounded-lg text-xs font-semibold shadow-[0_8px_20px_rgba(0,0,0,0.68)] text-center max-w-[320px] sm:max-w-none truncate ${
+                hud.droneManualControl
+                  ? 'border-[#FFC461] text-[#FFC461]'
+                  : 'border-[#66D9C3] text-[#66D9C3]'
+              }`}
+            >
+              {hud.droneManualControl
+                ? isTr
+                  ? 'DRON KONTROLÜ AKTİF · WASD/Ok: Uç · Tıkla/Boşluk: Ateş · [C] Çık'
+                  : 'DRONE PILOT ACTIVE · WASD/Arrows: Fly · Click/Space: Fire · [C] Exit'
+                : hud.droneActive
+                  ? isTr
+                    ? `${t.roofRestBanner} · Dron aktif ([C] Kontrol Et)`
+                    : `${t.roofRestBanner} · Drone active ([C] Pilot)`
+                  : t.roofRestBanner}
             </div>
           )}
           <div className="flex flex-wrap items-center justify-center gap-2">
+            {hud.isRestingOnRoof && hud.droneActive && onToggleRoofDroneControl && (
+              <button
+                type="button"
+                tabIndex={-1}
+                data-testid="toggle-drone-control-btn"
+                aria-pressed={hud.droneManualControl}
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  onToggleRoofDroneControl();
+                }}
+                className={`min-h-[44px] px-4 sm:px-5 py-2 rounded-lg active:scale-[0.98] border font-display text-base sm:text-lg font-extrabold tracking-wider uppercase shadow-[0_8px_22px_rgba(0,0,0,0.68)] transition-colors cursor-pointer whitespace-nowrap inline-flex items-center gap-1.5 ${
+                  hud.droneManualControl
+                    ? 'bg-[#FF7465] hover:bg-[#ff8a7d] border-[#ffb4ac] text-[#15191E]'
+                    : 'bg-[#20262D]/95 hover:bg-[#2B343E] border-[#66D9C3] text-[#66D9C3]'
+                }`}
+              >
+                <Crosshair className="w-4 h-4 shrink-0" />
+                <span>
+                  {hud.droneManualControl
+                    ? isTr
+                      ? '[C] Dronu Bırak'
+                      : '[C] Exit Drone'
+                    : isTr
+                      ? '[C] Dronu Kontrol Et'
+                      : '[C] Pilot Drone'}
+                </span>
+              </button>
+            )}
             {hud.isRestingOnRoof && (
               <button
                 type="button"
