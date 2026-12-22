@@ -62,6 +62,9 @@ const PhotoReplayModal = lazy(() =>
 const SafeHouseStoryModal = lazy(() =>
   import('./components/SafeHouseStoryModal').then((m) => ({ default: m.SafeHouseStoryModal }))
 );
+const BountyBoardModal = lazy(() =>
+  import('./components/BountyBoardModal').then((m) => ({ default: m.BountyBoardModal }))
+);
 import {
   completeGoogleRedirectSignIn,
   signInWithGoogle,
@@ -117,6 +120,22 @@ import {
   saveContinuousMissionState,
   type ContinuousMissionState,
 } from './game/continuousMissions';
+import {
+  claimDailyAllClearBonus,
+  claimDailyMissionReward,
+  claimQuestBountyReward,
+  craftRareMaterialRecipe,
+  createInitialBountyBoardState,
+  getClaimableBountyBoardCount,
+  loadBountyBoardState,
+  recordBountyBoardProgress,
+  rerollDailyMission,
+  saveBountyBoardState,
+  syncBountyBoardDailyReset,
+  type BountyBoardState,
+  type BountyObjectiveKind,
+  type BountyRewardBundle,
+} from './game/bountyBoard';
 import { GameEngine } from './game/engine';
 import { createInitialHordeState, toHordeHudState } from './game/hordeEvent';
 import type { HunterStatKey } from './game/hunters';
@@ -598,6 +617,12 @@ export default function App() {
   const [cursesModalOpen, setCursesModalOpen] = useState(false);
   const [storyModalOpen, setStoryModalOpen] = useState(false);
   const [tournamentModalOpen, setTournamentModalOpen] = useState(false);
+  const [bountyBoardModalOpen, setBountyBoardModalOpen] = useState(false);
+  const [bountyBoardState, setBountyBoardState] = useState<BountyBoardState>(() =>
+    loadBountyBoardState()
+  );
+  const bountyBoardStateRef = useRef<BountyBoardState>(bountyBoardState);
+  const [bountyFeedback, setBountyFeedback] = useState<string | null>(null);
   const [photoReplayOpen, setPhotoReplayOpen] = useState(false);
   const [replayFrames, setReplayFrames] = useState<ReplayFrame[]>([]);
   const pausedByPhotoRef = useRef(false);
@@ -1096,6 +1121,9 @@ export default function App() {
       setSavedRun(localSavedRun);
 
       continuousMissionRef.current = localMission;
+      const localBountyBoard = loadBountyBoardState();
+      bountyBoardStateRef.current = localBountyBoard;
+      setBountyBoardState(localBountyBoard);
       setSelectedHunter('male');
       selectedHunterRef.current = 'male';
       setRunSummary(null);
@@ -1375,7 +1403,28 @@ export default function App() {
                 fallbackName
               );
             }
+            // Track run completion on the Bounty Board
+            const nextBountyAfterRun = recordBountyBoardProgress(
+              bountyBoardStateRef.current,
+              'complete_runs',
+              1
+            );
+            if (nextBountyAfterRun !== bountyBoardStateRef.current) {
+              bountyBoardStateRef.current = nextBountyAfterRun;
+              saveBountyBoardState(nextBountyAfterRun);
+              setBountyBoardState(nextBountyAfterRun);
+            }
           } else if (nextPhase === 'shop') {
+            const nextBountyAfterWave = recordBountyBoardProgress(
+              bountyBoardStateRef.current,
+              'clear_waves',
+              1
+            );
+            if (nextBountyAfterWave !== bountyBoardStateRef.current) {
+              bountyBoardStateRef.current = nextBountyAfterWave;
+              saveBountyBoardState(nextBountyAfterWave);
+              setBountyBoardState(nextBountyAfterWave);
+            }
             void persistCloudProgress({
               bestScore: loadBestScore(),
             });
@@ -1424,10 +1473,23 @@ export default function App() {
         },
         onScorePointsEarned: (delta) => {
           const updated = creditScorePoints(accountProgressionRef.current, delta);
-          if (updated === accountProgressionRef.current) return;
-          accountProgressionRef.current = updated;
-          saveAccountProgression(updated);
-          setAccountProgression(updated);
+          if (updated !== accountProgressionRef.current) {
+            accountProgressionRef.current = updated;
+            saveAccountProgression(updated);
+            setAccountProgression(updated);
+          }
+          if (delta > 0) {
+            const nextBoard = recordBountyBoardProgress(
+              bountyBoardStateRef.current,
+              'score_points',
+              delta
+            );
+            if (nextBoard !== bountyBoardStateRef.current) {
+              bountyBoardStateRef.current = nextBoard;
+              saveBountyBoardState(nextBoard);
+              setBountyBoardState(nextBoard);
+            }
+          }
         },
         onExtractionTlEarned: (amountTl) => {
           if (amountTl <= 0) return;
@@ -1450,6 +1512,18 @@ export default function App() {
           saveBestiaryState(nextBest);
           setBestiaryState(nextBest);
           engineRef.current?.setBestiaryState(nextBest);
+          if (entryId === 'brute' || entryId === 'spitter' || entryId.startsWith('boss_')) {
+            const nextBoard = recordBountyBoardProgress(
+              bountyBoardStateRef.current,
+              'kill_specials',
+              1
+            );
+            if (nextBoard !== bountyBoardStateRef.current) {
+              bountyBoardStateRef.current = nextBoard;
+              saveBountyBoardState(nextBoard);
+              setBountyBoardState(nextBoard);
+            }
+          }
         },
         onSeasonXpEarned: (xp) => {
           const nextSeason = addSeasonXp(seasonPassStateRef.current, xp);
@@ -1513,6 +1587,25 @@ export default function App() {
           saveStoryState(next);
           setStoryState(next);
           engineRef.current?.setStoryState(next);
+
+          let bountyKind: BountyObjectiveKind | null = null;
+          if (kind === 'zombies_slain') bountyKind = 'kill_zombies';
+          else if (kind === 'bosses_defeated') bountyKind = 'kill_bosses';
+          else if (kind === 'bounties_done') bountyKind = 'complete_field_bounties';
+          else if (kind === 'houses_visited') bountyKind = 'explore_houses';
+
+          if (bountyKind) {
+            const nextBoard = recordBountyBoardProgress(
+              bountyBoardStateRef.current,
+              bountyKind,
+              delta
+            );
+            if (nextBoard !== bountyBoardStateRef.current) {
+              bountyBoardStateRef.current = nextBoard;
+              saveBountyBoardState(nextBoard);
+              setBountyBoardState(nextBoard);
+            }
+          }
         },
         onOpenPhotoReplay: (frames: ReplayFrame[]) => {
           setReplayFrames(frames);
@@ -1710,6 +1803,11 @@ export default function App() {
     });
     saveContinuousMissionState(freshMission);
     continuousMissionRef.current = freshMission;
+
+    const freshBountyBoard = createInitialBountyBoardState();
+    saveBountyBoardState(freshBountyBoard);
+    bountyBoardStateRef.current = freshBountyBoard;
+    setBountyBoardState(freshBountyBoard);
 
     savedRunRef.current = null;
     setSavedRun(null);
@@ -2213,6 +2311,131 @@ export default function App() {
       setWeaponEvolution(nextEvo);
       engineRef.current?.setWeaponEvolutionState(nextEvo);
     }
+  };
+
+  const grantBountyBoardPayout = (payout: BountyRewardBundle) => {
+    let m = marketProfileRef.current;
+    if (payout.tl > 0) m = creditTurkishLira(m, payout.tl);
+    if (payout.coins > 0) m = creditCoinVault(m, payout.coins);
+    if (m !== marketProfileRef.current) {
+      marketProfileRef.current = m;
+      saveMarketProfile(m);
+      setMarketProfile(m);
+      void persistCloudProgress({ marketProfile: m });
+    }
+    if (payout.bossCores > 0) {
+      const nextEvo = addBossCores(weaponEvolutionRef.current, payout.bossCores);
+      weaponEvolutionRef.current = nextEvo;
+      saveWeaponEvolutionState(nextEvo);
+      setWeaponEvolution(nextEvo);
+      engineRef.current?.setWeaponEvolutionState(nextEvo);
+    }
+    if (payout.seasonXp > 0) {
+      const nextSeason = addSeasonXp(seasonPassStateRef.current, payout.seasonXp);
+      seasonPassStateRef.current = nextSeason;
+      saveSeasonPassState(nextSeason);
+      setSeasonPassState(nextSeason);
+    }
+  };
+
+  const formatPayoutToast = (payout: BountyRewardBundle, prefixTr: string, prefixEn: string) => {
+    const parts: string[] = [];
+    if (payout.tl > 0) parts.push(`+${payout.tl} ₺`);
+    if (payout.bossCores > 0) {
+      parts.push(
+        isTr ? `+${payout.bossCores} Boss Çekirdeği` : `+${payout.bossCores} Boss Core`
+      );
+    }
+    const matCount = Object.values(payout.materials).reduce((acc, v) => acc + (v ?? 0), 0);
+    if (matCount > 0) {
+      parts.push(isTr ? `+${matCount} Nadir Malzeme` : `+${matCount} Rare Materials`);
+    }
+    if (payout.coins > 0) parts.push(`+${payout.coins} Coin`);
+    const prefix = isTr ? prefixTr : prefixEn;
+    return parts.length > 0 ? `${prefix}: ${parts.join(' · ')}` : prefix;
+  };
+
+  const handleOpenBountyBoard = () => {
+    const synced = syncBountyBoardDailyReset(bountyBoardStateRef.current, Date.now());
+    if (synced !== bountyBoardStateRef.current) {
+      bountyBoardStateRef.current = synced;
+      saveBountyBoardState(synced);
+      setBountyBoardState(synced);
+    }
+    setBountyFeedback(null);
+    setBountyBoardModalOpen(true);
+  };
+
+  const handleClaimDailyMission = (missionId: string) => {
+    const res = claimDailyMissionReward(bountyBoardStateRef.current, missionId, Date.now());
+    if (!res.ok) return;
+    bountyBoardStateRef.current = res.state;
+    saveBountyBoardState(res.state);
+    setBountyBoardState(res.state);
+    grantBountyBoardPayout(res.payout);
+    setBountyFeedback(formatPayoutToast(res.payout, 'Günlük görev teslim edildi', 'Daily mission claimed'));
+  };
+
+  const handleClaimDailyAllClear = () => {
+    const res = claimDailyAllClearBonus(bountyBoardStateRef.current, Date.now());
+    if (!res.ok) return;
+    bountyBoardStateRef.current = res.state;
+    saveBountyBoardState(res.state);
+    setBountyBoardState(res.state);
+    grantBountyBoardPayout(res.payout);
+    setBountyFeedback(formatPayoutToast(res.payout, 'Günlük Tamamlama Sandığı açıldı', 'Daily All-Clear Chest claimed'));
+  };
+
+  const handleRerollDailyMission = (missionId: string) => {
+    const availCoins = hasLiveRunCoins
+      ? activeRunCoinsRef.current
+      : marketProfileRef.current.coinVault;
+    const res = rerollDailyMission(bountyBoardStateRef.current, missionId, availCoins, Date.now());
+    if (!res.ok) {
+      if (res.reason === 'insufficient_coins') {
+        setBountyFeedback(
+          isTr
+            ? 'Görev değişimi için yeterli Coin yok.'
+            : 'Not enough Coins to reroll this mission.'
+        );
+      }
+      return;
+    }
+    if ((res.coinsSpent ?? 0) > 0 && !spendAvailableModCoins(res.coinsSpent ?? 0)) {
+      return;
+    }
+    bountyBoardStateRef.current = res.state;
+    saveBountyBoardState(res.state);
+    setBountyBoardState(res.state);
+    setBountyFeedback(
+      (res.coinsSpent ?? 0) > 0
+        ? isTr
+          ? `Görev ${res.coinsSpent} Coin ile yenilendi.`
+          : `Mission rerolled for ${res.coinsSpent} Coins.`
+        : isTr
+          ? 'Günlük ücretsiz değişimle yeni görev atandı.'
+          : 'New mission assigned using your free daily reroll.'
+    );
+  };
+
+  const handleClaimQuestBounty = (questId: string) => {
+    const res = claimQuestBountyReward(bountyBoardStateRef.current, questId, Date.now());
+    if (!res.ok) return;
+    bountyBoardStateRef.current = res.state;
+    saveBountyBoardState(res.state);
+    setBountyBoardState(res.state);
+    grantBountyBoardPayout(res.payout);
+    setBountyFeedback(formatPayoutToast(res.payout, 'Ödül kontratı tamamlandı', 'Quest bounty claimed'));
+  };
+
+  const handleCraftForgeRecipe = (recipeId: string) => {
+    const res = craftRareMaterialRecipe(bountyBoardStateRef.current, recipeId, Date.now());
+    if (!res.ok) return;
+    bountyBoardStateRef.current = res.state;
+    saveBountyBoardState(res.state);
+    setBountyBoardState(res.state);
+    grantBountyBoardPayout(res.payout);
+    setBountyFeedback(formatPayoutToast(res.payout, 'Nadir malzemeler rafine edildi', 'Rare materials refined'));
   };
 
   const handleCreateClan = async (name: string, tag: string): Promise<string | null> => {
@@ -2818,10 +3041,12 @@ export default function App() {
           onOpenCurses={() => setCursesModalOpen(true)}
           onOpenStory={() => setStoryModalOpen(true)}
           onOpenTournament={() => setTournamentModalOpen(true)}
+          onOpenBountyBoard={handleOpenBountyBoard}
           activeCursesCount={activeCurses.length}
           coopRoomCode={coopRoom?.roomCode ?? null}
           storyClaimableCount={storyClaimableCount}
           seasonClaimableCount={countClaimableSeasonRewards(seasonPassState)}
+          bountyClaimableCount={getClaimableBountyBoardCount(bountyBoardState)}
           hideoutPendingCoins={computePendingHideoutCoins(hideoutState)}
         />
       )}
@@ -2955,6 +3180,7 @@ export default function App() {
         !arsenalModal.open &&
         !achievementsModalOpen &&
         !marketModal.open &&
+        !bountyBoardModalOpen &&
         !photoReplayOpen && (
         <PauseModal
           hud={hud}
@@ -2962,8 +3188,10 @@ export default function App() {
           language={settings.language}
           saveStatus={pauseSaveStatus}
           unlockedAchievementsCount={achievementsProfile.unlockedIds.length}
+          bountyClaimableCount={getClaimableBountyBoardCount(bountyBoardState)}
           onResume={handleTogglePause}
           onSaveRun={handleSaveRun}
+          onOpenBountyBoard={handleOpenBountyBoard}
           onOpenMarket={() => handleOpenMarket('exchange')}
           onOpenAchievements={() => setAchievementsModalOpen(true)}
           onOpenSettings={() => setSettingsOpen(true)}
@@ -3212,6 +3440,24 @@ export default function App() {
             open={photoReplayOpen}
             frames={replayFrames}
             onClose={handleClosePhotoReplay}
+          />
+        )}
+
+        {bountyBoardModalOpen && (
+          <BountyBoardModal
+            open={bountyBoardModalOpen}
+            state={bountyBoardState}
+            language={settings.language}
+            tlBalance={marketProfile.tlBalance}
+            coinVault={hasLiveRunCoins ? activeRunCoins : marketProfile.coinVault}
+            bossCores={weaponEvolution.bossCores}
+            feedbackMessage={bountyFeedback}
+            onClaimDailyMission={handleClaimDailyMission}
+            onClaimDailyAllClear={handleClaimDailyAllClear}
+            onRerollDailyMission={handleRerollDailyMission}
+            onClaimQuestBounty={handleClaimQuestBounty}
+            onCraftForgeRecipe={handleCraftForgeRecipe}
+            onClose={() => setBountyBoardModalOpen(false)}
           />
         )}
       </Suspense>

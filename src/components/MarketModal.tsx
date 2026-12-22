@@ -4,6 +4,8 @@ import {
   ArrowUpCircle,
   Car,
   Check,
+  ChevronLeft,
+  ChevronRight,
   Coins,
   Crosshair,
   Flame,
@@ -26,6 +28,7 @@ import {
 import {
   computeOutfitStats,
   computeWeaponCombatStats,
+  getVehicleModelSpec,
   MAX_OUTFIT_UPGRADE_LEVEL,
   MAX_WEAPON_UPGRADE_LEVEL,
   OUTFITS_CATALOG,
@@ -65,6 +68,7 @@ import {
   type VehicleTurretLoadout,
   type VehicleTurretModuleId,
 } from '../game/vehicleTurrets';
+import { Arsenal3DPreview } from './Arsenal3DPreview';
 import { HoldRepeatButton } from './HoldRepeatButton';
 import { CoinIcon } from './Icons';
 
@@ -137,6 +141,8 @@ export function MarketModal({
   const [mapRealmFilter, setMapRealmFilter] = useState<'all' | MapRealm>('all');
   const [feedback, setFeedback] = useState<{ kind: 'success' | 'error'; text: string } | null>(null);
   const [vehicleImgFailed, setVehicleImgFailed] = useState<Record<string, boolean>>({});
+  const [previewVehicleVariant, setPreviewVehicleVariant] = useState<number>(14);
+  const activeVehicleSpec = getVehicleModelSpec(previewVehicleVariant);
   const paidMaps = getPaidGameMaps();
   const visiblePaidMaps =
     mapRealmFilter === 'all' ? paidMaps : paidMaps.filter((m) => m.realm === mapRealmFilter);
@@ -1444,6 +1450,99 @@ export function MarketModal({
                 </div>
               </div>
 
+              {/* Live 3D Vehicle Garage Preview (All 15 Vehicles + Live Roof Turret & Upgrades) */}
+              {(() => {
+                const topKmh = Math.round(
+                  VEHICLE_MAX_SPEED * activeVehicleSpec.speedMult * vehicleBonus.speedMult * 0.24
+                );
+                const maxFuel = Math.round(activeVehicleSpec.maxFuel * vehicleBonus.maxFuelMult);
+                const hasTurretNow = activeVehicleSpec.hasTurret || vehicleBonus.unlockTurretAll;
+                const activeTurretMod = vehicleTurretLoadout?.equippedModule ?? 'minigun';
+                const turretSpec = VEHICLE_TURRET_MODULES[activeTurretMod];
+                const metaParts = [
+                  `${topKmh} km/s`,
+                  `${isTr ? 'Yakıt' : 'Fuel'} ${maxFuel}`,
+                  activeVehicleSpec.isArmored ? (isTr ? 'Zırhlı' : 'Armored') : null,
+                  hasTurretNow ? (isTr ? turretSpec.nameTr : turretSpec.nameEn) : null,
+                ].filter(Boolean);
+
+                return (
+                  <div
+                    data-testid="market-vehicle-3d-garage"
+                    className="rounded-xl border border-[#2F3B47] bg-[#161B21] p-3.5 space-y-2.5"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-[0.1em]">
+                        <Car className="w-4 h-4 text-[#FFC461] shrink-0" />
+                        <span className="text-[#FFC461]">
+                          {isTr ? '3D Canlı Araç Garajı' : '3D Live Vehicle Garage'}
+                        </span>
+                        <span className="text-[#5C6673]">·</span>
+                        <span className="font-mono-num tabular-nums text-[#9BA4AE]">
+                          {activeVehicleSpec.variant + 1}/{VEHICLES_CATALOG.length}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          data-testid="vehicle-3d-prev-btn"
+                          onClick={() =>
+                            setPreviewVehicleVariant(
+                              (prev) => (prev - 1 + VEHICLES_CATALOG.length) % VEHICLES_CATALOG.length
+                            )
+                          }
+                          aria-label={isTr ? 'Önceki araç' : 'Previous vehicle'}
+                          className="min-h-[34px] px-2.5 rounded-lg bg-[#20262D] hover:bg-[#2B333D] border border-[#F4EFE6]/16 text-[#F4EFE6] inline-flex items-center gap-1 text-xs font-bold cursor-pointer transition-colors"
+                        >
+                          <ChevronLeft className="w-4 h-4" />
+                          <span className="hidden sm:inline">{isTr ? 'Önceki' : 'Prev'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          data-testid="vehicle-3d-next-btn"
+                          onClick={() =>
+                            setPreviewVehicleVariant((prev) => (prev + 1) % VEHICLES_CATALOG.length)
+                          }
+                          aria-label={isTr ? 'Sonraki araç' : 'Next vehicle'}
+                          className="min-h-[34px] px-2.5 rounded-lg bg-[#20262D] hover:bg-[#2B333D] border border-[#F4EFE6]/16 text-[#F4EFE6] inline-flex items-center gap-1 text-xs font-bold cursor-pointer transition-colors"
+                        >
+                          <span className="hidden sm:inline">{isTr ? 'Sonraki' : 'Next'}</span>
+                          <ChevronRight className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+
+                    <Arsenal3DPreview
+                      mode="vehicle"
+                      vehicleVariant={activeVehicleSpec.variant}
+                      vehicleTurretModule={activeTurretMod}
+                      vehicleHasTurret={hasTurretNow}
+                      vehicleEngineLevel={profile.vehicleUpgrades?.engine ?? 0}
+                      vehicleArmorLevel={profile.vehicleUpgrades?.armor ?? 0}
+                      vehicleRamLevel={profile.vehicleUpgrades?.ram ?? 0}
+                      vehicleTurretLevel={profile.vehicleUpgrades?.turret ?? 0}
+                      itemName={isTr ? activeVehicleSpec.nameTr : activeVehicleSpec.nameEn}
+                      itemMetaLine={metaParts.join(' · ')}
+                      isEquipped={hasTurretNow}
+                      isLocked={false}
+                      statusLabel={
+                        hasTurretNow
+                          ? isTr
+                            ? 'Taret Aktif'
+                            : 'Turret Ready'
+                          : isTr
+                            ? '3D Garaj'
+                            : '3D Garage'
+                      }
+                      fallbackImageUrl={activeVehicleSpec.imageUrl}
+                      language={language}
+                      className="h-[245px] sm:h-[290px]"
+                    />
+                  </div>
+                );
+              })()}
+
               {/* Roof-Mounted 360° Vehicle Turret Modules + Nitro Shield Info */}
               {vehicleTurretLoadout && onSelectOrUnlockTurretModule && (
                 <div className="rounded-xl border border-[#2F3B47] bg-[#1B2027] p-3.5 space-y-2.5">
@@ -1656,10 +1755,19 @@ export function MarketModal({
                     const maxFuel = Math.round(veh.maxFuel * vehicleBonus.maxFuelMult);
                     const hasTurretNow = veh.hasTurret || vehicleBonus.unlockTurretAll;
 
+                    const isPreviewing = previewVehicleVariant === veh.variant;
+
                     return (
-                      <div
+                      <button
                         key={veh.id}
-                        className="rounded-lg p-2 bg-[#20262D] border border-[#F4EFE6]/12 flex flex-col justify-between gap-1.5"
+                        type="button"
+                        data-testid={`vehicle-fleet-card-${veh.id}`}
+                        onClick={() => setPreviewVehicleVariant(veh.variant)}
+                        className={`rounded-lg p-2 border flex flex-col justify-between gap-1.5 text-left transition-colors cursor-pointer ${
+                          isPreviewing
+                            ? 'bg-[#242C36] border-[#FFC461] shadow-[0_0_0_1px_rgba(255,196,97,0.42)]'
+                            : 'bg-[#20262D] border-[#F4EFE6]/12 hover:border-[#F4EFE6]/32'
+                        }`}
                       >
                         <div className="h-14 rounded-md bg-[#15191E] border border-[#F4EFE6]/10 flex items-center justify-center overflow-hidden p-1">
                           {!vehicleImgFailed[veh.id] ? (
@@ -1697,7 +1805,7 @@ export function MarketModal({
                             )}
                           </div>
                         </div>
-                      </div>
+                      </button>
                     );
                   })}
                 </div>

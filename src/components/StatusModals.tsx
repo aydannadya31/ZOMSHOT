@@ -6,6 +6,7 @@ import {
   BookmarkCheck,
   Crown,
   Save,
+  ScrollText,
   Settings,
   ShoppingBag,
 } from 'lucide-react';
@@ -28,8 +29,10 @@ interface PauseModalProps {
   language: GameLanguage;
   saveStatus: SaveRunStatus;
   unlockedAchievementsCount: number;
+  bountyClaimableCount?: number;
   onResume: () => void;
   onSaveRun: () => void;
+  onOpenBountyBoard?: () => void;
   onOpenMarket: () => void;
   onOpenAchievements: () => void;
   onOpenSettings: () => void;
@@ -43,8 +46,10 @@ export function PauseModal({
   language,
   saveStatus,
   unlockedAchievementsCount,
+  bountyClaimableCount = 0,
   onResume,
   onSaveRun,
+  onOpenBountyBoard,
   onOpenMarket,
   onOpenAchievements,
   onOpenSettings,
@@ -154,6 +159,26 @@ export function PauseModal({
             >
               {t.saveRunError}
             </div>
+          )}
+
+          {onOpenBountyBoard && (
+            <button
+              type="button"
+              data-testid="pause-bounty-board-btn"
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onOpenBountyBoard();
+              }}
+              className="min-h-[44px] w-full px-5 py-2 rounded-md bg-[#20262D] hover:bg-[#2A323B] text-[#F4EFE6] font-semibold text-sm border border-[#FFC461]/40 inline-flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap transition-colors"
+            >
+              <ScrollText className="w-4 h-4 text-[#FFC461]" />
+              <span>{isTr ? 'Ödül Panosu · Görevler' : 'Bounty Board · Missions'}</span>
+              {bountyClaimableCount > 0 && (
+                <span className="font-mono-num text-xs font-bold text-[#66D9C3]">
+                  ({bountyClaimableCount})
+                </span>
+              )}
+            </button>
           )}
 
           <button

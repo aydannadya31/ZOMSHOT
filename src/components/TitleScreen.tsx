@@ -16,6 +16,7 @@ import {
   Map,
   Play,
   RefreshCw,
+  ScrollText,
   Settings,
   Shield,
   ShoppingBag,
@@ -127,10 +128,12 @@ interface TitleScreenProps {
   onOpenCurses?: () => void;
   onOpenStory?: () => void;
   onOpenTournament?: () => void;
+  onOpenBountyBoard?: () => void;
   activeCursesCount?: number;
   coopRoomCode?: string | null;
   storyClaimableCount?: number;
   seasonClaimableCount?: number;
+  bountyClaimableCount?: number;
   hideoutPendingCoins?: number;
 }
 
@@ -191,10 +194,12 @@ export function TitleScreen({
   onOpenCurses,
   onOpenStory,
   onOpenTournament,
+  onOpenBountyBoard,
   activeCursesCount = 0,
   coopRoomCode = null,
   storyClaimableCount = 0,
   seasonClaimableCount = 0,
+  bountyClaimableCount = 0,
   hideoutPendingCoins = 0,
 }: TitleScreenProps) {
   const isTr = language === 'tr';
@@ -785,6 +790,29 @@ export function TitleScreen({
                 {achievementsProfile.unlockedIds.length}/{ACHIEVEMENTS_CATALOG.length}
               </span>
             </button>
+
+            {onOpenBountyBoard && (
+              <>
+                <span className="text-[#F4EFE6]/25 select-none" aria-hidden="true">·</span>
+                <button
+                  type="button"
+                  data-testid="open-bounty-board-btn"
+                  onClick={onOpenBountyBoard}
+                  className="min-h-[40px] px-2.5 py-1.5 rounded-md hover:bg-[#20262D]/90 inline-flex items-center gap-1.5 text-[#F4EFE6] hover:text-[#FFC461] transition-colors cursor-pointer"
+                >
+                  <ScrollText className="w-4 h-4 text-[#FFC461] shrink-0" />
+                  <span>{isTr ? 'Ödül Panosu' : 'Bounty Board'}</span>
+                  {bountyClaimableCount > 0 && (
+                    <span
+                      data-testid="bounty-board-claimable-badge"
+                      className="font-mono-num text-xs font-bold text-[#66D9C3]"
+                    >
+                      ({bountyClaimableCount})
+                    </span>
+                  )}
+                </button>
+              </>
+            )}
 
             {onOpenHideout && (
               <>

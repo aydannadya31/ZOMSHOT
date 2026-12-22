@@ -47,6 +47,7 @@ export default defineConfig(() => {
           ],
           globIgnores: [
             'assets/aistudio/**',
+            'assets/vendor-three-*.js',
             'src/assets/**',
             '**/ZOMSHOT-Teknik-Inceleme*',
           ],
@@ -59,6 +60,20 @@ export default defineConfig(() => {
                 cacheName: 'zomshot-game-images-v1',
                 expiration: {
                   maxEntries: 160,
+                  maxAgeSeconds: 30 * 24 * 60 * 60,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
+            {
+              urlPattern: /vendor-three-[^/]+\.js$/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'zomshot-3d-engine-v1',
+                expiration: {
+                  maxEntries: 4,
                   maxAgeSeconds: 30 * 24 * 60 * 60,
                 },
                 cacheableResponse: {
@@ -139,6 +154,7 @@ export default defineConfig(() => {
       rollupOptions: {
         output: {
           manualChunks(id) {
+            if (id.includes('node_modules/three')) return 'vendor-three';
             if (id.includes('node_modules/firebase')) return 'vendor-firebase';
             if (id.includes('node_modules/lucide-react')) return 'vendor-icons';
             if (id.includes('node_modules/react') || id.includes('node_modules/react-dom')) {

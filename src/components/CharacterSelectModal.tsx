@@ -1,11 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import {
   ArrowUpCircle,
+  Box,
   Check,
   Clock,
   Coins,
   Crosshair,
   Heart,
+  Image as ImageIcon,
   Lock,
   Shield,
   UserCheck,
@@ -31,6 +33,7 @@ import {
 import { formatTl, getHunterStatUpgradePriceTl } from '../game/market';
 import type { GameLanguage } from '../game/settings';
 import type { HunterId } from '../game/types';
+import { Arsenal3DPreview } from './Arsenal3DPreview';
 import { HoldRepeatButton } from './HoldRepeatButton';
 
 interface CharacterSelectModalProps {
@@ -68,6 +71,7 @@ export function CharacterSelectModal({
     kind: 'playable',
     id: selectedHunter,
   });
+  const [visualMode, setVisualMode] = useState<'3d' | '2d'>('3d');
   const [imgFailed, setImgFailed] = useState<Record<string, boolean>>({});
   const [feedback, setFeedback] = useState<{ kind: 'success' | 'error'; text: string } | null>(
     null
@@ -367,69 +371,165 @@ export function CharacterSelectModal({
             {activeDossier && activeStats && activeBaseStats && activeLevels && activeBonus && activePlayableId ? (
               <>
                 <div className="grid grid-cols-1 md:grid-cols-12 gap-5 items-start">
-                  {/* Detailed Character Visual Showcase */}
+                  {/* Detailed Character Visual Showcase (Interactive 3D Studio + 2D Portrait Toggle) */}
                   <div className="md:col-span-5 flex flex-col">
-                    <div className="relative w-full aspect-[3/4] md:min-h-[380px] rounded-xl overflow-hidden border border-[#F4EFE6]/16 bg-gradient-to-b from-[#20262D] to-[#15191E] flex items-center justify-center">
-                      {activeShowcaseSrc && !imgFailed[activePlayableId] ? (
-                        <img
-                          src={activeShowcaseSrc}
-                          alt={activeDossier.name}
-                          referrerPolicy="no-referrer"
-                          onError={() =>
-                            setImgFailed((prev) => ({ ...prev, [activePlayableId]: true }))
-                          }
-                          className="w-full h-full object-cover object-top"
-                          draggable={false}
-                        />
-                      ) : (
-                        <div className="flex flex-col items-center justify-center gap-3 p-6 text-center">
-                          {activeSpriteUrl ? (
-                            <img
-                              src={activeSpriteUrl}
-                              alt={activeDossier.name}
-                              className="w-28 h-36 object-contain"
-                              style={{ imageRendering: 'pixelated' }}
-                              draggable={false}
-                            />
-                          ) : (
-                            <UserCheck className="w-14 h-14 text-[#FFC461]" />
-                          )}
-                          <span className="font-display text-2xl font-bold text-[#F4EFE6]">
-                            {activeDossier.name}
-                          </span>
-                        </div>
-                      )}
-
-                      {/* Bottom contrast scrim with character identity & in-game sprite inset */}
-                      <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#15191E]/95 via-[#15191E]/75 to-transparent pt-12 pb-3 px-3.5 flex items-end justify-between gap-3">
-                        <div className="min-w-0">
-                          <div className="text-xs font-medium text-[#FFC461] truncate">
-                            {isTr ? activeDossier.codenameTr : activeDossier.codenameEn}
-                          </div>
-                          <h3
-                            data-testid="detail-hunter-name"
-                            className="font-display text-3xl font-bold text-[#F4EFE6] leading-none mt-0.5"
-                          >
-                            {activeDossier.name}
-                          </h3>
-                        </div>
-
-                        {activeSpriteUrl && (
-                          <div
-                            title={isTr ? 'Oyun İçi Görünüm' : 'In-Game Appearance'}
-                            className="w-12 h-14 rounded-lg bg-[#15191E]/90 border border-[#F4EFE6]/20 p-1 flex flex-col items-center justify-center shrink-0"
-                          >
-                            <img
-                              src={activeSpriteUrl}
-                              alt={`${activeDossier.name} sprite`}
-                              className="w-9 h-10 object-contain"
-                              style={{ imageRendering: 'pixelated' }}
-                              draggable={false}
-                            />
-                          </div>
-                        )}
+                    <div className="mb-2 flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-bold uppercase tracking-[0.12em] text-[#FFC461]">
+                        {visualMode === '3d'
+                          ? isTr
+                            ? '3D Canlı Karakter Modeli'
+                            : '3D Live Character Model'
+                          : isTr
+                            ? 'Karakter Portresi'
+                            : 'Character Portrait'}
+                      </span>
+                      <div className="inline-flex items-center rounded-lg border border-[#F4EFE6]/16 bg-[#20262D] p-0.5">
+                        <button
+                          type="button"
+                          data-testid="character-view-mode-3d"
+                          onClick={() => setVisualMode('3d')}
+                          className={`px-2 py-1 rounded-md text-[11px] font-bold uppercase tracking-wider inline-flex items-center gap-1 transition-colors cursor-pointer ${
+                            visualMode === '3d'
+                              ? 'bg-[#FFC461] text-[#15191E]'
+                              : 'text-[#B6B0A4] hover:text-[#F4EFE6]'
+                          }`}
+                        >
+                          <Box className="w-3 h-3" />
+                          <span>3D</span>
+                        </button>
+                        <button
+                          type="button"
+                          data-testid="character-view-mode-2d"
+                          onClick={() => setVisualMode('2d')}
+                          className={`px-2 py-1 rounded-md text-[11px] font-bold uppercase tracking-wider inline-flex items-center gap-1 transition-colors cursor-pointer ${
+                            visualMode === '2d'
+                              ? 'bg-[#66D9C3] text-[#15191E]'
+                              : 'text-[#B6B0A4] hover:text-[#F4EFE6]'
+                          }`}
+                        >
+                          <ImageIcon className="w-3 h-3" />
+                          <span>{isTr ? 'Portre' : 'Art'}</span>
+                        </button>
                       </div>
                     </div>
+
+                    {visualMode === '3d' ? (
+                      <div className="flex flex-col gap-2.5">
+                        <Arsenal3DPreview
+                          mode="hunter"
+                          hunterId={activePlayableId}
+                          hunterTotalUpgradeLevel={activeTotalUpgradeLv}
+                          itemName={activeDossier.name}
+                          itemMetaLine={`${isTr ? activeDossier.roleTr : activeDossier.roleEn} · ${isTr ? activeDossier.signatureWeaponTr : activeDossier.signatureWeaponEn}`}
+                          isEquipped={isAlreadySelected}
+                          isLocked={false}
+                          statusLabel={
+                            isAlreadySelected
+                              ? isTr
+                                ? 'Seçili Avcı'
+                                : 'Active Hunter'
+                              : isTr
+                                ? `Sv.+${activeTotalUpgradeLv}`
+                                : `Lv.+${activeTotalUpgradeLv}`
+                          }
+                          fallbackImageUrl={activeShowcaseSrc ?? activeSpriteUrl}
+                          language={language}
+                          className="h-[320px] sm:h-[365px]"
+                        />
+
+                        {/* Identity Bar below 3D stage (keeps 3D canvas unobstructed) */}
+                        <div className="rounded-lg bg-[#20262D] border border-[#F4EFE6]/14 px-3.5 py-2.5 flex items-center justify-between gap-3">
+                          <div className="min-w-0">
+                            <div className="text-xs font-medium text-[#FFC461] truncate">
+                              {isTr ? activeDossier.codenameTr : activeDossier.codenameEn}
+                            </div>
+                            <h3
+                              data-testid="detail-hunter-name"
+                              className="font-display text-2xl font-bold text-[#F4EFE6] leading-tight mt-0.5"
+                            >
+                              {activeDossier.name}
+                            </h3>
+                          </div>
+
+                          {activeSpriteUrl && (
+                            <div
+                              title={isTr ? 'Oyun İçi Görünüm' : 'In-Game Appearance'}
+                              className="w-11 h-12 rounded-lg bg-[#15191E] border border-[#F4EFE6]/20 p-1 flex flex-col items-center justify-center shrink-0"
+                            >
+                              <img
+                                src={activeSpriteUrl}
+                                alt={`${activeDossier.name} sprite`}
+                                className="w-8 h-9 object-contain"
+                                style={{ imageRendering: 'pixelated' }}
+                                draggable={false}
+                              />
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="relative w-full aspect-[3/4] md:min-h-[380px] rounded-xl overflow-hidden border border-[#F4EFE6]/16 bg-gradient-to-b from-[#20262D] to-[#15191E] flex items-center justify-center">
+                        {activeShowcaseSrc && !imgFailed[activePlayableId] ? (
+                          <img
+                            src={activeShowcaseSrc}
+                            alt={activeDossier.name}
+                            referrerPolicy="no-referrer"
+                            onError={() =>
+                              setImgFailed((prev) => ({ ...prev, [activePlayableId]: true }))
+                            }
+                            className="w-full h-full object-cover object-top"
+                            draggable={false}
+                          />
+                        ) : (
+                          <div className="flex flex-col items-center justify-center gap-3 p-6 text-center">
+                            {activeSpriteUrl ? (
+                              <img
+                                src={activeSpriteUrl}
+                                alt={activeDossier.name}
+                                className="w-28 h-36 object-contain"
+                                style={{ imageRendering: 'pixelated' }}
+                                draggable={false}
+                              />
+                            ) : (
+                              <UserCheck className="w-14 h-14 text-[#FFC461]" />
+                            )}
+                            <span className="font-display text-2xl font-bold text-[#F4EFE6]">
+                              {activeDossier.name}
+                            </span>
+                          </div>
+                        )}
+
+                        {/* Bottom contrast scrim with character identity & in-game sprite inset */}
+                        <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#15191E]/95 via-[#15191E]/75 to-transparent pt-12 pb-3 px-3.5 flex items-end justify-between gap-3">
+                          <div className="min-w-0">
+                            <div className="text-xs font-medium text-[#FFC461] truncate">
+                              {isTr ? activeDossier.codenameTr : activeDossier.codenameEn}
+                            </div>
+                            <h3
+                              data-testid="detail-hunter-name"
+                              className="font-display text-3xl font-bold text-[#F4EFE6] leading-none mt-0.5"
+                            >
+                              {activeDossier.name}
+                            </h3>
+                          </div>
+
+                          {activeSpriteUrl && (
+                            <div
+                              title={isTr ? 'Oyun İçi Görünüm' : 'In-Game Appearance'}
+                              className="w-12 h-14 rounded-lg bg-[#15191E]/90 border border-[#F4EFE6]/20 p-1 flex flex-col items-center justify-center shrink-0"
+                            >
+                              <img
+                                src={activeSpriteUrl}
+                                alt={`${activeDossier.name} sprite`}
+                                className="w-9 h-10 object-contain"
+                                style={{ imageRendering: 'pixelated' }}
+                                draggable={false}
+                              />
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    )}
 
                     {/* Tactical Strengths List beneath portrait on md+ */}
                     <div className="mt-4 pt-3.5 border-t border-[#F4EFE6]/12">

@@ -1,9 +1,11 @@
-import React, { useState } from 'react';
-import { Bot, Check, Crosshair, Flame, Lock, Shield, Sparkles, Users, Wrench, X, Zap } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Bot, Check, Crosshair, Eye, Flame, Lock, Shield, Sparkles, Users, Wrench, X, Zap } from 'lucide-react';
 import {
   MAX_OUTFIT_UPGRADE_LEVEL,
   MAX_WEAPON_UPGRADE_LEVEL,
+  OUTFIT_MAP,
   OUTFITS_CATALOG,
+  WEAPON_MAP,
   WEAPONS_CATALOG,
   canAffordOutfitUpgrade,
   canAffordWeaponAction,
@@ -30,6 +32,8 @@ import type { HunterId, UpgradeLevels } from '../game/types';
 import {
   WEAPON_ATTACHMENTS,
   WEAPON_ELEMENTS,
+  getWeaponAttachmentSpec,
+  getWeaponElementSpec,
   type WeaponAttachmentId,
   type WeaponElementId,
   type WeaponModLoadout,
@@ -44,6 +48,7 @@ import {
   isDualWieldCompatible,
   type DualWieldLoadout,
 } from '../game/dualWield';
+import { Arsenal3DPreview } from './Arsenal3DPreview';
 import { HoldRepeatButton } from './HoldRepeatButton';
 import { CoinIcon } from './Icons';
 
@@ -107,12 +112,112 @@ export function ArsenalModal({
   onClose,
 }: ArsenalModalProps) {
   const [tab, setTab] = useState<'weapons' | 'outfits' | 'mods'>(initialTab);
+  const [previewWeaponId, setPreviewWeaponId] = useState<WeaponId>(equippedWeaponId);
+  const [previewOutfitId, setPreviewOutfitId] = useState<OutfitId>(equippedOutfitId);
+  const [previewHunterId, setPreviewHunterId] = useState<HunterId>(hunterId);
+  const [inspectHunter3D, setInspectHunter3D] = useState<boolean>(false);
   const isTr = language === 'tr';
+
+  useEffect(() => {
+    setPreviewWeaponId(equippedWeaponId);
+  }, [equippedWeaponId]);
+
+  useEffect(() => {
+    setPreviewOutfitId(equippedOutfitId);
+  }, [equippedOutfitId]);
+
+  useEffect(() => {
+    setPreviewHunterId(hunterId);
+  }, [hunterId]);
 
   const unlockedWeaponCount = WEAPONS_CATALOG.filter((w) => isWeaponUnlocked(weaponLevels, w.id)).length;
   const unlockedOutfitCount = OUTFITS_CATALOG.filter((o) =>
     isOutfitUnlocked(o.id, highestLevelReached, outfitLevels)
   ).length;
+
+  const previewMode: 'weapon' | 'outfit' | 'hunter' = inspectHunter3D
+    ? 'hunter'
+    : tab === 'outfits'
+      ? 'outfit'
+      : 'weapon';
+  const activeHunterDossier = HUNTER_DOSSIERS[previewHunterId] ?? HUNTER_DOSSIERS.male;
+  const activeWeaponSpec = WEAPON_MAP[previewWeaponId] ?? WEAPONS_CATALOG[0];
+  const activeWeaponLv = weaponLevels[activeWeaponSpec.id] ?? 0;
+  const activeWeaponUnlocked = isWeaponUnlocked(weaponLevels, activeWeaponSpec.id);
+  const activeWeaponEvolved = Boolean(
+    weaponEvolutionState && isWeaponEvolved(weaponEvolutionState, activeWeaponSpec.id)
+  );
+  const activeWeaponStats = computeWeaponCombatStats(
+    activeWeaponSpec.id,
+    Math.max(1, activeWeaponLv),
+    upgrades.weapon,
+    false,
+    hunterId
+  );
+  const activeElementSpec = getWeaponElementSpec(weaponModLoadout?.equippedElement ?? 'standard');
+  const activeAttachmentSpec = getWeaponAttachmentSpec(weaponModLoadout?.equippedAttachment ?? 'none');
+
+  const activeOutfitSpec = OUTFIT_MAP[previewOutfitId] ?? OUTFITS_CATALOG[0];
+  const activeOutfitLv = Math.max(1, outfitLevels[activeOutfitSpec.id] ?? 1);
+  const activeOutfitUnlocked = isOutfitUnlocked(
+    activeOutfitSpec.id,
+    highestLevelReached,
+    outfitLevels
+  );
+  const activeOutfitStats = computeOutfitStats(activeOutfitSpec.id, activeOutfitLv);
+
+  const previewItemName =
+    previewMode === 'hunter'
+      ? activeHunterDossier.name
+      : previewMode === 'weapon'
+        ? activeWeaponEvolved
+          ? isTr
+            ? WEAPON_EVOLUTIONS[activeWeaponSpec.id].evolvedNameTr
+            : WEAPON_EVOLUTIONS[activeWeaponSpec.id].evolvedNameEn
+          : isTr
+            ? activeWeaponSpec.nameTr
+            : activeWeaponSpec.nameEn
+        : isTr
+          ? activeOutfitSpec.nameTr
+          : activeOutfitSpec.nameEn;
+
+  const previewMetaLine =
+    previewMode === 'hunter'
+      ? `${isTr ? activeHunterDossier.roleTr : activeHunterDossier.roleEn} · ${
+          isTr ? activeHunterDossier.signatureWeaponTr : activeHunterDossier.signatureWeaponEn
+        }`
+      : previewMode === 'weapon'
+        ? [
+            activeWeaponUnlocked
+              ? `Lv ${activeWeaponLv}/${MAX_WEAPON_UPGRADE_LEVEL}`
+              : isTr
+                ? 'Kilitli'
+                : 'Locked',
+            `${isTr ? 'Hasar' : 'DMG'} ${activeWeaponStats.damage}${activeWeaponStats.pellets > 1 ? `×${activeWeaponStats.pellets}` : ''}`,
+            `${(1 / Math.max(0.05, activeWeaponStats.fireInterval)).toFixed(1)}/s`,
+            weaponModLoadout?.equippedElement && weaponModLoadout.equippedElement !== 'standard'
+              ? isTr
+                ? activeElementSpec.nameTr
+                : activeElementSpec.nameEn
+              : null,
+            weaponModLoadout?.equippedAttachment && weaponModLoadout.equippedAttachment !== 'none'
+              ? isTr
+                ? activeAttachmentSpec.nameTr
+                : activeAttachmentSpec.nameEn
+              : null,
+          ]
+            .filter(Boolean)
+            .join(' · ')
+        : [
+            activeOutfitUnlocked
+              ? `Lv ${activeOutfitLv}/${MAX_OUTFIT_UPGRADE_LEVEL}`
+              : isTr
+                ? `Sv ${activeOutfitSpec.unlockLevel}`
+                : `Lv ${activeOutfitSpec.unlockLevel}`,
+            `+${activeOutfitStats.bonusHp} HP`,
+            `+%${Math.round(activeOutfitStats.bonusArmor * 100)} ${isTr ? 'Zırh' : 'Armor'}`,
+            `+${activeOutfitStats.bonusShield} SH`,
+          ].join(' · ');
 
   return (
     <div
@@ -122,7 +227,7 @@ export function ArsenalModal({
       aria-labelledby="arsenal-modal-title"
       data-testid="arsenal-modal"
     >
-      <div className="w-full max-w-4xl bg-[#15191E] border border-[#F4EFE6]/16 rounded-xl shadow-[0_24px_64px_rgba(0,0,0,0.88)] overflow-hidden my-auto flex flex-col max-h-[92vh]">
+      <div className="w-full max-w-6xl bg-[#15191E] border border-[#F4EFE6]/16 rounded-xl shadow-[0_24px_64px_rgba(0,0,0,0.88)] overflow-hidden my-auto flex flex-col max-h-[92vh]">
         {/* Header */}
         <div className="px-4 py-3.5 sm:px-6 bg-[#20262D] border-b border-[#F4EFE6]/12 flex flex-wrap items-center justify-between gap-3 shrink-0">
           <div>
@@ -223,10 +328,205 @@ export function ArsenalModal({
           )}
         </div>
 
-        {/* Scrollable Content */}
-        <div className="p-3.5 sm:p-5 overflow-y-auto flex-1">
-          {tab === 'weapons' ? (
-            <div className="space-y-3">
+        {/* Body: Live 3D Showcase + Scrollable Catalog */}
+        <div className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-y-auto lg:overflow-hidden">
+          {/* Left / Top 3D Live Preview Studio */}
+          <aside className="p-3.5 sm:p-4 lg:w-[375px] xl:w-[405px] shrink-0 border-b lg:border-b-0 lg:border-r border-[#F4EFE6]/12 bg-[#12161B]/65 flex flex-col gap-3">
+            <div className="flex items-center justify-between gap-2 text-[11px] font-bold uppercase tracking-[0.1em]">
+              <span className={previewMode === 'outfit' ? 'text-[#66D9C3]' : 'text-[#FFC461]'}>
+                {previewMode === 'hunter'
+                  ? isTr
+                    ? '3D Canlı Avcı Modeli'
+                    : '3D Live Hunter Model'
+                  : previewMode === 'outfit'
+                    ? isTr
+                      ? '3D Canlı Zırh Önizleme'
+                      : '3D Live Outfit Preview'
+                    : isTr
+                      ? '3D Canlı Silah Önizleme'
+                      : '3D Live Weapon Preview'}
+              </span>
+              <button
+                type="button"
+                data-testid="arsenal-toggle-hunter-3d"
+                onClick={() => {
+                  setPreviewHunterId(companionConfig?.allyHunterId ?? hunterId);
+                  setInspectHunter3D((prev) => !prev);
+                }}
+                className={`px-2 py-0.5 rounded-[4px] border text-[10px] font-bold uppercase tracking-wider transition-colors cursor-pointer ${
+                  inspectHunter3D
+                    ? 'bg-[#FFC461] border-[#FFE0A3] text-[#15191E]'
+                    : 'bg-[#1A2027] border-[#2C343E] text-[#C6CDD5] hover:text-[#F4EFE6]'
+                }`}
+              >
+                {inspectHunter3D
+                  ? isTr
+                    ? 'Donanıma Dön'
+                    : 'Show Gear'
+                  : isTr
+                    ? 'Avcıyı Gör (3D)'
+                    : 'View Hunter'}
+              </button>
+            </div>
+
+            <Arsenal3DPreview
+              mode={previewMode}
+              weaponId={activeWeaponSpec.id}
+              weaponLevel={Math.max(1, activeWeaponLv)}
+              attachmentId={weaponModLoadout?.equippedAttachment ?? 'none'}
+              elementId={weaponModLoadout?.equippedElement ?? 'standard'}
+              evolved={activeWeaponEvolved}
+              outfitId={activeOutfitSpec.id}
+              outfitLevel={activeOutfitLv}
+              hunterId={activeHunterDossier.id}
+              hunterTotalUpgradeLevel={upgrades.weapon + upgrades.health + upgrades.speed + upgrades.shield}
+              itemName={previewItemName}
+              itemMetaLine={previewMetaLine}
+              isEquipped={
+                previewMode === 'hunter'
+                  ? activeHunterDossier.id === hunterId
+                  : previewMode === 'weapon'
+                    ? equippedWeaponId === activeWeaponSpec.id
+                    : equippedOutfitId === activeOutfitSpec.id
+              }
+              isLocked={
+                previewMode === 'hunter'
+                  ? false
+                  : previewMode === 'weapon'
+                    ? !activeWeaponUnlocked
+                    : !activeOutfitUnlocked
+              }
+              statusLabel={
+                previewMode === 'hunter'
+                  ? activeHunterDossier.id === hunterId
+                    ? isTr
+                      ? 'Ana Avcı'
+                      : 'Active Hunter'
+                    : isTr
+                      ? 'Takım Arkadaşı'
+                      : 'AI Squadmate'
+                  : undefined
+              }
+              fallbackImageUrl={
+                previewMode === 'weapon' ? activeWeaponSpec.imageUrl : activeOutfitSpec.imageUrl
+              }
+              language={language}
+            />
+
+            {/* Compact Live Stat Readout for Inspected Model */}
+            <div className="rounded-lg bg-[#1A2027] border border-[#F4EFE6]/10 p-3 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <div className="text-xs font-bold text-[#F4EFE6] truncate">{previewItemName}</div>
+                {previewMode === 'weapon' && activeWeaponEvolved && (
+                  <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#FFC461] shrink-0">
+                    {isTr ? 'Efsanevi Evrim' : 'Evolved'}
+                  </span>
+                )}
+                {previewMode === 'hunter' && (
+                  <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#66D9C3] shrink-0">
+                    {isTr ? activeHunterDossier.codenameTr : activeHunterDossier.codenameEn}
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-[#B6B0A4] leading-snug">
+                {previewMode === 'hunter'
+                  ? isTr
+                    ? activeHunterDossier.perkTitleTr
+                    : activeHunterDossier.perkTitleEn
+                  : previewMode === 'weapon'
+                    ? isTr
+                      ? activeWeaponSpec.descTr
+                      : activeWeaponSpec.descEn
+                    : isTr
+                      ? activeOutfitSpec.descTr
+                      : activeOutfitSpec.descEn}
+              </p>
+
+              {previewMode === 'weapon' ? (
+                <div className="grid grid-cols-3 gap-1.5 pt-1 text-xs font-mono-num tabular-nums">
+                  <div className="rounded bg-[#15191E] border border-[#F4EFE6]/10 px-2 py-1.5">
+                    <div className="text-[10px] text-[#9BA4AE] uppercase">{isTr ? 'Hasar' : 'DMG'}</div>
+                    <div className="font-bold text-[#FFC461]">
+                      {activeWeaponStats.damage}
+                      {activeWeaponStats.pellets > 1 ? `×${activeWeaponStats.pellets}` : ''}
+                    </div>
+                  </div>
+                  <div className="rounded bg-[#15191E] border border-[#F4EFE6]/10 px-2 py-1.5">
+                    <div className="text-[10px] text-[#9BA4AE] uppercase">{isTr ? 'Atış' : 'ROF'}</div>
+                    <div className="font-bold text-[#66D9C3]">
+                      {(1 / Math.max(0.05, activeWeaponStats.fireInterval)).toFixed(1)}/s
+                    </div>
+                  </div>
+                  <div className="rounded bg-[#15191E] border border-[#F4EFE6]/10 px-2 py-1.5">
+                    <div className="text-[10px] text-[#9BA4AE] uppercase">
+                      {activeWeaponStats.splashRadius > 0
+                        ? 'AoE'
+                        : isTr
+                          ? 'Delme'
+                          : 'Pierce'}
+                    </div>
+                    <div className="font-bold text-[#F4EFE6]">
+                      {activeWeaponStats.splashRadius > 0
+                        ? `${Math.round(activeWeaponStats.splashRadius)}px`
+                        : activeWeaponStats.pierce}
+                    </div>
+                  </div>
+                </div>
+              ) : previewMode === 'hunter' ? (
+                <div className="grid grid-cols-2 gap-1.5 pt-1 text-xs">
+                  <div className="rounded bg-[#15191E] border border-[#F4EFE6]/10 px-2 py-1.5 min-w-0">
+                    <div className="text-[10px] text-[#9BA4AE] uppercase">{isTr ? 'Rol' : 'Role'}</div>
+                    <div className="font-bold text-[#FFC461] truncate">
+                      {isTr ? activeHunterDossier.roleTr : activeHunterDossier.roleEn}
+                    </div>
+                  </div>
+                  <div className="rounded bg-[#15191E] border border-[#F4EFE6]/10 px-2 py-1.5 min-w-0">
+                    <div className="text-[10px] text-[#9BA4AE] uppercase">
+                      {isTr ? 'İmza Silah' : 'Signature'}
+                    </div>
+                    <div className="font-bold text-[#66D9C3] truncate">
+                      {isTr ? activeHunterDossier.signatureWeaponTr : activeHunterDossier.signatureWeaponEn}
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div className="grid grid-cols-4 gap-1.5 pt-1 text-xs font-mono-num tabular-nums">
+                  <div className="rounded bg-[#15191E] border border-[#F4EFE6]/10 px-2 py-1.5">
+                    <div className="text-[10px] text-[#9BA4AE] uppercase">HP</div>
+                    <div className="font-bold text-[#FF7465]">+{activeOutfitStats.bonusHp}</div>
+                  </div>
+                  <div className="rounded bg-[#15191E] border border-[#F4EFE6]/10 px-2 py-1.5">
+                    <div className="text-[10px] text-[#9BA4AE] uppercase">{isTr ? 'Zırh' : 'Arm'}</div>
+                    <div className="font-bold text-[#66D9C3]">
+                      +{Math.round(activeOutfitStats.bonusArmor * 100)}%
+                    </div>
+                  </div>
+                  <div className="rounded bg-[#15191E] border border-[#F4EFE6]/10 px-2 py-1.5">
+                    <div className="text-[10px] text-[#9BA4AE] uppercase">SH</div>
+                    <div className="font-bold text-[#F4EFE6]">+{activeOutfitStats.bonusShield}</div>
+                  </div>
+                  <div className="rounded bg-[#15191E] border border-[#F4EFE6]/10 px-2 py-1.5">
+                    <div className="text-[10px] text-[#9BA4AE] uppercase">{isTr ? 'Hız' : 'Spd'}</div>
+                    <div className="font-bold text-[#FFC461]">+{activeOutfitStats.bonusSpeedPct}%</div>
+                  </div>
+                </div>
+              )}
+
+              <div className="text-[11px] text-[#9BA4AE] flex items-center gap-1.5 pt-0.5">
+                <Eye className="w-3.5 h-3.5 text-[#66D9C3] shrink-0" />
+                <span>
+                  {isTr
+                    ? 'Herhangi bir karta tıklayarak 3D modelini canlı incele.'
+                    : 'Click any item card to inspect its live 3D model.'}
+                </span>
+              </div>
+            </div>
+          </aside>
+
+          {/* Right / Bottom Scrollable Catalog */}
+          <div className="p-3.5 sm:p-5 lg:overflow-y-auto flex-1 min-h-0">
+            {tab === 'weapons' ? (
+              <div className="space-y-3">
               {dualWieldLoadout && onToggleDualWield && (
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#303B48] bg-[#20262D] px-3.5 py-2.5 text-xs">
                   <div>
@@ -274,16 +574,24 @@ export function ArsenalModal({
                 );
                 const shotsPerSec = (1 / Math.max(0.05, computed.fireInterval)).toFixed(1);
 
+                const isPreviewing = previewWeaponId === spec.id;
+
                 return (
                   <div
                     key={spec.id}
                     data-testid={`weapon-card-${spec.id}`}
-                    className={`rounded-lg border p-3.5 flex flex-col justify-between gap-3 transition-colors ${
-                      equipped
-                        ? 'bg-[#20262D] border-[#FFC461]/75 shadow-[0_0_0_1px_rgba(255,196,97,0.28)]'
-                        : unlocked
-                          ? 'bg-[#20262D] border-[#F4EFE6]/12'
-                          : 'bg-[#15191E] border-[#F4EFE6]/10'
+                    onClick={() => {
+                      setInspectHunter3D(false);
+                      setPreviewWeaponId(spec.id);
+                    }}
+                    className={`rounded-lg border p-3.5 flex flex-col justify-between gap-3 transition-colors cursor-pointer ${
+                      isPreviewing
+                        ? 'bg-[#222932] border-[#FFC461] shadow-[0_0_0_1px_rgba(255,196,97,0.42)]'
+                        : equipped
+                          ? 'bg-[#20262D] border-[#FFC461]/70 shadow-[0_0_0_1px_rgba(255,196,97,0.25)]'
+                          : unlocked
+                            ? 'bg-[#20262D] border-[#F4EFE6]/12 hover:border-[#F4EFE6]/30'
+                            : 'bg-[#15191E] border-[#F4EFE6]/10 hover:border-[#F4EFE6]/25'
                     }`}
                   >
                     <div className="flex items-start gap-3">
@@ -452,7 +760,7 @@ export function ArsenalModal({
               })}
               </div>
             </div>
-          ) : (
+          ) : tab === 'outfits' ? (
             <div>
               <div className="mb-3.5 px-3.5 py-2.5 rounded-lg bg-[#20262D] border border-[#66D9C3]/30 text-xs text-[#F4EFE6]/90 flex flex-wrap items-center justify-between gap-2">
                 <span>
@@ -465,10 +773,11 @@ export function ArsenalModal({
                 </span>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3" data-testid="arsenal-outfits-grid">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3" data-testid="arsenal-outfits-grid">
                 {OUTFITS_CATALOG.map((outfit) => {
                   const unlocked = isOutfitUnlocked(outfit.id, highestLevelReached, outfitLevels);
                   const equipped = equippedOutfitId === outfit.id;
+                  const isPreviewing = previewOutfitId === outfit.id;
                   const lv = Math.max(1, outfitLevels[outfit.id] ?? 1);
                   const isMax = lv >= MAX_OUTFIT_UPGRADE_LEVEL;
                   const cost = getOutfitUpgradeCost(outfit.id, lv);
@@ -479,12 +788,18 @@ export function ArsenalModal({
                     <div
                       key={outfit.id}
                       data-testid={`outfit-card-${outfit.id}`}
-                      className={`rounded-lg border p-3.5 flex flex-col justify-between gap-3 transition-all ${
-                        equipped
-                          ? 'bg-[#20262D] border-[#66D9C3]/80 shadow-[0_0_0_1px_rgba(102,217,195,0.3)]'
-                          : unlocked
-                            ? 'bg-[#20262D] border-[#F4EFE6]/12'
-                            : 'bg-[#15191E] border-[#F4EFE6]/10'
+                      onClick={() => {
+                        setInspectHunter3D(false);
+                        setPreviewOutfitId(outfit.id);
+                      }}
+                      className={`rounded-lg border p-3.5 flex flex-col justify-between gap-3 transition-all cursor-pointer ${
+                        isPreviewing
+                          ? 'bg-[#222932] border-[#66D9C3] shadow-[0_0_0_1px_rgba(102,217,195,0.45)]'
+                          : equipped
+                            ? 'bg-[#20262D] border-[#66D9C3]/75 shadow-[0_0_0_1px_rgba(102,217,195,0.25)]'
+                            : unlocked
+                              ? 'bg-[#20262D] border-[#F4EFE6]/12 hover:border-[#F4EFE6]/30'
+                              : 'bg-[#15191E] border-[#F4EFE6]/10 hover:border-[#F4EFE6]/25'
                       }`}
                     >
                       <div className="flex items-start gap-3">
@@ -632,7 +947,7 @@ export function ArsenalModal({
                 })}
               </div>
             </div>
-          )}
+          ) : null}
 
           {tab === 'mods' && weaponModLoadout && companionConfig && (
             <div className="space-y-5" data-testid="arsenal-mods-panel">
@@ -916,7 +1231,11 @@ export function ArsenalModal({
                           type="button"
                           disabled={isSelf}
                           data-testid={`select-ally-${id}`}
-                          onClick={() => onSelectAllyHunter?.(id)}
+                          onClick={() => {
+                            onSelectAllyHunter?.(id);
+                            setPreviewHunterId(id);
+                            setInspectHunter3D(true);
+                          }}
                           className={`min-h-[44px] px-2 py-1.5 rounded-lg border text-xs font-bold transition-colors ${
                             selected
                               ? 'bg-[#FFC461]/20 border-[#FFC461] text-[#FFC461] cursor-pointer'
@@ -959,10 +1278,13 @@ export function ArsenalModal({
                       return (
                         <div
                           key={w.id}
-                          className={`rounded-lg border p-3 flex flex-col justify-between gap-2 ${
-                            evolved
-                              ? 'bg-[#20262D] border-[#66D9C3]'
-                              : 'bg-[#15191E] border-[#F4EFE6]/12'
+                          onClick={() => setPreviewWeaponId(w.id)}
+                          className={`rounded-lg border p-3 flex flex-col justify-between gap-2 cursor-pointer transition-colors ${
+                            previewWeaponId === w.id
+                              ? 'bg-[#222932] border-[#FFC461]'
+                              : evolved
+                                ? 'bg-[#20262D] border-[#66D9C3]'
+                                : 'bg-[#15191E] border-[#F4EFE6]/12 hover:border-[#F4EFE6]/28'
                           }`}
                         >
                           <div>
@@ -1008,6 +1330,7 @@ export function ArsenalModal({
               )}
             </div>
           )}
+          </div>
         </div>
       </div>
     </div>
