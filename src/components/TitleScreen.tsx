@@ -1,28 +1,36 @@
-import React, { useEffect, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useState } from 'react';
 import type { User } from 'firebase/auth';
 import {
   ArrowUpCircle,
   Award,
+  BookOpen,
   BookmarkCheck,
   Car,
   ChevronRight,
   Clock,
   Cloud,
   CloudCheck,
+  Compass,
   Crosshair,
   Crown,
+  Flame,
   Heart,
+  Home,
+  Layers,
   LogOut,
   Map,
   Play,
+  Radio,
   RefreshCw,
   ScrollText,
   Settings,
   Shield,
   ShoppingBag,
+  Sparkles,
   Trophy,
   Users,
   WifiOff,
+  Wrench,
 } from 'lucide-react';
 import { HUNTER_SHOWCASE_IMAGES } from '../game/hunterMedia';
 import {
@@ -61,9 +69,14 @@ import type { GameLanguage, GameSettings } from '../game/settings';
 import { getVehicleTotalUpgradeLevel } from '../game/vehiclesAndCorpses';
 import type { WeeklyChallengeEntry, WeeklyChallengeSpec } from '../game/weeklyChallenge';
 import type { HunterId } from '../game/types';
+import type { Arsenal3DPreviewMode } from './Arsenal3DPreview';
 import { ZomshotEmblem } from './Icons';
 import type { MarketModalTab } from './MarketModal';
 import { PWAInstallButton } from './PWAInstallButton';
+
+const LazyArsenal3DPreview = lazy(() =>
+  import('./Arsenal3DPreview').then((m) => ({ default: m.Arsenal3DPreview }))
+);
 
 interface PausedRunSummary {
   round: number;
@@ -137,6 +150,22 @@ interface TitleScreenProps {
   hideoutPendingCoins?: number;
 }
 
+type HubCategory = 'all' | 'quests' | 'modes' | 'base';
+
+interface HubActionItem {
+  id: string;
+  testId: string;
+  category: Exclude<HubCategory, 'all'>;
+  label: string;
+  desc: string;
+  meta?: string;
+  metaTestId?: string;
+  metaAccent?: 'amber' | 'teal' | 'coral' | 'muted';
+  icon: React.ReactNode;
+  highlight?: boolean;
+  onClick: () => void;
+}
+
 export function TitleScreen({
   bestScore,
   selectedHunter,
@@ -207,6 +236,9 @@ export function TitleScreen({
   const [countdownNowMs, setCountdownNowMs] = useState<number>(() => Date.now());
   const [showcaseFailed, setShowcaseFailed] = useState<Record<string, boolean>>({});
   const [drawerTab, setDrawerTab] = useState<'mission' | 'leaderboard' | 'weekly'>('mission');
+  const [hubCategory, setHubCategory] = useState<HubCategory>('all');
+  const [showcase3dMode, setShowcase3dMode] = useState<Arsenal3DPreviewMode>('hunter');
+
   const activeHunterDossier = HUNTER_DOSSIERS[selectedHunter];
   const activeHunterShowcase = HUNTER_SHOWCASE_IMAGES[selectedHunter];
   const activeHunterSprite = portraits[selectedHunter];
@@ -233,6 +265,7 @@ export function TitleScreen({
   const unlockedOutfits = OUTFITS_CATALOG.filter((o) => isOutfitUnlocked(o.id, highestLevelReached));
   const unlockedWeaponCount = Object.values(weaponLevels).filter((lv) => lv > 0).length;
   const vehicleUpgradeTotal = getVehicleTotalUpgradeLevel(marketProfile.vehicleUpgrades);
+  const activeWeaponLevel = Math.max(1, weaponLevels[equippedWeaponId] ?? 1);
   const missionPct = Math.max(
     0,
     Math.min(100, (continuousMission.progress / Math.max(1, continuousMission.target)) * 100)
@@ -240,29 +273,286 @@ export function TitleScreen({
   const savedRunMap = savedRun ? getGameMapSpec(savedRun.mapId) : null;
   const savedRunMapName = savedRunMap ? (isTr ? savedRunMap.nameTr : savedRunMap.nameEn) : '';
 
-  // Single Primary CTA rule: if paused or saved run exists, resume is the sole amber primary CTA;
-  // otherwise "Start / New Run" is the sole amber primary CTA.
   const hasContinuableRun = hasPausedRun || Boolean(savedRun);
   const primaryIsPaused = hasPausedRun;
   const primaryIsSaved = !hasPausedRun && Boolean(savedRun);
 
+  const questsPendingCount = bountyClaimableCount + seasonClaimableCount + storyClaimableCount;
+  const basePendingCount = hideoutPendingCoins > 0 ? 1 : 0;
+
+  // Build organized sub-menu directory (all 14 items preserved with exact testids)
+  const hubItems: HubActionItem[] = [
+    // Operasyon & Modlar
+    {
+      id: 'maps',
+      testId: 'open-maps-btn',
+      category: 'modes',
+      label: isTr ? 'Haritalar' : 'Maps',
+      desc: isTr ? 'Yeni arenalar & biyomlar' : 'Arenas & biomes',
+      meta: `${unlockedPaidMapsCount}/${getPaidGameMaps().length}`,
+      metaAccent: 'muted',
+      icon: <Map className="w-4 h-4 text-[#FFC461] shrink-0" />,
+      onClick: onOpenMaps,
+    },
+    ...(onOpenCoop
+      ? [
+          {
+            id: 'coop',
+            testId: 'open-coop-btn',
+            category: 'modes' as const,
+            label: coopRoomCode ? `Co-Op (${coopRoomCode})` : 'Co-Op 2–4',
+            desc: isTr ? 'Arkadaşlarla çoklu av' : 'Multiplayer squad',
+            meta: coopRoomCode ? 'LIVE' : '2–4',
+            metaAccent: 'teal' as const,
+            icon: <Radio className="w-4 h-4 text-[#66D9C3] shrink-0" />,
+            highlight: Boolean(coopRoomCode),
+            onClick: onOpenCoop,
+          },
+        ]
+      : []),
+    ...(onOpenTournament
+      ? [
+          {
+            id: 'tournament',
+            testId: 'open-tournament-btn',
+            category: 'modes' as const,
+            label: isTr ? 'Turnuva' : 'Cup',
+            desc: isTr ? 'Hafta sonu kupa ligi' : 'Weekend cup league',
+            meta: isTr ? 'LİG' : 'CUP',
+            metaAccent: 'amber' as const,
+            icon: <Trophy className="w-4 h-4 text-[#FFC461] shrink-0" />,
+            onClick: onOpenTournament,
+          },
+        ]
+      : []),
+    ...(onOpenClanGhost
+      ? [
+          {
+            id: 'clan-ghost',
+            testId: 'open-clan-ghost-btn',
+            category: 'modes' as const,
+            label: isTr ? 'Klan & Hayalet' : 'Squad & Ghost',
+            desc: isTr ? 'Klan yarışı & hayalet koşu' : 'Squads & ghost runs',
+            icon: <Users className="w-4 h-4 text-[#66D9C3] shrink-0" />,
+            onClick: onOpenClanGhost,
+          },
+        ]
+      : []),
+    ...(onOpenCurses
+      ? [
+          {
+            id: 'curses',
+            testId: 'open-curses-btn',
+            category: 'modes' as const,
+            label: isTr ? 'Lanetler' : 'Curses',
+            desc: isTr ? 'Risk & skor çarpanı' : 'Risk & score mult',
+            meta: activeCursesCount > 0 ? `(${activeCursesCount})` : undefined,
+            metaAccent: 'coral' as const,
+            icon: <Flame className="w-4 h-4 text-[#FF7465] shrink-0" />,
+            highlight: activeCursesCount > 0,
+            onClick: onOpenCurses,
+          },
+        ]
+      : []),
+    ...(onOpenSandbox
+      ? [
+          {
+            id: 'sandbox',
+            testId: 'open-sandbox-btn',
+            category: 'modes' as const,
+            label: isTr ? 'Atölye' : 'Workshop',
+            desc: isTr ? 'Özel arena & test' : 'Custom sandbox arena',
+            icon: <Wrench className="w-4 h-4 text-[#FFC461] shrink-0" />,
+            onClick: onOpenSandbox,
+          },
+        ]
+      : []),
+
+    // Görevler & İlerleme
+    ...(onOpenBountyBoard
+      ? [
+          {
+            id: 'bounty',
+            testId: 'open-bounty-board-btn',
+            category: 'quests' as const,
+            label: isTr ? 'Ödül Panosu' : 'Bounty Board',
+            desc: isTr ? 'Günlük TL & nadir materyal' : 'Daily TL & rare loot',
+            meta: bountyClaimableCount > 0 ? `(${bountyClaimableCount})` : undefined,
+            metaTestId: bountyClaimableCount > 0 ? 'bounty-board-claimable-badge' : undefined,
+            metaAccent: 'teal' as const,
+            icon: <ScrollText className="w-4 h-4 text-[#FFC461] shrink-0" />,
+            highlight: bountyClaimableCount > 0,
+            onClick: onOpenBountyBoard,
+          },
+        ]
+      : []),
+    ...(onOpenSeasonPass
+      ? [
+          {
+            id: 'season',
+            testId: 'open-season-btn',
+            category: 'quests' as const,
+            label: isTr ? 'Sezon' : 'Season',
+            desc: isTr ? 'Sezon bileti ödülleri' : 'Season pass rewards',
+            meta: seasonClaimableCount > 0 ? `(${seasonClaimableCount})` : undefined,
+            metaAccent: 'teal' as const,
+            icon: <Sparkles className="w-4 h-4 text-[#FFC461] shrink-0" />,
+            highlight: seasonClaimableCount > 0,
+            onClick: onOpenSeasonPass,
+          },
+        ]
+      : []),
+    ...(onOpenStory
+      ? [
+          {
+            id: 'story',
+            testId: 'open-story-btn',
+            category: 'quests' as const,
+            label: isTr ? 'Hikâye' : 'Story',
+            desc: isTr ? 'Bölüm görevleri & lore' : 'Campaign & chapters',
+            meta: storyClaimableCount > 0 ? `(${storyClaimableCount})` : undefined,
+            metaAccent: 'teal' as const,
+            icon: <Compass className="w-4 h-4 text-[#66D9C3] shrink-0" />,
+            highlight: storyClaimableCount > 0,
+            onClick: onOpenStory,
+          },
+        ]
+      : []),
+    {
+      id: 'account-level',
+      testId: 'open-account-level-btn',
+      category: 'quests',
+      label: isTr ? 'Seviye' : 'Level',
+      desc: isTr ? 'Kalıcı avcı statları' : 'Permanent stats',
+      meta: `Lv.${accountProgression.accountLevel}`,
+      metaAccent: canBuyAccountLevel ? 'amber' : 'muted',
+      icon: <ArrowUpCircle className="w-4 h-4 text-[#FFC461] shrink-0" />,
+      highlight: canBuyAccountLevel,
+      onClick: onOpenAccountLevel,
+    },
+    {
+      id: 'achievements',
+      testId: 'open-achievements-btn',
+      category: 'quests',
+      label: isTr ? 'Başarımlar' : 'Achievements',
+      desc: isTr ? 'Ünvan & rozetler' : 'Titles & milestones',
+      meta: `${achievementsProfile.unlockedIds.length}/${ACHIEVEMENTS_CATALOG.length}`,
+      metaAccent: 'muted',
+      icon: <Award className="w-4 h-4 text-[#FFC461] shrink-0" />,
+      onClick: onOpenAchievements,
+    },
+
+    // Üs & Ekonomi
+    {
+      id: 'market',
+      testId: 'open-market-btn',
+      category: 'base',
+      label: 'Market',
+      desc: isTr ? 'TL, can, harita & araç' : 'TL, lives, maps & gear',
+      icon: <ShoppingBag className="w-4 h-4 text-[#66D9C3] shrink-0" />,
+      onClick: () => onOpenMarket('products'),
+    },
+    ...(onOpenHideout
+      ? [
+          {
+            id: 'hideout',
+            testId: 'open-hideout-btn',
+            category: 'base' as const,
+            label: isTr ? 'Üs' : 'Base',
+            desc: isTr ? 'Sığınak binaları & gelir' : 'Hideout upgrades & income',
+            meta: hideoutPendingCoins > 0 ? `+${hideoutPendingCoins}` : undefined,
+            metaAccent: 'amber' as const,
+            icon: <Home className="w-4 h-4 text-[#66D9C3] shrink-0" />,
+            highlight: hideoutPendingCoins > 0,
+            onClick: onOpenHideout,
+          },
+        ]
+      : []),
+    ...(onOpenBestiary
+      ? [
+          {
+            id: 'bestiary',
+            testId: 'open-bestiary-btn',
+            category: 'base' as const,
+            label: isTr ? 'Rehber' : 'Bestiary',
+            desc: isTr ? 'Zombi & patron arşivi' : 'Zombie & boss archive',
+            icon: <BookOpen className="w-4 h-4 text-[#B6B0A4] shrink-0" />,
+            onClick: onOpenBestiary,
+          },
+        ]
+      : []),
+  ];
+
+  const filteredHubItems =
+    hubCategory === 'all' ? hubItems : hubItems.filter((item) => item.category === hubCategory);
+
+  const showcase3dItemName =
+    showcase3dMode === 'hunter'
+      ? activeHunterDossier.name
+      : showcase3dMode === 'weapon'
+        ? isTr
+          ? activeWeapon.nameTr
+          : activeWeapon.nameEn
+        : showcase3dMode === 'outfit'
+          ? isTr
+            ? activeOutfit.nameTr
+            : activeOutfit.nameEn
+          : isTr
+            ? 'Zırhlı Devriye Aracı'
+            : 'Armored Patrol Vehicle';
+
+  const showcase3dMetaLine =
+    showcase3dMode === 'hunter'
+      ? `${isTr ? activeHunterDossier.roleTr : activeHunterDossier.roleEn} · ${t.hunterWeapon[selectedHunter]}`
+      : showcase3dMode === 'weapon'
+        ? `${isTr ? 'Silah Seviyesi' : 'Weapon Level'} Lv.${activeWeaponLevel}`
+        : showcase3dMode === 'outfit'
+          ? isTr
+            ? 'Aktif Zırh Kıyafeti'
+            : 'Active Tactical Outfit'
+          : vehicleUpgradeTotal > 0
+            ? isTr
+              ? `Filo Gelişimi +${vehicleUpgradeTotal}`
+              : `Fleet Upgrades +${vehicleUpgradeTotal}`
+            : isTr
+              ? 'Standart Devriye Şasisi'
+              : 'Standard Patrol Chassis';
+
   return (
     <div
-      className="fixed inset-0 z-30 flex flex-col justify-between p-3 sm:p-6 lg:p-8 short:p-2.5 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] pointer-events-auto overflow-y-auto"
+      className="fixed inset-0 z-30 flex flex-col justify-between p-3 sm:p-5 lg:p-6 short:p-2.5 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] pointer-events-auto overflow-y-auto"
       style={{
         background:
-          'linear-gradient(108deg, rgba(21,25,30,0.92) 0%, rgba(21,25,30,0.74) 48%, rgba(21,25,30,0.34) 100%)',
+          'radial-gradient(ellipse 85% 70% at 52% 45%, rgba(21,25,30,0.68) 0%, rgba(14,17,21,0.92) 100%)',
       }}
       data-testid="title-screen"
     >
-      {/* Compact Top Utility Row: Wallet · Account · Auth · Settings */}
-      <header className="flex flex-wrap items-center justify-between gap-2 shrink-0">
-        <div className="flex flex-wrap items-center gap-2 sm:gap-3 text-xs text-[#F4EFE6]">
+      {/* Sleek 3-Zone Top Utility Header */}
+      <header className="panel-3d rounded-xl px-3 py-2 sm:px-4 sm:py-2.5 flex flex-wrap items-center justify-between gap-2.5 shrink-0">
+        {/* Brand Wordmark + Active Map */}
+        <div className="flex items-center gap-3 min-w-0">
+          <ZomshotEmblem className="w-[128px] sm:w-[164px] short:w-[116px] h-auto shrink-0 drop-shadow-[0_4px_12px_rgba(0,0,0,0.85)]" />
+          <div className="hidden md:flex items-center gap-2 pl-3 border-l border-[#F4EFE6]/12 min-w-0">
+            <Map className="w-3.5 h-3.5 text-[#FFC461] shrink-0" />
+            <div className="min-w-0 leading-tight">
+              <div
+                className="text-xs font-bold text-[#FFC461] truncate"
+                data-testid="title-active-map-label"
+              >
+                {activeMapName}
+              </div>
+              <div className="text-[11px] text-[#B6B0A4] truncate">{t.featureInfiniteCity}</div>
+            </div>
+          </div>
+        </div>
+
+        {/* Center/Right Telemetry, Account & Settings */}
+        <div className="flex flex-wrap items-center gap-2 text-xs text-[#F4EFE6]">
           <button
             type="button"
             data-testid="title-tl-wallet-btn"
             onClick={() => onOpenMarket('products')}
-            className="min-h-[38px] px-2.5 py-1.5 rounded-md bg-[#20262D]/90 hover:bg-[#29313A] border border-[#F4EFE6]/15 hover:border-[#66D9C3]/60 inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
+            className="tile-3d min-h-[38px] px-2.5 py-1.5 rounded-lg inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
           >
             <ShoppingBag className="w-3.5 h-3.5 text-[#66D9C3] shrink-0" />
             <span data-testid="title-tl-balance" className="font-mono-num font-bold text-[#66D9C3]">
@@ -284,10 +574,8 @@ export function TitleScreen({
             type="button"
             data-testid="title-account-level-btn"
             onClick={onOpenAccountLevel}
-            className={`min-h-[38px] px-2.5 py-1.5 rounded-md inline-flex items-center gap-1.5 cursor-pointer transition-colors border whitespace-nowrap ${
-              canBuyAccountLevel
-                ? 'bg-[#2C2518]/92 hover:bg-[#382F1E] border-[#FFC461]/70 text-[#F4EFE6]'
-                : 'bg-[#20262D]/88 hover:bg-[#29313A] border-[#F4EFE6]/15 text-[#F4EFE6]'
+            className={`tile-3d min-h-[38px] px-2.5 py-1.5 rounded-lg inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
+              canBuyAccountLevel ? 'border-[#FFC461]/70' : ''
             }`}
           >
             <ArrowUpCircle className="w-3.5 h-3.5 text-[#FFC461] shrink-0" />
@@ -303,7 +591,8 @@ export function TitleScreen({
           </button>
 
           {bestScore > 0 && (
-            <div className="hidden sm:inline-flex items-center gap-1.5 text-xs text-[#B6B0A4] px-1 whitespace-nowrap">
+            <div className="hidden xl:inline-flex items-center gap-1.5 text-xs text-[#B6B0A4] px-2 whitespace-nowrap">
+              <Trophy className="w-3.5 h-3.5 text-[#FFC461] shrink-0" />
               <span>{t.bestScore}</span>
               <span className="font-mono-num font-bold text-[#FFC461]">{bestScore}</span>
             </div>
@@ -312,7 +601,7 @@ export function TitleScreen({
           {user ? (
             <div
               data-testid="google-user-card"
-              className="flex items-center gap-2 bg-[#20262D]/90 border border-[#66D9C3]/35 px-2.5 py-1 rounded-md"
+              className="flex items-center gap-2 bg-[#161B21]/92 border border-[#66D9C3]/35 px-2.5 py-1 rounded-lg"
             >
               {user.photoURL ? (
                 <img
@@ -327,7 +616,7 @@ export function TitleScreen({
                 </div>
               )}
               <div className="min-w-0 leading-tight">
-                <div className="text-xs font-semibold text-[#F4EFE6] truncate max-w-[110px] sm:max-w-[160px]">
+                <div className="text-xs font-semibold text-[#F4EFE6] truncate max-w-[100px] sm:max-w-[140px]">
                   {user.displayName || user.email?.split('@')[0] || 'Player'}
                 </div>
                 <div className="hidden sm:flex short:hidden items-center gap-1 text-[11px] text-[#66D9C3]">
@@ -350,7 +639,7 @@ export function TitleScreen({
                 onClick={onSignOutGoogle}
                 title={t.signOut}
                 aria-label={t.signOut}
-                className="min-h-[30px] px-2 py-1 rounded bg-[#15191E] hover:bg-[#2A323B] border border-[#F4EFE6]/15 text-xs font-medium text-[#F4EFE6] cursor-pointer inline-flex items-center gap-1"
+                className="min-h-[30px] px-2 py-1 rounded bg-[#20262D] hover:bg-[#2A323B] border border-[#F4EFE6]/15 text-xs font-medium text-[#F4EFE6] cursor-pointer inline-flex items-center gap-1"
               >
                 <LogOut className="w-3 h-3" />
                 <span className="hidden sm:inline">{t.signOut}</span>
@@ -362,22 +651,21 @@ export function TitleScreen({
               disabled={authLoading}
               data-testid="google-signin-btn"
               onClick={onSignInGoogle}
-              className="min-h-[38px] px-3 py-1.5 rounded-md bg-[#F4EFE6] hover:bg-white active:scale-[0.98] text-[#15191E] font-semibold text-xs border border-[#F4EFE6] inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap"
+              className="min-h-[38px] px-3 py-1.5 rounded-lg bg-[#F4EFE6] hover:bg-white active:scale-[0.98] text-[#15191E] font-semibold text-xs border border-[#F4EFE6] inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap shadow-[0_3px_0_rgba(0,0,0,0.45)]"
             >
               <GoogleMarkIcon className="w-3.5 h-3.5 shrink-0" />
               <span>{authLoading ? t.googleSigningIn : t.googleSignIn}</span>
             </button>
           )}
-        </div>
 
-        <div className="flex items-center gap-2">
           <PWAInstallButton t={t} compact />
+
           <button
             type="button"
             data-testid="open-settings-btn"
             onClick={onOpenSettings}
             aria-label={t.settings}
-            className="min-h-[38px] min-w-[38px] px-2.5 py-1.5 rounded-md bg-[#20262D]/90 hover:bg-[#2A323B] active:scale-[0.98] border border-[#F4EFE6]/16 hover:border-[#FFC461]/55 text-[#F4EFE6] font-semibold text-xs inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+            className="tile-3d min-h-[38px] min-w-[38px] px-2.5 py-1.5 rounded-lg text-[#F4EFE6] font-semibold text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
           >
             <Settings className="w-4 h-4 text-[#FFC461] shrink-0" />
             <span className="hidden sm:inline">{t.settings}</span>
@@ -385,189 +673,389 @@ export function TitleScreen({
         </div>
       </header>
 
+      {/* Mobile Map Label (hidden on md+ where it lives in top bar) */}
+      <div className="md:hidden mt-1.5 flex items-center gap-1.5 text-xs text-[#B6B0A4] px-1">
+        <Map className="w-3.5 h-3.5 text-[#FFC461] shrink-0" />
+        <span className="text-[#FFC461] font-semibold">{activeMapName}</span>
+        <span className="text-[#F4EFE6]/30" aria-hidden="true">
+          ·
+        </span>
+        <span className="truncate">{t.featureInfiniteCity}</span>
+      </div>
+
       {authError && (
         <div
           role="alert"
           data-testid="auth-error-banner"
-          className="mt-2 max-w-md text-xs text-[#F4EFE6] bg-[#361A1A]/94 border border-[#FF7465] px-3 py-1.5 rounded-md"
+          className="mt-2 max-w-md text-xs text-[#F4EFE6] bg-[#361A1A]/94 border border-[#FF7465] px-3 py-1.5 rounded-lg"
         >
           {authError}
         </div>
       )}
 
-      {/* Main Layout: Calm Left Focus Stack + Quiet Second-Layer Right Column */}
-      <div className="my-auto py-3 sm:py-4 short:py-1.5 flex flex-col lg:flex-row lg:items-end lg:justify-between gap-4 lg:gap-8">
-        {/* Left Focus Column: Emblem -> Primary CTA -> Single Loadout Strip -> Quiet Secondary Links */}
-        <div className="w-full max-w-[540px] flex flex-col gap-3 sm:gap-3.5">
-          <div>
-            <ZomshotEmblem className="w-[156px] sm:w-[235px] lg:w-[272px] short:w-[140px] h-auto -ml-0.5 drop-shadow-[0_8px_20px_rgba(0,0,0,0.85)]" />
-            <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs sm:text-sm text-[#B6B0A4]">
-              <span className="text-[#FFC461] font-semibold" data-testid="title-active-map-label">
-                {activeMapName}
-              </span>
-              <span className="text-[#F4EFE6]/30" aria-hidden="true">
-                ·
-              </span>
-              <span>{t.featureInfiniteCity}</span>
-            </div>
-          </div>
-
-          {/* Primary Action Block: Strictly ONE Kehribar Primary CTA + Calm Secondary Action */}
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-            {hasPausedRun && (
-              <button
-                type="button"
-                data-testid="resume-paused-run-btn"
-                onClick={(e) => {
-                  e.currentTarget.blur();
-                  onResumePausedRun();
-                }}
-                className="flex-1 min-h-[50px] px-4 py-2 rounded-lg bg-[#FFC461] hover:bg-[#ffd080] active:scale-[0.99] border border-[#ffe4ad] text-[#15191E] text-left shadow-[0_10px_28px_rgba(0,0,0,0.55)] transition-colors cursor-pointer flex items-center justify-between gap-2"
-              >
-                <div className="min-w-0">
-                  <div className="font-display text-lg sm:text-xl font-extrabold tracking-wider uppercase leading-tight flex items-center gap-2">
-                    <Play className="w-4 h-4 fill-current shrink-0" />
-                    <span className="truncate">
-                      {isTr ? 'Kaldığın Yerden Devam Et' : 'Resume Current Run'}
-                    </span>
-                  </div>
-                  {pausedRunSummary && (
-                    <div className="text-xs font-mono-num font-semibold text-[#15191E]/80 truncate">
-                      {t.roundLabel} {pausedRunSummary.round} · {pausedRunSummary.score} ·{' '}
-                      {pausedRunSummary.mapName}
+      {/* Main 3-Column 3D Lobby Architecture */}
+      <div className="my-auto py-3 sm:py-4 short:py-2 grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-5 items-start">
+        {/* LEFT COLUMN (4 cols): Primary Play CTA + Mode Selector + Organized Sub-Menu Command Hub */}
+        <div className="lg:col-span-4 flex flex-col gap-3">
+          {/* Primary Launch Panel */}
+          <div className="panel-3d rounded-xl p-3 flex flex-col gap-2.5">
+            <div className="flex flex-col sm:flex-row lg:flex-col xl:flex-row items-stretch gap-2">
+              {hasPausedRun && (
+                <button
+                  type="button"
+                  data-testid="resume-paused-run-btn"
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    onResumePausedRun();
+                  }}
+                  className="btn-3d-primary flex-1 min-h-[54px] px-4 py-2 rounded-lg text-left cursor-pointer flex items-center justify-between gap-2"
+                >
+                  <div className="min-w-0">
+                    <div className="font-display text-lg sm:text-xl font-extrabold tracking-wider uppercase leading-tight flex items-center gap-2">
+                      <Play className="w-4 h-4 fill-current shrink-0" />
+                      <span className="truncate">
+                        {isTr ? 'Kaldığın Yerden Devam Et' : 'Resume Current Run'}
+                      </span>
                     </div>
-                  )}
-                </div>
-              </button>
-            )}
+                    {pausedRunSummary && (
+                      <div className="text-xs font-mono-num font-semibold text-[#15191E]/80 truncate">
+                        {t.roundLabel} {pausedRunSummary.round} · {pausedRunSummary.score} ·{' '}
+                        {pausedRunSummary.mapName}
+                      </div>
+                    )}
+                  </div>
+                </button>
+              )}
 
-            {savedRun && (
+              {savedRun && (
+                <button
+                  type="button"
+                  data-testid="resume-saved-run-btn"
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    onLoadSavedRun();
+                  }}
+                  className={`flex-1 min-h-[54px] px-4 py-2 rounded-lg text-left cursor-pointer flex items-center justify-between gap-2 ${
+                    primaryIsSaved
+                      ? 'btn-3d-primary'
+                      : 'btn-3d-secondary border-[#66D9C3]/45'
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <div className="font-display text-lg sm:text-xl font-extrabold tracking-wider uppercase leading-tight flex items-center gap-2">
+                      <BookmarkCheck
+                        className={`w-4 h-4 shrink-0 ${primaryIsSaved ? 'text-[#15191E]' : 'text-[#66D9C3]'}`}
+                      />
+                      <span className="truncate">
+                        {isTr ? 'Kayıttan Devam Et' : 'Continue Saved Run'}
+                      </span>
+                    </div>
+                    <div
+                      className={`text-xs font-mono-num font-semibold truncate ${
+                        primaryIsSaved ? 'text-[#15191E]/80' : 'text-[#66D9C3]'
+                      }`}
+                    >
+                      {t.roundLabel} {savedRun.round} · {savedRun.score} · {savedRunMapName}
+                    </div>
+                  </div>
+                </button>
+              )}
+
               <button
                 type="button"
-                data-testid="resume-saved-run-btn"
+                data-start="true"
                 onClick={(e) => {
                   e.currentTarget.blur();
-                  onLoadSavedRun();
+                  onStart();
                 }}
-                className={`flex-1 min-h-[50px] px-4 py-2 rounded-lg active:scale-[0.99] text-left transition-colors cursor-pointer flex items-center justify-between gap-2 ${
-                  primaryIsSaved
-                    ? 'bg-[#FFC461] hover:bg-[#ffd080] border border-[#ffe4ad] text-[#15191E] shadow-[0_10px_28px_rgba(0,0,0,0.55)]'
-                    : 'bg-[#20262D]/94 hover:bg-[#29323B] border border-[#66D9C3]/55 text-[#F4EFE6]'
+                className={`min-h-[54px] px-5 py-2 rounded-lg font-display text-xl font-extrabold tracking-wider uppercase cursor-pointer whitespace-nowrap inline-flex items-center justify-center gap-2 ${
+                  hasContinuableRun
+                    ? primaryIsPaused && savedRun
+                      ? 'btn-3d-secondary'
+                      : 'btn-3d-secondary sm:flex-none'
+                    : 'btn-3d-primary w-full'
                 }`}
               >
-                <div className="min-w-0">
-                  <div className="font-display text-lg sm:text-xl font-extrabold tracking-wider uppercase leading-tight flex items-center gap-2">
-                    <BookmarkCheck
-                      className={`w-4 h-4 shrink-0 ${primaryIsSaved ? 'text-[#15191E]' : 'text-[#66D9C3]'}`}
-                    />
-                    <span className="truncate">
-                      {isTr ? 'Kayıttan Devam Et' : 'Continue Saved Run'}
-                    </span>
-                  </div>
-                  <div
-                    className={`text-xs font-mono-num font-semibold truncate ${
-                      primaryIsSaved ? 'text-[#15191E]/80' : 'text-[#66D9C3]'
-                    }`}
-                  >
-                    {t.roundLabel} {savedRun.round} · {savedRun.score} · {savedRunMapName}
-                  </div>
-                </div>
+                {!hasContinuableRun && <Play className="w-4 h-4 fill-current shrink-0" />}
+                <span>{hasContinuableRun ? (isTr ? 'Yeni Tur' : 'New Run') : t.startGame}</span>
               </button>
-            )}
+            </div>
 
-            <button
-              type="button"
-              data-start="true"
-              onClick={(e) => {
-                e.currentTarget.blur();
-                onStart();
-              }}
-              className={`min-h-[50px] px-5 py-2 rounded-lg active:scale-[0.99] font-display text-lg sm:text-xl font-extrabold tracking-wider uppercase transition-colors cursor-pointer whitespace-nowrap inline-flex items-center justify-center gap-2 ${
-                hasContinuableRun
-                  ? primaryIsPaused && savedRun
-                    ? 'bg-[#20262D]/92 hover:bg-[#2A323B] text-[#F4EFE6] border border-[#F4EFE6]/22'
-                    : 'sm:flex-none bg-[#20262D]/92 hover:bg-[#2A323B] text-[#F4EFE6] border border-[#F4EFE6]/25'
-                  : 'w-full sm:w-auto sm:min-w-[210px] bg-[#FFC461] hover:bg-[#ffd080] text-[#15191E] border border-[#ffe4ad] shadow-[0_10px_28px_rgba(0,0,0,0.55)]'
-              }`}
-            >
-              {!hasContinuableRun && <Play className="w-4 h-4 fill-current shrink-0" />}
-              <span>{hasContinuableRun ? (isTr ? 'Yeni Tur' : 'New Run') : t.startGame}</span>
-            </button>
+            {/* Game Mode Selector */}
+            {onSelectGameMode && (
+              <div
+                data-testid="title-mode-selector"
+                className="panel-3d-recessed rounded-lg p-1 grid grid-cols-2 sm:grid-cols-5 lg:grid-cols-3 xl:grid-cols-5 gap-1"
+              >
+                {(
+                  [
+                    {
+                      id: 'survival' as GameModeId,
+                      label: isTr ? 'Hayatta Kalma' : 'Survival',
+                      sub: isTr ? 'Klasik' : 'Classic',
+                    },
+                    {
+                      id: 'extraction' as GameModeId,
+                      label: isTr ? 'Tahliye' : 'Extraction',
+                      sub: '+25₺',
+                    },
+                    {
+                      id: 'base_defense' as GameModeId,
+                      label: isTr ? 'Üs Savun' : 'Defense',
+                      sub: '+50₺',
+                    },
+                    {
+                      id: 'weekly_challenge' as GameModeId,
+                      label: isTr ? 'Haftalık' : 'Weekly',
+                      sub: weeklyChallenge
+                        ? `+${Math.round((weeklyChallenge.scoreBonusMult - 1) * 100)}%`
+                        : isTr
+                          ? 'Özel'
+                          : 'Special',
+                    },
+                    {
+                      id: 'boss_rush' as GameModeId,
+                      label: 'Boss Rush',
+                      sub: '+40₺',
+                    },
+                  ] as const
+                ).map((m) => {
+                  const selected = gameMode === m.id;
+                  return (
+                    <button
+                      key={m.id}
+                      type="button"
+                      data-testid={`mode-select-${m.id}`}
+                      aria-pressed={selected}
+                      onClick={() => {
+                        onSelectGameMode(m.id);
+                        if (m.id === 'weekly_challenge') setDrawerTab('weekly');
+                      }}
+                      className={`min-h-[42px] px-2 py-1 rounded-md border text-left transition-all cursor-pointer ${
+                        selected
+                          ? m.id === 'extraction' || m.id === 'base_defense'
+                            ? 'bg-[#202B2E] border-[#66D9C3] text-[#66D9C3] shadow-[inset_0_1px_0_rgba(102,217,195,0.25)]'
+                            : m.id === 'boss_rush'
+                              ? 'bg-[#2E1E1D] border-[#FF7465] text-[#FF7465] shadow-[inset_0_1px_0_rgba(255,116,101,0.25)]'
+                              : 'bg-[#2B251A] border-[#FFC461] text-[#FFC461] shadow-[inset_0_1px_0_rgba(255,196,97,0.28)]'
+                          : 'bg-transparent border-transparent text-[#B6B0A4] hover:text-[#F4EFE6] hover:bg-[#20262D]/60'
+                      }`}
+                    >
+                      <div className="font-display text-xs font-bold uppercase tracking-wider leading-tight truncate">
+                        {m.label}
+                      </div>
+                      <div className="text-[10px] font-mono-num text-[#B6B0A4] truncate">{m.sub}</div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
-          {/* Game Mode Selector Strip: Survival | Extraction (+25 TL) | Weekly | Boss Rush */}
-          {onSelectGameMode && (
-            <div
-              data-testid="title-mode-selector"
-              className="grid grid-cols-2 sm:grid-cols-5 gap-1.5 bg-[#15191E]/88 border border-[#F4EFE6]/14 rounded-lg p-1"
-            >
-              {(
-                [
-                  {
-                    id: 'survival' as GameModeId,
-                    label: isTr ? 'Hayatta Kalma' : 'Survival',
-                    sub: isTr ? 'Klasik Dalgalar' : 'Classic Waves',
-                  },
-                  {
-                    id: 'extraction' as GameModeId,
-                    label: isTr ? 'Tahliye' : 'Extraction',
-                    sub: isTr ? '3 Jeneratör · +25₺' : '3 Generators · +25₺',
-                  },
-                  {
-                    id: 'base_defense' as GameModeId,
-                    label: isTr ? 'Üs Savunma' : 'Base Defense',
-                    sub: isTr ? 'Kule Kur · +50₺' : 'Towers · +50₺',
-                  },
-                  {
-                    id: 'weekly_challenge' as GameModeId,
-                    label: isTr ? 'Haftalık' : 'Weekly',
-                    sub: weeklyChallenge
-                      ? `+${Math.round((weeklyChallenge.scoreBonusMult - 1) * 100)}% ${isTr ? 'Puan' : 'Score'}`
-                      : isTr
-                        ? 'Özel Kurallar'
-                        : 'Special Rules',
-                  },
-                  {
-                    id: 'boss_rush' as GameModeId,
-                    label: 'Boss Rush',
-                    sub: isTr ? '11 Patron · +40₺' : '11 Bosses · +40₺',
-                  },
-                ] as const
-              ).map((m) => {
-                const selected = gameMode === m.id;
+          {/* Categorized Tactile 3D Sub-Menu Command Hub (Zero messy text-link wall!) */}
+          <nav
+            aria-label={isTr ? 'İkincil Menüler' : 'Secondary Menus'}
+            className="panel-3d rounded-xl overflow-hidden"
+          >
+            {/* Hub Category Tabs */}
+            <div className="px-3 pt-2.5 pb-2 border-b border-[#F4EFE6]/10 flex items-center justify-between gap-2 bg-[#1B2027]/70">
+              <span className="font-display text-xs font-bold uppercase tracking-[0.14em] text-[#B6B0A4]">
+                {isTr ? 'Komuta Menüsü' : 'Command Hub'}
+              </span>
+              <div
+                role="tablist"
+                aria-label={isTr ? 'Menü Kategorileri' : 'Menu Categories'}
+                className="panel-3d-recessed rounded-md p-0.5 inline-flex items-center gap-0.5"
+              >
+                {(
+                  [
+                    { id: 'all' as HubCategory, label: isTr ? 'Tümü' : 'All', badge: 0 },
+                    {
+                      id: 'quests' as HubCategory,
+                      label: isTr ? 'Görev' : 'Quests',
+                      badge: questsPendingCount,
+                    },
+                    { id: 'modes' as HubCategory, label: isTr ? 'Modlar' : 'Modes', badge: 0 },
+                    {
+                      id: 'base' as HubCategory,
+                      label: isTr ? 'Üs' : 'Base',
+                      badge: basePendingCount,
+                    },
+                  ] as const
+                ).map((tab) => {
+                  const active = hubCategory === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      onClick={() => setHubCategory(tab.id)}
+                      className={`px-2 py-1 rounded text-[11px] font-bold uppercase tracking-wider transition-colors cursor-pointer inline-flex items-center gap-1 ${
+                        active
+                          ? 'bg-[#29323C] text-[#FFC461] shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]'
+                          : 'text-[#B6B0A4] hover:text-[#F4EFE6]'
+                      }`}
+                    >
+                      <span>{tab.label}</span>
+                      {tab.badge > 0 && (
+                        <span className="font-mono-num text-[10px] text-[#66D9C3]">
+                          ({tab.badge})
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Hub Grid — compact 2-column tactile 3D tiles (or spacious descriptive cards when filtered) */}
+            <div className="p-2.5 grid grid-cols-2 gap-1.5 max-h-[310px] overflow-y-auto">
+              {filteredHubItems.map((item) => {
+                const metaColorClass =
+                  item.metaAccent === 'teal'
+                    ? 'text-[#66D9C3]'
+                    : item.metaAccent === 'amber'
+                      ? 'text-[#FFC461]'
+                      : item.metaAccent === 'coral'
+                        ? 'text-[#FF7465]'
+                        : 'text-[#B6B0A4]';
                 return (
                   <button
-                    key={m.id}
+                    key={item.id}
                     type="button"
-                    data-testid={`mode-select-${m.id}`}
-                    aria-pressed={selected}
-                    onClick={() => {
-                      onSelectGameMode(m.id);
-                      if (m.id === 'weekly_challenge') setDrawerTab('weekly');
-                    }}
-                    className={`min-h-[44px] px-2 py-1.5 rounded-md border text-left transition-colors cursor-pointer ${
-                      selected
-                        ? m.id === 'extraction' || m.id === 'base_defense'
-                          ? 'bg-[#20262D] border-[#66D9C3] text-[#66D9C3]'
-                          : m.id === 'boss_rush'
-                            ? 'bg-[#20262D] border-[#FF7465] text-[#FF7465]'
-                            : 'bg-[#20262D] border-[#FFC461] text-[#FFC461]'
-                        : 'bg-transparent border-transparent text-[#B6B0A4] hover:text-[#F4EFE6] hover:bg-[#20262D]/50'
+                    data-testid={item.testId}
+                    onClick={item.onClick}
+                    className={`tile-3d min-h-[44px] px-2.5 py-2 rounded-lg text-left flex items-center justify-between gap-2 cursor-pointer ${
+                      item.highlight ? 'border-[#66D9C3]/50' : ''
                     }`}
                   >
-                    <div className="font-display text-xs sm:text-sm font-bold uppercase tracking-wider leading-tight">
-                      {m.label}
+                    <div className="flex items-center gap-2 min-w-0">
+                      {item.icon}
+                      <div className="min-w-0">
+                        <div className="text-xs font-semibold text-[#F4EFE6] truncate leading-tight">
+                          {item.label}
+                        </div>
+                        {hubCategory !== 'all' && (
+                          <div className="text-[10px] text-[#B6B0A4] truncate mt-0.5 leading-tight">
+                            {item.desc}
+                          </div>
+                        )}
+                      </div>
                     </div>
-                    <div className="text-[10px] text-[#B6B0A4] truncate">{m.sub}</div>
+                    {item.meta && (
+                      <span
+                        data-testid={item.metaTestId}
+                        className={`font-mono-num text-[11px] font-bold shrink-0 ${metaColorClass}`}
+                      >
+                        {item.meta}
+                      </span>
+                    )}
                   </button>
                 );
               })}
             </div>
-          )}
+          </nav>
+        </div>
 
-          {/* Single Unified Loadout Card: Hunter + Unclipped Weapon / Outfit / Vehicles */}
+        {/* CENTER COLUMN (5 cols): Interactive Live 3D Showcase Stage + Loadout Dock */}
+        <div className="lg:col-span-5 flex flex-col gap-3">
+          {/* Interactive 3D Pedestal Stage */}
           <div
-            className="rounded-lg bg-[#15191E]/90 border border-[#F4EFE6]/14 overflow-hidden shadow-[0_12px_32px_rgba(0,0,0,0.55)]"
+            className="stage-3d-frame rounded-xl overflow-hidden flex flex-col"
+            data-testid="title-3d-showcase-stage"
+          >
+            {/* 3D Mode Switcher Top Bar */}
+            <div className="px-3 py-2 border-b border-[#F4EFE6]/10 bg-[#15191E]/75 flex flex-wrap items-center justify-between gap-2">
+              <div className="inline-flex items-center gap-1.5 text-xs font-display font-bold uppercase tracking-[0.14em] text-[#FFC461]">
+                <Layers className="w-3.5 h-3.5 shrink-0" />
+                <span>{isTr ? '3D Canlı Vitrin' : 'Live 3D Stage'}</span>
+              </div>
+              <div
+                role="tablist"
+                aria-label={isTr ? '3D Vitrin Modu' : '3D Showcase Mode'}
+                className="panel-3d-recessed rounded-md p-0.5 inline-flex items-center gap-0.5"
+              >
+                {(
+                  [
+                    { id: 'hunter' as Arsenal3DPreviewMode, label: isTr ? 'Avcı' : 'Hunter' },
+                    { id: 'weapon' as Arsenal3DPreviewMode, label: isTr ? 'Silah' : 'Weapon' },
+                    { id: 'outfit' as Arsenal3DPreviewMode, label: isTr ? 'Kıyafet' : 'Outfit' },
+                    { id: 'vehicle' as Arsenal3DPreviewMode, label: isTr ? 'Araç' : 'Vehicle' },
+                  ] as const
+                ).map((modeTab) => {
+                  const active = showcase3dMode === modeTab.id;
+                  return (
+                    <button
+                      key={modeTab.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      data-testid={`title-3d-tab-${modeTab.id}`}
+                      onClick={() => setShowcase3dMode(modeTab.id)}
+                      className={`px-2 py-1 rounded text-[11px] font-bold uppercase tracking-wider transition-colors cursor-pointer ${
+                        active
+                          ? 'bg-[#2C3540] text-[#FFC461] shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
+                          : 'text-[#B6B0A4] hover:text-[#F4EFE6]'
+                      }`}
+                    >
+                      {modeTab.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Live Three.js 3D Preview Viewport */}
+            <div className="relative h-[225px] sm:h-[265px] lg:h-[296px] short:h-[175px] w-full">
+              <Suspense
+                fallback={
+                  <div className="w-full h-full flex flex-col items-center justify-center gap-2 bg-[#12161B]">
+                    {!showcaseFailed[selectedHunter] ? (
+                      <img
+                        src={activeHunterShowcase}
+                        alt={activeHunterDossier.name}
+                        className="h-44 object-contain opacity-85"
+                        draggable={false}
+                      />
+                    ) : (
+                      <Layers className="w-8 h-8 text-[#FFC461]/70" />
+                    )}
+                    <span className="text-xs font-mono-num text-[#B6B0A4]">
+                      {isTr ? '3D Model Yükleniyor...' : 'Loading 3D Model...'}
+                    </span>
+                  </div>
+                }
+              >
+                <LazyArsenal3DPreview
+                  mode={showcase3dMode}
+                  hunterId={selectedHunter}
+                  hunterTotalUpgradeLevel={accountProgression.accountLevel}
+                  weaponId={equippedWeaponId}
+                  weaponLevel={activeWeaponLevel}
+                  outfitId={equippedOutfitId}
+                  outfitLevel={1}
+                  vehicleVariant={0}
+                  vehicleHasTurret={(marketProfile.vehicleUpgrades?.turret ?? 0) > 0}
+                  vehicleEngineLevel={marketProfile.vehicleUpgrades?.engine ?? 0}
+                  vehicleArmorLevel={marketProfile.vehicleUpgrades?.armor ?? 0}
+                  vehicleRamLevel={marketProfile.vehicleUpgrades?.ram ?? 0}
+                  vehicleTurretLevel={marketProfile.vehicleUpgrades?.turret ?? 0}
+                  itemName={showcase3dItemName}
+                  itemMetaLine={showcase3dMetaLine}
+                  isEquipped
+                  isLocked={false}
+                  fallbackImageUrl={!showcaseFailed[selectedHunter] ? activeHunterShowcase : activeHunterSprite}
+                  language={language}
+                  className="h-full w-full rounded-none border-0"
+                />
+              </Suspense>
+            </div>
+          </div>
+
+          {/* Unified Loadout Card: Active Hunter + Weapon / Outfit / Vehicles */}
+          <div
+            className="panel-3d rounded-xl overflow-hidden"
             role="group"
             aria-label={t.selectCharacter}
           >
@@ -576,9 +1064,9 @@ export function TitleScreen({
               type="button"
               data-testid="open-character-select-btn"
               onClick={onOpenCharacterSelect}
-              className="group w-full px-3 py-2.5 flex items-center gap-3 hover:bg-[#20262D]/85 transition-colors text-left cursor-pointer"
+              className="group w-full px-3.5 py-2.5 flex items-center gap-3 hover:bg-[#262E37]/80 transition-colors text-left cursor-pointer"
             >
-              <div className="w-12 h-14 sm:w-13 sm:h-15 rounded bg-[#0E1115] border border-[#FFC461]/45 shrink-0 overflow-hidden flex items-center justify-center">
+              <div className="w-12 h-14 rounded-lg bg-[#0E1115] border border-[#FFC461]/45 shrink-0 overflow-hidden flex items-center justify-center shadow-[0_4px_12px_rgba(0,0,0,0.55)]">
                 {!showcaseFailed[selectedHunter] ? (
                   <img
                     src={activeHunterShowcase}
@@ -629,7 +1117,7 @@ export function TitleScreen({
                 </div>
                 <div
                   data-testid="title-upcoming-hunters-note"
-                  className="mt-0.5 text-xs text-[#B6B0A4] truncate"
+                  className="mt-0.5 text-[11px] text-[#B6B0A4] truncate"
                 >
                   {isTr
                     ? `${PLAYABLE_HUNTER_ORDER.length} avcı hazır · Yeni karakterler yakında`
@@ -637,35 +1125,35 @@ export function TitleScreen({
                 </div>
               </div>
 
-              <div className="shrink-0 inline-flex items-center gap-1 text-xs font-semibold text-[#F4EFE6] group-hover:text-[#FFC461] transition-colors">
+              <div className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-[#181D23] border border-[#F4EFE6]/14 group-hover:border-[#FFC461]/55 text-xs font-semibold text-[#F4EFE6] group-hover:text-[#FFC461] transition-colors">
                 <span>{isTr ? 'Değiştir' : 'Switch'}</span>
-                <ChevronRight className="w-4 h-4 transition-transform group-hover:translate-x-0.5" />
+                <ChevronRight className="w-3.5 h-3.5 transition-transform group-hover:translate-x-0.5" />
               </div>
             </button>
 
-            {/* Unclipped Single Loadout Strip: Weapon / Outfit / Vehicles */}
+            {/* Loadout Strip: Weapon / Outfit / Vehicles */}
             <div
               data-testid="title-loadout-strip"
-              className="border-t border-[#F4EFE6]/12 bg-[#20262D]/55 divide-y sm:divide-y-0 sm:divide-x divide-[#F4EFE6]/10 grid grid-cols-1 sm:grid-cols-3"
+              className="border-t border-[#F4EFE6]/10 bg-[#171C22]/75 divide-y sm:divide-y-0 sm:divide-x divide-[#F4EFE6]/10 grid grid-cols-1 sm:grid-cols-3"
             >
               <button
                 type="button"
                 data-testid="title-open-weapons-btn"
                 onClick={() => onOpenArsenal('weapons')}
-                className="min-h-[44px] px-3 py-2 hover:bg-[#20262D] flex items-center gap-2 text-left transition-colors cursor-pointer"
+                className="min-h-[46px] px-3 py-2 hover:bg-[#232A33] flex items-center gap-2 text-left transition-colors cursor-pointer"
               >
                 <Crosshair className="w-4 h-4 text-[#FFC461] shrink-0" />
                 <div className="min-w-0 flex-1">
-                  <div className="text-[11px] uppercase tracking-wider text-[#B6B0A4] leading-none">
+                  <div className="text-[10px] uppercase tracking-wider text-[#B6B0A4] leading-none">
                     {isTr ? 'Silah' : 'Weapon'} ({unlockedWeaponCount}/10)
                   </div>
-                  <div className="mt-0.5 text-xs sm:text-sm font-semibold text-[#F4EFE6] leading-snug">
+                  <div className="mt-0.5 text-xs font-semibold text-[#F4EFE6] truncate">
                     {isTr ? activeWeapon.nameTr : activeWeapon.nameEn}
                   </div>
                 </div>
               </button>
 
-              <div className="min-h-[44px] px-3 py-2 hover:bg-[#20262D] flex items-center justify-between gap-2 transition-colors">
+              <div className="min-h-[46px] px-3 py-2 hover:bg-[#232A33] flex items-center justify-between gap-2 transition-colors">
                 <button
                   type="button"
                   data-testid="title-open-outfits-btn"
@@ -674,10 +1162,10 @@ export function TitleScreen({
                 >
                   <Shield className="w-4 h-4 text-[#66D9C3] shrink-0" />
                   <div className="min-w-0 flex-1">
-                    <div className="text-[11px] uppercase tracking-wider text-[#B6B0A4] leading-none">
+                    <div className="text-[10px] uppercase tracking-wider text-[#B6B0A4] leading-none">
                       {isTr ? 'Kıyafet' : 'Outfit'} ({unlockedOutfits.length}/10)
                     </div>
-                    <div className="mt-0.5 text-xs sm:text-sm font-semibold text-[#F4EFE6] leading-snug">
+                    <div className="mt-0.5 text-xs font-semibold text-[#F4EFE6] truncate">
                       {isTr ? activeOutfit.nameTr : activeOutfit.nameEn}
                     </div>
                   </div>
@@ -702,14 +1190,14 @@ export function TitleScreen({
                 type="button"
                 data-testid="title-open-vehicles-btn"
                 onClick={() => onOpenMarket('vehicles')}
-                className="min-h-[44px] px-3 py-2 hover:bg-[#20262D] flex items-center gap-2 text-left transition-colors cursor-pointer"
+                className="min-h-[46px] px-3 py-2 hover:bg-[#232A33] flex items-center gap-2 text-left transition-colors cursor-pointer"
               >
                 <Car className="w-4 h-4 text-[#FFC461] shrink-0" />
                 <div className="min-w-0 flex-1">
-                  <div className="text-[11px] uppercase tracking-wider text-[#B6B0A4] leading-none">
+                  <div className="text-[10px] uppercase tracking-wider text-[#B6B0A4] leading-none">
                     {isTr ? 'Araçlar' : 'Vehicles'}
                   </div>
-                  <div className="mt-0.5 text-xs sm:text-sm font-semibold text-[#F4EFE6] leading-snug">
+                  <div className="mt-0.5 text-xs font-semibold text-[#F4EFE6] truncate">
                     {vehicleUpgradeTotal > 0
                       ? isTr
                         ? `Seviye +${vehicleUpgradeTotal}`
@@ -722,252 +1210,14 @@ export function TitleScreen({
               </button>
             </div>
           </div>
-
-          {/* Calm Secondary Navigation Row (Zero Loud Borders / Zero Static Pills) */}
-          <nav
-            aria-label={isTr ? 'İkincil Menüler' : 'Secondary Menus'}
-            className="flex flex-wrap items-center gap-x-1 sm:gap-x-2 gap-y-1 text-xs sm:text-sm font-semibold text-[#F4EFE6]"
-          >
-            <button
-              type="button"
-              data-testid="open-maps-btn"
-              onClick={onOpenMaps}
-              className="min-h-[40px] px-2.5 py-1.5 rounded-md hover:bg-[#20262D]/90 inline-flex items-center gap-1.5 text-[#F4EFE6] hover:text-[#FFC461] transition-colors cursor-pointer"
-            >
-              <Map className="w-4 h-4 text-[#FFC461] shrink-0" />
-              <span>{isTr ? 'Haritalar' : 'Maps'}</span>
-              <span className="font-mono-num text-xs text-[#B6B0A4]">
-                {unlockedPaidMapsCount}/{getPaidGameMaps().length}
-              </span>
-            </button>
-
-            <span className="text-[#F4EFE6]/25 select-none" aria-hidden="true">
-              ·
-            </span>
-
-            <button
-              type="button"
-              data-testid="open-market-btn"
-              onClick={() => onOpenMarket('products')}
-              className="min-h-[40px] px-2.5 py-1.5 rounded-md hover:bg-[#20262D]/90 inline-flex items-center gap-1.5 text-[#F4EFE6] hover:text-[#66D9C3] transition-colors cursor-pointer"
-            >
-              <ShoppingBag className="w-4 h-4 text-[#66D9C3] shrink-0" />
-              <span>Market</span>
-            </button>
-
-            <span className="text-[#F4EFE6]/25 select-none" aria-hidden="true">
-              ·
-            </span>
-
-            <button
-              type="button"
-              data-testid="open-account-level-btn"
-              onClick={onOpenAccountLevel}
-              className={`min-h-[40px] px-2.5 py-1.5 rounded-md hover:bg-[#20262D]/90 inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
-                canBuyAccountLevel ? 'text-[#FFC461]' : 'text-[#F4EFE6] hover:text-[#FFC461]'
-              }`}
-            >
-              <ArrowUpCircle className="w-4 h-4 text-[#FFC461] shrink-0" />
-              <span>{isTr ? 'Seviye' : 'Level'}</span>
-              <span className="font-mono-num text-xs text-[#B6B0A4]">
-                Lv.{accountProgression.accountLevel}
-              </span>
-            </button>
-
-            <span className="text-[#F4EFE6]/25 select-none" aria-hidden="true">
-              ·
-            </span>
-
-            <button
-              type="button"
-              data-testid="open-achievements-btn"
-              onClick={onOpenAchievements}
-              className="min-h-[40px] px-2.5 py-1.5 rounded-md hover:bg-[#20262D]/90 inline-flex items-center gap-1.5 text-[#F4EFE6] hover:text-[#FFC461] transition-colors cursor-pointer"
-            >
-              <Award className="w-4 h-4 text-[#FFC461] shrink-0" />
-              <span>{isTr ? 'Başarımlar' : 'Achievements'}</span>
-              <span className="font-mono-num text-xs text-[#B6B0A4]">
-                {achievementsProfile.unlockedIds.length}/{ACHIEVEMENTS_CATALOG.length}
-              </span>
-            </button>
-
-            {onOpenBountyBoard && (
-              <>
-                <span className="text-[#F4EFE6]/25 select-none" aria-hidden="true">·</span>
-                <button
-                  type="button"
-                  data-testid="open-bounty-board-btn"
-                  onClick={onOpenBountyBoard}
-                  className="min-h-[40px] px-2.5 py-1.5 rounded-md hover:bg-[#20262D]/90 inline-flex items-center gap-1.5 text-[#F4EFE6] hover:text-[#FFC461] transition-colors cursor-pointer"
-                >
-                  <ScrollText className="w-4 h-4 text-[#FFC461] shrink-0" />
-                  <span>{isTr ? 'Ödül Panosu' : 'Bounty Board'}</span>
-                  {bountyClaimableCount > 0 && (
-                    <span
-                      data-testid="bounty-board-claimable-badge"
-                      className="font-mono-num text-xs font-bold text-[#66D9C3]"
-                    >
-                      ({bountyClaimableCount})
-                    </span>
-                  )}
-                </button>
-              </>
-            )}
-
-            {onOpenHideout && (
-              <>
-                <span className="text-[#F4EFE6]/25 select-none" aria-hidden="true">·</span>
-                <button
-                  type="button"
-                  data-testid="open-hideout-btn"
-                  onClick={onOpenHideout}
-                  className="min-h-[40px] px-2.5 py-1.5 rounded-md hover:bg-[#20262D]/90 inline-flex items-center gap-1.5 text-[#F4EFE6] hover:text-[#66D9C3] transition-colors cursor-pointer"
-                >
-                  <span>{isTr ? 'Üs' : 'Base'}</span>
-                  {hideoutPendingCoins > 0 && (
-                    <span className="font-mono-num text-xs text-[#FFC461]">+{hideoutPendingCoins}</span>
-                  )}
-                </button>
-              </>
-            )}
-
-            {onOpenSeasonPass && (
-              <>
-                <span className="text-[#F4EFE6]/25 select-none" aria-hidden="true">·</span>
-                <button
-                  type="button"
-                  data-testid="open-season-btn"
-                  onClick={onOpenSeasonPass}
-                  className="min-h-[40px] px-2.5 py-1.5 rounded-md hover:bg-[#20262D]/90 inline-flex items-center gap-1.5 text-[#F4EFE6] hover:text-[#FFC461] transition-colors cursor-pointer"
-                >
-                  <span>{isTr ? 'Sezon' : 'Season'}</span>
-                  {seasonClaimableCount > 0 && (
-                    <span className="font-mono-num text-xs font-bold text-[#66D9C3]">
-                      ({seasonClaimableCount})
-                    </span>
-                  )}
-                </button>
-              </>
-            )}
-
-            {onOpenBestiary && (
-              <>
-                <span className="text-[#F4EFE6]/25 select-none" aria-hidden="true">·</span>
-                <button
-                  type="button"
-                  data-testid="open-bestiary-btn"
-                  onClick={onOpenBestiary}
-                  className="min-h-[40px] px-2.5 py-1.5 rounded-md hover:bg-[#20262D]/90 inline-flex items-center gap-1.5 text-[#F4EFE6] hover:text-[#FFC461] transition-colors cursor-pointer"
-                >
-                  <span>{isTr ? 'Rehber' : 'Bestiary'}</span>
-                </button>
-              </>
-            )}
-
-            {onOpenClanGhost && (
-              <>
-                <span className="text-[#F4EFE6]/25 select-none" aria-hidden="true">·</span>
-                <button
-                  type="button"
-                  data-testid="open-clan-ghost-btn"
-                  onClick={onOpenClanGhost}
-                  className="min-h-[40px] px-2.5 py-1.5 rounded-md hover:bg-[#20262D]/90 inline-flex items-center gap-1.5 text-[#F4EFE6] hover:text-[#66D9C3] transition-colors cursor-pointer"
-                >
-                  <Users className="w-4 h-4 text-[#66D9C3] shrink-0" />
-                  <span>{isTr ? 'Klan & Hayalet' : 'Squad & Ghost'}</span>
-                </button>
-              </>
-            )}
-
-            {onOpenCoop && (
-              <>
-                <span className="text-[#F4EFE6]/25 select-none" aria-hidden="true">·</span>
-                <button
-                  type="button"
-                  data-testid="open-coop-btn"
-                  onClick={onOpenCoop}
-                  className="min-h-[40px] px-2.5 py-1.5 rounded-md hover:bg-[#20262D]/90 inline-flex items-center gap-1.5 text-[#66D9C3] hover:text-[#FFC461] transition-colors cursor-pointer"
-                >
-                  <span>{coopRoomCode ? `Co-Op (${coopRoomCode})` : 'Co-Op 2–4'}</span>
-                </button>
-              </>
-            )}
-
-            {onOpenSandbox && (
-              <>
-                <span className="text-[#F4EFE6]/25 select-none" aria-hidden="true">·</span>
-                <button
-                  type="button"
-                  data-testid="open-sandbox-btn"
-                  onClick={onOpenSandbox}
-                  className="min-h-[40px] px-2.5 py-1.5 rounded-md hover:bg-[#20262D]/90 inline-flex items-center gap-1.5 text-[#F4EFE6] hover:text-[#FFC461] transition-colors cursor-pointer"
-                >
-                  <span>{isTr ? 'Atölye' : 'Workshop'}</span>
-                </button>
-              </>
-            )}
-
-            {onOpenCurses && (
-              <>
-                <span className="text-[#F4EFE6]/25 select-none" aria-hidden="true">·</span>
-                <button
-                  type="button"
-                  data-testid="open-curses-btn"
-                  onClick={onOpenCurses}
-                  className="min-h-[40px] px-2.5 py-1.5 rounded-md hover:bg-[#20262D]/90 inline-flex items-center gap-1.5 text-[#FF7465] hover:text-[#FFC461] transition-colors cursor-pointer"
-                >
-                  <span>{isTr ? 'Lanetler' : 'Curses'}</span>
-                  {activeCursesCount > 0 && (
-                    <span className="font-mono-num text-xs font-bold text-[#FFC461]">
-                      ({activeCursesCount})
-                    </span>
-                  )}
-                </button>
-              </>
-            )}
-
-            {onOpenStory && (
-              <>
-                <span className="text-[#F4EFE6]/25 select-none" aria-hidden="true">·</span>
-                <button
-                  type="button"
-                  data-testid="open-story-btn"
-                  onClick={onOpenStory}
-                  className="min-h-[40px] px-2.5 py-1.5 rounded-md hover:bg-[#20262D]/90 inline-flex items-center gap-1.5 text-[#F4EFE6] hover:text-[#66D9C3] transition-colors cursor-pointer"
-                >
-                  <span>{isTr ? 'Hikâye' : 'Story'}</span>
-                  {storyClaimableCount > 0 && (
-                    <span className="font-mono-num text-xs font-bold text-[#66D9C3]">
-                      ({storyClaimableCount})
-                    </span>
-                  )}
-                </button>
-              </>
-            )}
-
-            {onOpenTournament && (
-              <>
-                <span className="text-[#F4EFE6]/25 select-none" aria-hidden="true">·</span>
-                <button
-                  type="button"
-                  data-testid="open-tournament-btn"
-                  onClick={onOpenTournament}
-                  className="min-h-[40px] px-2.5 py-1.5 rounded-md hover:bg-[#20262D]/90 inline-flex items-center gap-1.5 text-[#FFC461] hover:text-[#66D9C3] transition-colors cursor-pointer"
-                >
-                  <Trophy className="w-3.5 h-3.5 shrink-0" />
-                  <span>{isTr ? 'Turnuva' : 'Cup'}</span>
-                </button>
-              </>
-            )}
-          </nav>
         </div>
 
-        {/* Calm Second-Layer Panel: Continuous Mission + Leaderboard (Tabbed to prevent wall-of-cards clutter) */}
-        <aside className="w-full max-w-md lg:max-w-[336px] rounded-lg bg-[#15191E]/88 border border-[#F4EFE6]/14 shadow-[0_12px_32px_rgba(0,0,0,0.58)] overflow-hidden">
+        {/* RIGHT COLUMN (3 cols): Live Intel Panel (Continuous Mission · Leaderboard · Weekly) */}
+        <aside className="lg:col-span-3 panel-3d rounded-xl overflow-hidden">
           <div
             role="tablist"
             aria-label={isTr ? 'Görev ve Sıralama' : 'Mission and Leaderboard'}
-            className={`grid border-b border-[#F4EFE6]/12 bg-[#20262D]/65 ${
+            className={`grid border-b border-[#F4EFE6]/12 bg-[#1A2027]/85 ${
               weeklyChallenge ? 'grid-cols-3' : 'grid-cols-2'
             }`}
           >
@@ -977,9 +1227,9 @@ export function TitleScreen({
               aria-selected={drawerTab === 'mission'}
               data-testid="title-tab-mission"
               onClick={() => setDrawerTab('mission')}
-              className={`min-h-[40px] px-2 py-2 text-xs font-bold uppercase tracking-wider inline-flex items-center justify-center gap-1 transition-colors cursor-pointer border-b-2 ${
+              className={`min-h-[42px] px-2 py-2 text-xs font-bold uppercase tracking-wider inline-flex items-center justify-center gap-1 transition-colors cursor-pointer border-b-2 ${
                 drawerTab === 'mission'
-                  ? 'border-[#66D9C3] text-[#F4EFE6] bg-[#15191E]/75'
+                  ? 'border-[#66D9C3] text-[#F4EFE6] bg-[#232B34]/75'
                   : 'border-transparent text-[#B6B0A4] hover:text-[#F4EFE6]'
               }`}
             >
@@ -993,9 +1243,9 @@ export function TitleScreen({
               aria-selected={drawerTab === 'leaderboard'}
               data-testid="title-tab-leaderboard"
               onClick={() => setDrawerTab('leaderboard')}
-              className={`min-h-[40px] px-2 py-2 text-xs font-bold uppercase tracking-wider inline-flex items-center justify-center gap-1 transition-colors cursor-pointer border-b-2 ${
+              className={`min-h-[42px] px-2 py-2 text-xs font-bold uppercase tracking-wider inline-flex items-center justify-center gap-1 transition-colors cursor-pointer border-b-2 ${
                 drawerTab === 'leaderboard'
-                  ? 'border-[#FFC461] text-[#F4EFE6] bg-[#15191E]/75'
+                  ? 'border-[#FFC461] text-[#F4EFE6] bg-[#232B34]/75'
                   : 'border-transparent text-[#B6B0A4] hover:text-[#F4EFE6]'
               }`}
             >
@@ -1009,9 +1259,9 @@ export function TitleScreen({
                 aria-selected={drawerTab === 'weekly'}
                 data-testid="title-tab-weekly"
                 onClick={() => setDrawerTab('weekly')}
-                className={`min-h-[40px] px-2 py-2 text-xs font-bold uppercase tracking-wider inline-flex items-center justify-center gap-1 transition-colors cursor-pointer border-b-2 ${
+                className={`min-h-[42px] px-2 py-2 text-xs font-bold uppercase tracking-wider inline-flex items-center justify-center gap-1 transition-colors cursor-pointer border-b-2 ${
                   drawerTab === 'weekly'
-                    ? 'border-[#FF7465] text-[#F4EFE6] bg-[#15191E]/75'
+                    ? 'border-[#FF7465] text-[#F4EFE6] bg-[#232B34]/75'
                     : 'border-transparent text-[#B6B0A4] hover:text-[#F4EFE6]'
                 }`}
               >
@@ -1059,7 +1309,7 @@ export function TitleScreen({
                     : `${continuousMission.progress}/${continuousMission.target}`}
                 </span>
               </div>
-              <div className="h-2 bg-[#20262D] rounded-sm overflow-hidden">
+              <div className="h-2 panel-3d-recessed rounded-sm overflow-hidden">
                 <div
                   className="h-full transition-[width] duration-200 bg-[#66D9C3]"
                   style={{ width: `${missionPct}%` }}
@@ -1067,7 +1317,7 @@ export function TitleScreen({
               </div>
             </div>
 
-            <div className="mt-2 flex items-center justify-between text-xs text-[#B6B0A4] font-mono-num">
+            <div className="mt-2.5 flex items-center justify-between text-xs text-[#B6B0A4] font-mono-num">
               <span>
                 {isTr ? 'Tamamlanan' : 'Done'}: {continuousMission.totalCompleted}
               </span>
@@ -1114,7 +1364,7 @@ export function TitleScreen({
                   return (
                     <div
                       data-testid="leaderboard-optin-prompt"
-                      className="mb-2 px-2.5 py-2 rounded bg-[#20262D] border border-[#F4EFE6]/15 flex items-center justify-between gap-2 text-xs"
+                      className="mb-2 px-2.5 py-2 rounded-lg bg-[#20262D] border border-[#F4EFE6]/15 flex items-center justify-between gap-2 text-xs"
                     >
                       <span className="text-[#F4EFE6] leading-snug">
                         {t.leaderboardOptInDesc}
@@ -1134,7 +1384,7 @@ export function TitleScreen({
               return (
                 <div
                   data-testid="leaderboard-my-rank"
-                  className="mb-2 px-2.5 py-1.5 rounded bg-[#1A2926] border border-[#66D9C3]/40 flex items-center justify-between gap-2 text-xs"
+                  className="mb-2 px-2.5 py-1.5 rounded-lg bg-[#1A2926] border border-[#66D9C3]/40 flex items-center justify-between gap-2 text-xs"
                 >
                   <span className="text-[#66D9C3] font-semibold truncate">
                     {myIdx >= 0 ? (
@@ -1158,17 +1408,17 @@ export function TitleScreen({
             })()}
 
             {leaderboard.length > 0 ? (
-              <div className="flex flex-col gap-1 max-h-[220px] short:max-h-[120px] overflow-y-auto pr-0.5">
+              <div className="flex flex-col gap-1 max-h-[240px] short:max-h-[120px] overflow-y-auto pr-0.5">
                 {leaderboard.map((row, index) => {
                   const rowTitle = getEquippedTitleLabel(row.equippedTitleId, language);
                   return (
                     <div
                       key={row.uid}
                       data-testid={`leaderboard-row-${index + 1}`}
-                      className={`flex items-center justify-between gap-2 text-xs px-2 py-1.5 rounded ${
+                      className={`flex items-center justify-between gap-2 text-xs px-2 py-1.5 rounded-md ${
                         row.uid === user?.uid
                           ? 'bg-[#1A2926] border border-[#66D9C3]/40'
-                          : 'bg-[#20262D]/60'
+                          : 'bg-[#20262D]/70 border border-[#F4EFE6]/6'
                       }`}
                     >
                       <div className="flex items-center gap-2 min-w-0">
@@ -1309,7 +1559,7 @@ export function TitleScreen({
                   type="button"
                   data-testid="start-weekly-challenge-btn"
                   onClick={onStartWeeklyChallenge}
-                  className="mt-2.5 min-h-[44px] w-full px-3 py-2 rounded-lg bg-[#FFC461] hover:bg-[#FFD07A] border border-[#FFE0A3] text-[#15191E] font-display text-sm font-extrabold uppercase tracking-wider flex items-center justify-center gap-1.5 cursor-pointer"
+                  className="btn-3d-primary mt-2.5 min-h-[44px] w-full px-3 py-2 rounded-lg font-display text-sm font-extrabold uppercase tracking-wider flex items-center justify-center gap-1.5 cursor-pointer"
                 >
                   <Play className="w-3.5 h-3.5 fill-current" />
                   <span>{isTr ? 'Haftalık Modu Başlat' : 'Start Weekly Challenge'}</span>
@@ -1366,7 +1616,7 @@ export function TitleScreen({
         </aside>
       </div>
 
-      {/* Bottom Control Hint Line (Desktop only) */}
+      {/* Quiet Bottom Control Hint Bar */}
       <footer className="hidden lg:block short:hidden text-xs text-[#B6B0A4] hud-text-shadow shrink-0 pt-1">
         {t.controlsHint}
       </footer>

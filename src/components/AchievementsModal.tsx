@@ -205,15 +205,15 @@ export function AchievementsModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-[#15191E]/92 pointer-events-auto"
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-[#0D1014]/88 backdrop-blur-sm pointer-events-auto"
       role="dialog"
       aria-modal="true"
       aria-labelledby="achievements-modal-heading"
       data-testid="achievements-modal"
     >
-      <div className="w-full max-w-4xl max-h-[90vh] flex flex-col bg-[#15191E] border border-[#F4EFE6]/16 rounded-lg shadow-[0_24px_60px_rgba(0,0,0,0.92)] overflow-hidden">
+      <div className="w-full max-w-4xl max-h-[90vh] flex flex-col panel-3d-modal rounded-xl overflow-hidden">
         {/* Header */}
-        <div className="px-4 sm:px-6 py-4 bg-[#20262D] border-b border-[#F4EFE6]/12 flex items-center justify-between gap-3 shrink-0">
+        <div className="px-4 sm:px-6 py-4 bg-[#20262D]/85 border-b border-[#F4EFE6]/12 flex items-center justify-between gap-3 shrink-0">
           <div className="min-w-0">
             <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-[0.14em] text-[#FFC461]">
               <Award className="w-4 h-4 shrink-0" />

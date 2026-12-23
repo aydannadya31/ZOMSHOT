@@ -370,9 +370,9 @@ export function MarketModal({
       aria-labelledby="market-modal-title"
       data-testid="market-modal"
     >
-      <div className="w-full max-w-4xl max-h-[94vh] flex flex-col bg-[#15191E] border border-[#F4EFE6]/16 rounded-xl shadow-[0_24px_64px_rgba(0,0,0,0.9)] overflow-hidden">
+      <div className="w-full max-w-4xl max-h-[94vh] flex flex-col panel-3d-modal rounded-xl overflow-hidden">
         {/* Header */}
-        <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3 px-3.5 sm:px-6 py-3 sm:py-4 bg-[#20262D] border-b border-[#F4EFE6]/12 shrink-0">
+        <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3 px-3.5 sm:px-6 py-3 sm:py-4 bg-[#20262D]/85 border-b border-[#F4EFE6]/12 shrink-0">
           <div className="min-w-0">
             <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-[0.14em] text-[#66D9C3]">
               <ShoppingBag className="w-3.5 h-3.5 shrink-0" />

@@ -67,15 +67,15 @@ export function ShopModal({
 
   return (
     <div
-      className="fixed inset-0 z-40 flex items-center justify-center p-3 sm:p-5 bg-[#15191E]/88 overflow-y-auto pointer-events-auto"
+      className="fixed inset-0 z-40 flex items-center justify-center p-3 sm:p-5 bg-[#0D1014]/86 backdrop-blur-sm overflow-y-auto pointer-events-auto"
       role="dialog"
       aria-modal="true"
       aria-labelledby="shop-heading"
       data-testid="shop-modal"
     >
-      <div className="w-full max-w-2xl bg-[#15191E] border border-[#F4EFE6]/16 rounded-lg shadow-[0_24px_60px_rgba(0,0,0,0.88)] overflow-hidden my-auto">
+      <div className="w-full max-w-2xl panel-3d-modal rounded-xl overflow-hidden my-auto">
         {/* Header Bar */}
-        <div className="px-4 py-3 sm:px-6 sm:py-3.5 bg-[#20262D] border-b border-[#F4EFE6]/12 flex flex-wrap items-center justify-between gap-3">
+        <div className="px-4 py-3 sm:px-6 sm:py-3.5 bg-[#20262D]/85 border-b border-[#F4EFE6]/12 flex flex-wrap items-center justify-between gap-3">
           <div>
             <div className="text-xs font-semibold uppercase tracking-widest text-[#FFC461]">
               {t.roundLabel} {hud.round} {t.roundCompleteHeader} · {t.livesLabel} {hud.lives}/{hud.maxLives}
@@ -93,7 +93,7 @@ export function ShopModal({
               type="button"
               data-testid="shop-open-market-btn"
               onClick={onOpenMarket}
-              className="min-h-[44px] px-3 py-1.5 rounded-md bg-[#15191E] hover:bg-[#2A323B] border border-[#66D9C3]/40 text-[#F4EFE6] font-display text-xs sm:text-sm font-bold tracking-wider uppercase inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors"
+              className="tile-3d min-h-[44px] px-3 py-1.5 rounded-lg border-[#66D9C3]/45 text-[#F4EFE6] font-display text-xs sm:text-sm font-bold tracking-wider uppercase inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
               <ShoppingBag className="w-4 h-4 text-[#66D9C3] shrink-0" />
               <span>{isTr ? 'TL Al (Market)' : 'Buy TL (Market)'}</span>
@@ -180,7 +180,7 @@ export function ShopModal({
                 type="button"
                 data-testid="shop-open-arsenal-btn"
                 onClick={() => onOpenArsenal('weapons')}
-                className="min-h-[44px] px-3 py-1.5 rounded-md bg-[#20262D] hover:bg-[#2A323B] border border-[#FFC461]/40 text-xs font-bold uppercase tracking-wider text-[#F4EFE6] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                className="tile-3d min-h-[44px] px-3 py-1.5 rounded-lg border-[#FFC461]/40 text-xs font-bold uppercase tracking-wider text-[#F4EFE6] inline-flex items-center gap-1.5 cursor-pointer"
               >
                 <Crosshair className="w-3.5 h-3.5 text-[#FFC461] shrink-0" />
                 <span>
@@ -191,7 +191,7 @@ export function ShopModal({
                 type="button"
                 data-testid="shop-open-outfits-btn"
                 onClick={() => onOpenArsenal('outfits')}
-                className="min-h-[44px] px-3 py-1.5 rounded-md bg-[#20262D] hover:bg-[#2A323B] border border-[#66D9C3]/40 text-xs font-bold uppercase tracking-wider text-[#F4EFE6] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                className="tile-3d min-h-[44px] px-3 py-1.5 rounded-lg border-[#66D9C3]/40 text-xs font-bold uppercase tracking-wider text-[#F4EFE6] inline-flex items-center gap-1.5 cursor-pointer"
               >
                 <Shield className="w-3.5 h-3.5 text-[#66D9C3] shrink-0" />
                 <span>
@@ -205,7 +205,7 @@ export function ShopModal({
             type="button"
             data-testid="shop-open-character-select-btn"
             onClick={onOpenCharacterSelect}
-            className="group w-full min-h-[56px] px-3 py-2 rounded-md border border-[#F4EFE6]/16 hover:border-[#FFC461]/60 bg-[#20262D] hover:bg-[#272F38] text-left flex items-center gap-3 transition-colors cursor-pointer"
+            className="tile-3d group w-full min-h-[56px] px-3 py-2 rounded-lg text-left flex items-center gap-3 cursor-pointer"
           >
             <div className="w-10 h-12 rounded bg-[#15191E] border border-[#F4EFE6]/16 flex items-center justify-center overflow-hidden shrink-0">
               {!showcaseFailed[hud.hunterId] ? (
@@ -306,7 +306,7 @@ export function ShopModal({
               <div
                 key={key}
                 data-testid={`upgrade-card-${key}`}
-                className={`bg-[#20262D] border ${cardBorderClass} rounded-md p-3.5 flex flex-col justify-between gap-2.5`}
+                className={`panel-3d border ${cardBorderClass} rounded-lg p-3.5 flex flex-col justify-between gap-2.5`}
               >
                 <div>
                   <div className="flex items-start justify-between gap-2">
@@ -461,10 +461,8 @@ export function ShopModal({
               e.currentTarget.blur();
               onContinue();
             }}
-            className={`w-full sm:w-auto min-h-[48px] px-7 py-2.5 rounded-md active:scale-[0.98] font-display text-xl font-bold tracking-wider uppercase border shadow-md transition-all cursor-pointer whitespace-nowrap ${
-              nextIsBoss
-                ? 'bg-[#FF7465] hover:bg-[#FF897C] text-[#15191E] border-[#FFA99F]'
-                : 'bg-[#FFC461] hover:bg-[#FFD07A] text-[#15191E] border-[#FFE0A3]'
+            className={`w-full sm:w-auto min-h-[50px] px-7 py-2.5 rounded-lg font-display text-xl font-extrabold tracking-wider uppercase cursor-pointer whitespace-nowrap ${
+              nextIsBoss ? 'btn-3d-coral' : 'btn-3d-primary'
             }`}
           >
             {nextIsBoss

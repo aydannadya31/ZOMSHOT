@@ -199,10 +199,10 @@ export function BountyBoardModal({
       <div
         ref={dialogRef}
         tabIndex={-1}
-        className="w-full max-w-5xl max-h-[92vh] bg-[#15191E] border border-[#F4EFE6]/16 rounded-lg shadow-[0_28px_72px_rgba(0,0,0,0.92)] flex flex-col overflow-hidden outline-none"
+        className="w-full max-w-5xl max-h-[92vh] panel-3d-modal rounded-xl flex flex-col overflow-hidden outline-none"
       >
         {/* Header */}
-        <div className="px-4 sm:px-6 py-4 bg-[#1A2027] border-b border-[#F4EFE6]/12 flex items-start justify-between gap-4">
+        <div className="px-4 sm:px-6 py-4 bg-[#20262D]/85 border-b border-[#F4EFE6]/12 flex items-start justify-between gap-4">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-semibold uppercase tracking-[0.14em] text-[#B6B0A4]">
               <span className="inline-flex items-center gap-1.5 text-[#FFC461]">

@@ -227,9 +227,9 @@ export function ArsenalModal({
       aria-labelledby="arsenal-modal-title"
       data-testid="arsenal-modal"
     >
-      <div className="w-full max-w-6xl bg-[#15191E] border border-[#F4EFE6]/16 rounded-xl shadow-[0_24px_64px_rgba(0,0,0,0.88)] overflow-hidden my-auto flex flex-col max-h-[92vh]">
+      <div className="w-full max-w-6xl panel-3d-modal rounded-xl overflow-hidden my-auto flex flex-col max-h-[92vh]">
         {/* Header */}
-        <div className="px-4 py-3.5 sm:px-6 bg-[#20262D] border-b border-[#F4EFE6]/12 flex flex-wrap items-center justify-between gap-3 shrink-0">
+        <div className="px-4 py-3.5 sm:px-6 bg-[#20262D]/85 border-b border-[#F4EFE6]/12 flex flex-wrap items-center justify-between gap-3 shrink-0">
           <div>
             <div className="text-xs font-bold uppercase tracking-[0.14em] text-[#FFC461]">
               {isTr

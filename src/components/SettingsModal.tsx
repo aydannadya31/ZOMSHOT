@@ -145,7 +145,7 @@ export function SettingsModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-[#090b0d]/86 overflow-y-auto pointer-events-auto"
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-[#0D1014]/86 backdrop-blur-sm overflow-y-auto pointer-events-auto"
       role="dialog"
       aria-modal="true"
       aria-labelledby="settings-heading"
@@ -154,10 +154,10 @@ export function SettingsModal({
       <div
         ref={dialogRef}
         tabIndex={-1}
-        className="w-full max-w-lg bg-[#16191c] border-2 border-[#4d4437] rounded-xl shadow-[0_24px_64px_rgba(0,0,0,0.88)] overflow-hidden my-auto outline-none"
+        className="w-full max-w-lg panel-3d-modal rounded-xl overflow-hidden my-auto outline-none"
       >
         {/* Header */}
-        <div className="px-5 py-3.5 bg-[#1e2226] border-b border-[#34302a] flex items-center justify-between gap-3">
+        <div className="px-5 py-3.5 bg-[#20262D]/85 border-b border-[#F4EFE6]/12 flex items-center justify-between gap-3">
           <div>
             <h2
               id="settings-heading"

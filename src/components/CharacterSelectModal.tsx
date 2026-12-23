@@ -155,9 +155,9 @@ export function CharacterSelectModal({
       aria-labelledby="character-select-title"
       data-testid="character-select-modal"
     >
-      <div className="w-full max-w-5xl max-h-[94vh] flex flex-col bg-[#15191E] border border-[#F4EFE6]/16 rounded-xl shadow-[0_24px_64px_rgba(0,0,0,0.9)] overflow-hidden">
+      <div className="w-full max-w-5xl max-h-[94vh] flex flex-col panel-3d-modal rounded-xl overflow-hidden">
         {/* Modal Header */}
-        <div className="px-4 sm:px-6 py-3.5 sm:py-4 bg-[#20262D] border-b border-[#F4EFE6]/12 flex items-center justify-between gap-3 shrink-0">
+        <div className="px-4 sm:px-6 py-3.5 sm:py-4 bg-[#20262D]/85 border-b border-[#F4EFE6]/12 flex items-center justify-between gap-3 shrink-0">
           <div className="min-w-0">
             <div className="text-xs font-medium text-[#B6B0A4] flex flex-wrap items-center gap-x-2 gap-y-0.5">
               <span>{isTr ? 'Avcı Kadrosu' : 'Hunter Roster'}</span>
