@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { Pause, Play, RotateCcw, ZoomIn, ZoomOut } from 'lucide-react';
+import { RectAreaLightUniformsLib } from 'three/examples/jsm/lights/RectAreaLightUniformsLib.js';
+import { Layers, Pause, Play, RotateCcw, ZoomIn, ZoomOut } from 'lucide-react';
 import type { OutfitId, WeaponId } from '../game/arsenal';
 import type { WeaponAttachmentId, WeaponElementId } from '../game/weaponMods';
 import type { HunterId } from '../game/types';
@@ -19,10 +20,16 @@ import {
   getHunter3DProfile,
   getVehicle3DProfile,
 } from '../game/vehicleAndHunter3dModels';
+import {
+  buildPhotoSculpted3DModel,
+  supportsDefaultPhotoSculpt,
+} from '../game/photoSculpt3d';
+import { createStudioDeckTexture } from '../game/realistic3dHelpers';
 import type { GameLanguage } from '../game/settings';
 
 export type Arsenal3DPreviewMode = 'weapon' | 'outfit' | 'vehicle' | 'hunter';
 type CameraPresetId = 'hero' | 'side' | 'front';
+type PreviewRenderStyle = 'auto' | 'photo' | 'model';
 
 export interface Arsenal3DPreviewProps {
   mode: Arsenal3DPreviewMode;
@@ -96,7 +103,22 @@ interface OrbitState {
   autoRotate: boolean;
 }
 
-function getPresetAngles(mode: Arsenal3DPreviewMode, preset: CameraPresetId): { yaw: number; pitch: number; distScale: number } {
+function getPresetAngles(
+  mode: Arsenal3DPreviewMode,
+  preset: CameraPresetId,
+  isPhotoSculpt = false
+): { yaw: number; pitch: number; distScale: number } {
+  if (isPhotoSculpt) {
+    switch (preset) {
+      case 'side':
+        return { yaw: 0.72, pitch: 0.14, distScale: 0.96 };
+      case 'front':
+        return { yaw: 0.0, pitch: 0.08, distScale: 0.92 };
+      case 'hero':
+      default:
+        return { yaw: 0.24, pitch: 0.14, distScale: 0.96 };
+    }
+  }
   if (mode === 'weapon') {
     switch (preset) {
       case 'side':
@@ -162,6 +184,16 @@ export const Arsenal3DPreview: React.FC<Arsenal3DPreviewProps> = ({
   const [webglFailed, setWebglFailed] = useState(false);
   const [autoRotate, setAutoRotate] = useState(true);
   const [activePreset, setActivePreset] = useState<CameraPresetId>('hero');
+  const [renderStyle, setRenderStyle] = useState<PreviewRenderStyle>('auto');
+
+  // Reset manual style override when switching item categories or hunters so each opens in its best 1:1 mode
+  useEffect(() => {
+    setRenderStyle('auto');
+  }, [mode, hunterId]);
+
+  const usePhotoSculpt =
+    renderStyle === 'photo' ||
+    (renderStyle === 'auto' && supportsDefaultPhotoSculpt(mode, hunterId));
 
   const resolveActiveProfile = () => {
     if (mode === 'weapon') return getWeapon3DProfile(weaponId);
@@ -171,7 +203,7 @@ export const Arsenal3DPreview: React.FC<Arsenal3DPreviewProps> = ({
   };
 
   const initialProfile = resolveActiveProfile();
-  const initialAngles = getPresetAngles(mode, 'hero');
+  const initialAngles = getPresetAngles(mode, 'hero', usePhotoSculpt);
 
   const orbitRef = useRef<OrbitState>({
     targetYaw: initialAngles.yaw,
@@ -300,14 +332,28 @@ export const Arsenal3DPreview: React.FC<Arsenal3DPreviewProps> = ({
     scene.add(accentLight);
     sceneRefs.current.accentLight = accentLight;
 
+    // Showroom RectAreaLight softboxes for crisp specular reflections on clearcoat paint, gunmetal & glass (skipped on software WebGL)
+    if (!sceneRefs.current.isSoftwareGl) {
+      RectAreaLightUniformsLib.init();
+      const topSoftbox = new THREE.RectAreaLight('#fff7eb', 2.4, 4.2, 2.2);
+      topSoftbox.position.set(1.6, 3.8, 2.4);
+      topSoftbox.lookAt(0, 0.85, 0);
+      scene.add(topSoftbox);
+
+      const coolSideSoftbox = new THREE.RectAreaLight('#a6dbff', 1.65, 3.2, 2.0);
+      coolSideSoftbox.position.set(-3.2, 1.9, -1.8);
+      coolSideSoftbox.lookAt(0, 0.85, 0);
+      scene.add(coolSideSoftbox);
+    }
+
     // Grounded Tactical Turntable Plinth + Studio Floor (sized cleanly for vehicles too!)
     const studioGroup = new THREE.Group();
     scene.add(studioGroup);
 
     const floorMat = new THREE.MeshStandardMaterial({
       color: '#171c22',
-      roughness: 0.88,
-      metalness: 0.12,
+      roughness: 0.86,
+      metalness: 0.16,
     });
     const floor = new THREE.Mesh(new THREE.CircleGeometry(8.4, 48), floorMat);
     floor.rotation.x = -Math.PI / 2;
@@ -316,14 +362,27 @@ export const Arsenal3DPreview: React.FC<Arsenal3DPreviewProps> = ({
     studioGroup.add(floor);
 
     const plinthMat = new THREE.MeshStandardMaterial({
-      color: '#20262e',
-      roughness: 0.42,
-      metalness: 0.78,
+      color: '#1e242c',
+      roughness: 0.36,
+      metalness: 0.82,
     });
-    const plinth = new THREE.Mesh(new THREE.CylinderGeometry(1.62, 1.72, 0.09, 52), plinthMat);
+    const plinth = new THREE.Mesh(new THREE.CylinderGeometry(1.62, 1.74, 0.09, 56), plinthMat);
     plinth.position.y = -0.045;
     plinth.receiveShadow = true;
     studioGroup.add(plinth);
+
+    const deckTex = createStudioDeckTexture(sceneRefs.current.isSoftwareGl);
+    const deckMat = new THREE.MeshStandardMaterial({
+      color: '#ffffff',
+      map: deckTex,
+      roughness: 0.34,
+      metalness: 0.72,
+    });
+    const deckDisc = new THREE.Mesh(new THREE.CircleGeometry(1.6, 56), deckMat);
+    deckDisc.rotation.x = -Math.PI / 2;
+    deckDisc.position.y = 0.001;
+    deckDisc.receiveShadow = true;
+    studioGroup.add(deckDisc);
 
     const pedestalRingMat = new THREE.MeshStandardMaterial({
       color: '#ffc461',
@@ -540,6 +599,7 @@ export const Arsenal3DPreview: React.FC<Arsenal3DPreviewProps> = ({
         sceneRefs.current.currentModel = null;
       }
       disposeObject3D(studioGroup);
+      if (deckTex) deckTex.dispose();
       if (contactTex) contactTex.dispose();
       envTarget.dispose();
       renderer.dispose();
@@ -556,24 +616,42 @@ export const Arsenal3DPreview: React.FC<Arsenal3DPreviewProps> = ({
     };
   }, []);
 
-  // 2. Rebuild ONLY the active 3D model when selection or upgrade props change
+  // 2. Rebuild ONLY the active 3D model when selection, style, or upgrade props change
   useEffect(() => {
     const mount = sceneRefs.current.modelMount;
     if (!mount) return;
+    let cancelled = false;
 
-    if (sceneRefs.current.currentModel) {
-      mount.remove(sceneRefs.current.currentModel);
-      disposeObject3D(sceneRefs.current.currentModel);
-      sceneRefs.current.currentModel = null;
-      sceneRefs.current.evoHalo = null;
-      sceneRefs.current.turretPivot = null;
-      sceneRefs.current.sawbladeL = null;
-      sceneRefs.current.sawbladeR = null;
-    }
+    const swapActiveModel = (nextModel: THREE.Group, frameFromBounds = false) => {
+      if (sceneRefs.current.currentModel) {
+        mount.remove(sceneRefs.current.currentModel);
+        disposeObject3D(sceneRefs.current.currentModel);
+        sceneRefs.current.currentModel = null;
+        sceneRefs.current.evoHalo = null;
+        sceneRefs.current.turretPivot = null;
+        sceneRefs.current.sawbladeL = null;
+        sceneRefs.current.sawbladeR = null;
+      }
+      mount.add(nextModel);
+      sceneRefs.current.currentModel = nextModel;
+      sceneRefs.current.evoHalo = nextModel.getObjectByName('evolution_halo') ?? null;
+      sceneRefs.current.turretPivot = nextModel.getObjectByName('vehicle_turret_group') ?? null;
+      sceneRefs.current.sawbladeL = nextModel.getObjectByName('sawblade_-1') ?? null;
+      sceneRefs.current.sawbladeR = nextModel.getObjectByName('sawblade_1') ?? null;
 
-    let nextModel: THREE.Group;
+      if (frameFromBounds) {
+        const box = new THREE.Box3().setFromObject(nextModel);
+        if (!box.isEmpty()) {
+          const center = box.getCenter(new THREE.Vector3());
+          orbitRef.current.targetY = Math.max(0.42, center.y);
+        }
+      }
+    };
+
+    // Always mount the synchronous 360° 3D model immediately (zero blank flash while original artwork sculpts)
+    let syncModel: THREE.Group;
     if (mode === 'weapon') {
-      nextModel = buildWeapon3DModel({
+      syncModel = buildWeapon3DModel({
         weaponId,
         level: weaponLevel,
         attachmentId,
@@ -583,14 +661,14 @@ export const Arsenal3DPreview: React.FC<Arsenal3DPreviewProps> = ({
         isSoftwareGl: sceneRefs.current.isSoftwareGl,
       });
     } else if (mode === 'outfit') {
-      nextModel = buildOutfit3DModel({
+      syncModel = buildOutfit3DModel({
         outfitId,
         level: outfitLevel,
         locked: isLocked,
         isSoftwareGl: sceneRefs.current.isSoftwareGl,
       });
     } else if (mode === 'vehicle') {
-      nextModel = buildVehicle3DModel({
+      syncModel = buildVehicle3DModel({
         variant: vehicleVariant,
         turretModule: vehicleTurretModule,
         hasTurret: vehicleHasTurret,
@@ -601,19 +679,14 @@ export const Arsenal3DPreview: React.FC<Arsenal3DPreviewProps> = ({
         isSoftwareGl: sceneRefs.current.isSoftwareGl,
       });
     } else {
-      nextModel = buildHunter3DModel({
+      syncModel = buildHunter3DModel({
         hunterId,
         totalUpgradeLevel: hunterTotalUpgradeLevel,
         isSoftwareGl: sceneRefs.current.isSoftwareGl,
       });
     }
 
-    mount.add(nextModel);
-    sceneRefs.current.currentModel = nextModel;
-    sceneRefs.current.evoHalo = nextModel.getObjectByName('evolution_halo') ?? null;
-    sceneRefs.current.turretPivot = nextModel.getObjectByName('vehicle_turret_group') ?? null;
-    sceneRefs.current.sawbladeL = nextModel.getObjectByName('sawblade_-1') ?? null;
-    sceneRefs.current.sawbladeR = nextModel.getObjectByName('sawblade_1') ?? null;
+    swapActiveModel(syncModel, false);
 
     const activeProfile = resolveActiveProfile();
     const accentColorHex =
@@ -635,9 +708,39 @@ export const Arsenal3DPreview: React.FC<Arsenal3DPreviewProps> = ({
       sceneRefs.current.accentLight.color.set(accentColorHex);
     }
 
-    const presetAngles = getPresetAngles(mode, activePreset);
+    const presetAngles = getPresetAngles(mode, activePreset, usePhotoSculpt);
     orbitRef.current.targetY = activeProfile.targetY;
     orbitRef.current.targetDistance = activeProfile.defaultCameraDistance * presetAngles.distScale;
+
+    // When 1:1 Original Artwork Volumetric 3D mode is active, sculpt directly from the original asset!
+    if (usePhotoSculpt) {
+      void buildPhotoSculpted3DModel({
+        kind: mode,
+        weaponId,
+        weaponLevel,
+        attachmentId,
+        elementId,
+        evolved,
+        outfitId,
+        outfitLevel,
+        vehicleVariant,
+        hunterId,
+        hunterTotalUpgradeLevel,
+        locked: isLocked,
+        isSoftwareGl: sceneRefs.current.isSoftwareGl,
+      }).then((sculptedModel) => {
+        if (!sculptedModel) return;
+        if (cancelled || sceneRefs.current.modelMount !== mount) {
+          disposeObject3D(sculptedModel);
+          return;
+        }
+        swapActiveModel(sculptedModel, true);
+      });
+    }
+
+    return () => {
+      cancelled = true;
+    };
   }, [
     mode,
     weaponId,
@@ -658,16 +761,23 @@ export const Arsenal3DPreview: React.FC<Arsenal3DPreviewProps> = ({
     hunterTotalUpgradeLevel,
     isLocked,
     activePreset,
+    usePhotoSculpt,
   ]);
 
-  const applyPreset = (preset: CameraPresetId) => {
+  const applyPreset = (preset: CameraPresetId, forcePhotoSculpt?: boolean) => {
     setActivePreset(preset);
     const activeProfile = resolveActiveProfile();
-    const p = getPresetAngles(mode, preset);
+    const p = getPresetAngles(mode, preset, forcePhotoSculpt ?? usePhotoSculpt);
     orbitRef.current.targetYaw = p.yaw;
     orbitRef.current.targetPitch = p.pitch;
     orbitRef.current.targetDistance = activeProfile.defaultCameraDistance * p.distScale;
     orbitRef.current.targetY = activeProfile.targetY;
+  };
+
+  const handleToggleRenderStyle = () => {
+    const nextPhoto = !usePhotoSculpt;
+    setRenderStyle(nextPhoto ? 'photo' : 'model');
+    applyPreset('hero', nextPhoto);
   };
 
   const handleZoom = (delta: number) => {
@@ -785,6 +895,39 @@ export const Arsenal3DPreview: React.FC<Arsenal3DPreviewProps> = ({
               </button>
             );
           })}
+
+          <div className="h-3.5 w-[1px] bg-[#2C343E] mx-0.5" />
+
+          <button
+            type="button"
+            data-testid="arsenal-3d-toggle-style"
+            onClick={handleToggleRenderStyle}
+            title={
+              usePhotoSculpt
+                ? isEn
+                  ? 'Switch to full 360° 3D model'
+                  : 'Tam 360° 3D modele geç'
+                : isEn
+                  ? 'Switch to 1:1 original artwork 3D'
+                  : 'Birebir orijinal görsel 3D moduna geç'
+            }
+            className={`inline-flex items-center gap-1 px-2 py-1 rounded-[3px] text-[10px] font-bold uppercase tracking-[0.04em] transition-colors whitespace-nowrap ${
+              usePhotoSculpt
+                ? 'bg-[#20262D] text-[#66D9C3] border border-[#2F524C]'
+                : 'text-[#C6CDD5] hover:bg-[#20262D] hover:text-[#F4EFE6]'
+            }`}
+          >
+            <Layers className="w-3 h-3 shrink-0" />
+            <span>
+              {usePhotoSculpt
+                ? isEn
+                  ? 'Original 3D'
+                  : 'Orijinal 3D'
+                : isEn
+                  ? 'Full 360°'
+                  : 'Tam 360°'}
+            </span>
+          </button>
 
           <div className="h-3.5 w-[1px] bg-[#2C343E] mx-0.5" />
 

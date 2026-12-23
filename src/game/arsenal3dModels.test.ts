@@ -225,3 +225,25 @@ test('all 6 playable in-game hunters build grounded 3D models with signature wea
   }
 });
 
+test('photoSculpt3d selects 1:1 original artwork mode for clean-backdrop items and handles Node safely', async () => {
+  const { buildPhotoSculpted3DModel, supportsDefaultPhotoSculpt } = await import('./photoSculpt3d');
+
+  assert.equal(supportsDefaultPhotoSculpt('weapon'), true);
+  assert.equal(supportsDefaultPhotoSculpt('outfit'), true);
+  assert.equal(supportsDefaultPhotoSculpt('vehicle'), false);
+  assert.equal(supportsDefaultPhotoSculpt('hunter', 'male'), false);
+  assert.equal(supportsDefaultPhotoSculpt('hunter', 'female'), false);
+  assert.equal(supportsDefaultPhotoSculpt('hunter', 'female2'), true);
+  assert.equal(supportsDefaultPhotoSculpt('hunter', 'male3'), true);
+  assert.equal(supportsDefaultPhotoSculpt('hunter', 'male2'), true);
+  assert.equal(supportsDefaultPhotoSculpt('hunter', 'female3'), true);
+
+  // In Node (no DOM canvas/Image), buildPhotoSculpted3DModel safely resolves null without throwing
+  const nodeResult = await buildPhotoSculpted3DModel({
+    kind: 'weapon',
+    weaponId: 'wasteland_ak',
+  });
+  assert.equal(nodeResult, null);
+});
+
+
