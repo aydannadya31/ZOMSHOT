@@ -696,7 +696,10 @@ export function buildVehicle3DModel(options: Vehicle3DBuildOptions): THREE.Group
       color: new THREE.Color(tex ? '#ffffff' : fallbackHex),
       map: tex,
       roughness: 0.54,
-      metalness: 0.22,
+      metalness: 0.2,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
     });
   };
 
@@ -712,8 +715,8 @@ export function buildVehicle3DModel(options: Vehicle3DBuildOptions): THREE.Group
 
   // --- Sculpted Chassis Construction Matched 1:1 to Original v0..v14.png ---
   if (cfg.chassisType === 'sedan') {
-    frontX = 1.08;
-    rearX = -1.06;
+    frontX = 1.12;
+    rearX = -1.1;
     halfW = 0.46;
     roofY = 0.86;
     turretX = -0.05;
@@ -810,16 +813,16 @@ export function buildVehicle3DModel(options: Vehicle3DBuildOptions): THREE.Group
         addMesh(body, new THREE.CylinderGeometry(0.042, 0.036, 0.08, 12), steelDarkMat, [0.42, 0.65, side * (halfW + 0.03)], [0, 0, Math.PI / 2]);
         addMesh(body, new THREE.CylinderGeometry(0.036, 0.036, 0.018, 12), headlightMat, [0.46, 0.65, side * (halfW + 0.03)], [0, 0, Math.PI / 2]);
       }
-      addMesh(body, new THREE.BoxGeometry(0.46, 0.014, 0.56), policeRoofMat, [-0.26, 0.878, 0], [0, 0, 0], 'police_roof_911');
-      addMesh(body, createChamferedBoxGeometry(0.14, 0.055, 0.62, 0.014), steelDarkMat, [0.02, 0.885, 0]);
-      addMesh(body, createChamferedBoxGeometry(0.12, 0.075, 0.25, 0.016), taillightMat, [0.02, 0.91, -0.18], [0, 0, 0], 'siren_red');
-      addMesh(body, createChamferedBoxGeometry(0.12, 0.075, 0.25, 0.016), blueSirenMat, [0.02, 0.91, 0.18], [0, 0, 0], 'siren_blue');
+      addMesh(body, new THREE.BoxGeometry(0.46, 0.014, 0.56), policeRoofMat, [-0.26, 0.884, 0], [0, 0, 0], 'police_roof_911');
+      addMesh(body, createChamferedBoxGeometry(0.14, 0.055, 0.62, 0.014), steelDarkMat, [0.02, 0.892, 0]);
+      addMesh(body, createChamferedBoxGeometry(0.12, 0.075, 0.25, 0.016), taillightMat, [0.02, 0.916, -0.18], [0, 0, 0], 'siren_red');
+      addMesh(body, createChamferedBoxGeometry(0.12, 0.075, 0.25, 0.016), blueSirenMat, [0.02, 0.916, 0.18], [0, 0, 0], 'siren_blue');
       // Heavy Twin-Post Front Push Bar
       for (const side of [-1, 1]) {
-        addMesh(body, createChamferedBoxGeometry(0.12, 0.32, 0.055, 0.01), steelDarkMat, [1.14, 0.39, side * 0.24], [0, 0, 0]);
+        addMesh(body, createChamferedBoxGeometry(0.12, 0.32, 0.055, 0.01), steelDarkMat, [1.18, 0.39, side * 0.24], [0, 0, 0]);
       }
-      addMesh(body, createChamferedBoxGeometry(0.06, 0.05, 0.56, 0.01), steelDarkMat, [1.17, 0.48, 0], [0, 0, 0], 'push_bar');
-      addMesh(body, createChamferedBoxGeometry(0.06, 0.05, 0.56, 0.01), steelDarkMat, [1.17, 0.34, 0]);
+      addMesh(body, createChamferedBoxGeometry(0.06, 0.05, 0.56, 0.01), steelDarkMat, [1.21, 0.48, 0], [0, 0, 0], 'push_bar');
+      addMesh(body, createChamferedBoxGeometry(0.06, 0.05, 0.56, 0.01), steelDarkMat, [1.21, 0.34, 0]);
     } else if (spec.id === 'polis_tr') {
       // v7.png: White hood/doors/roof/trunk with bold blue "POLİS" lettering + dark navy-blue front & rear fender flanks + push bar + R/W/B lightbar
       const polisDoorMat = makeDecalMat('polis_door', '#d9dde2');
@@ -829,30 +832,30 @@ export function buildVehicle3DModel(options: Vehicle3DBuildOptions): THREE.Group
         addMesh(body, createChamferedBoxGeometry(0.62, 0.26, 0.024), secondaryMat, [0.74, 0.37, side * (halfW + 0.008)]);
         addMesh(body, createChamferedBoxGeometry(0.56, 0.26, 0.024), secondaryMat, [-0.76, 0.39, side * (halfW + 0.008)]);
         // White door panels with blue POLİS text & stripe
-        addMesh(body, new THREE.BoxGeometry(0.92, 0.27, 0.02), polisDoorMat, [-0.04, 0.4, side * (halfW + 0.012)], [0, 0, 0], `polis_door_${side}`);
+        addMesh(body, new THREE.BoxGeometry(0.92, 0.27, 0.02), polisDoorMat, [-0.04, 0.4, side * (halfW + 0.014)], [0, 0, 0], `polis_door_${side}`);
       }
-      addMesh(body, new THREE.BoxGeometry(0.46, 0.014, 0.58), polisHoodMat, [0.76, 0.538, 0], [0, 0, -0.14], 'polis_hood_text');
+      addMesh(body, new THREE.BoxGeometry(0.46, 0.014, 0.58), polisHoodMat, [0.76, 0.568, 0], [0, 0, -0.14], 'polis_hood_text');
       // Red / White / Blue roof lightbar
-      addMesh(body, createChamferedBoxGeometry(0.14, 0.055, 0.64, 0.014), steelDarkMat, [-0.02, 0.885, 0]);
-      addMesh(body, createChamferedBoxGeometry(0.12, 0.075, 0.2, 0.014), taillightMat, [-0.02, 0.91, -0.22], [0, 0, 0], 'siren_red');
-      addMesh(body, createChamferedBoxGeometry(0.12, 0.075, 0.18, 0.014), headlightMat, [-0.02, 0.91, 0]);
-      addMesh(body, createChamferedBoxGeometry(0.12, 0.075, 0.2, 0.014), blueSirenMat, [-0.02, 0.91, 0.22], [0, 0, 0], 'siren_blue');
+      addMesh(body, createChamferedBoxGeometry(0.14, 0.055, 0.64, 0.014), steelDarkMat, [-0.02, 0.892, 0]);
+      addMesh(body, createChamferedBoxGeometry(0.12, 0.075, 0.2, 0.014), taillightMat, [-0.02, 0.916, -0.22], [0, 0, 0], 'siren_red');
+      addMesh(body, createChamferedBoxGeometry(0.12, 0.075, 0.18, 0.014), headlightMat, [-0.02, 0.916, 0]);
+      addMesh(body, createChamferedBoxGeometry(0.12, 0.075, 0.2, 0.014), blueSirenMat, [-0.02, 0.916, 0.22], [0, 0, 0], 'siren_blue');
       // Front push bar
       for (const side of [-1, 1]) {
-        addMesh(body, createChamferedBoxGeometry(0.11, 0.28, 0.05, 0.01), steelDarkMat, [1.14, 0.37, side * 0.22]);
+        addMesh(body, createChamferedBoxGeometry(0.11, 0.28, 0.05, 0.01), steelDarkMat, [1.18, 0.37, side * 0.22]);
       }
-      addMesh(body, createChamferedBoxGeometry(0.055, 0.048, 0.52, 0.01), steelDarkMat, [1.16, 0.44, 0], [0, 0, 0], 'push_bar');
+      addMesh(body, createChamferedBoxGeometry(0.055, 0.048, 0.52, 0.01), steelDarkMat, [1.2, 0.44, 0], [0, 0, 0], 'push_bar');
     } else if (spec.id === 'wreck_sedan') {
       // v0.png: Raw rusted bullet-riddled wreck with exposed rust patches along hood/fenders
-      addMesh(body, createChamferedBoxGeometry(0.46, 0.016, 0.52, 0.006), rustSteelMat, [0.72, 0.54, 0.06], [0, 0, -0.13]);
-      addMesh(body, createChamferedBoxGeometry(0.42, 0.016, 0.48, 0.006), rustSteelMat, [-0.84, 0.555, -0.05], [0, 0, 0.09]);
+      addMesh(body, createChamferedBoxGeometry(0.46, 0.014, 0.52, 0.005), rustSteelMat, [0.72, 0.568, 0.06], [0, 0, -0.13]);
+      addMesh(body, createChamferedBoxGeometry(0.42, 0.014, 0.48, 0.005), rustSteelMat, [-0.84, 0.582, -0.05], [0, 0, 0.09]);
     } else if (spec.id === 'beige_sedan') {
       // v6.png: Weathered desert-beige sedan with rust edge trim
-      addMesh(body, createChamferedBoxGeometry(0.38, 0.016, 0.44, 0.006), rustSteelMat, [0.78, 0.535, -0.08], [0, 0, -0.13]);
+      addMesh(body, createChamferedBoxGeometry(0.38, 0.014, 0.44, 0.005), rustSteelMat, [0.78, 0.564, -0.08], [0, 0, -0.13]);
     }
   } else if (cfg.chassisType === 'van') {
-    frontX = 1.12;
-    rearX = -1.12;
+    frontX = 1.17;
+    rearX = -1.16;
     halfW = 0.5;
     roofY = spec.id === 'orange_camper' ? 1.14 : 1.04;
     turretX = spec.id === 'turret_van' ? -0.12 : -0.1;
@@ -992,8 +995,8 @@ export function buildVehicle3DModel(options: Vehicle3DBuildOptions): THREE.Group
       }
     }
   } else if (cfg.chassisType === 'bus' || cfg.chassisType === 'fire_truck') {
-    frontX = 1.32;
-    rearX = -1.32;
+    frontX = 1.36;
+    rearX = -1.36;
     halfW = 0.54;
     roofY = cfg.chassisType === 'fire_truck' ? 1.04 : 1.12;
     turretX = 0.0;
@@ -1151,8 +1154,8 @@ export function buildVehicle3DModel(options: Vehicle3DBuildOptions): THREE.Group
       addMesh(body, createChamferedBoxGeometry(0.11, 0.14, halfW * 2.08, 0.02), steelDarkMat, [rearX - 0.02, chassisBaseY + 0.04, 0]);
     }
   } else if (cfg.chassisType === 'suv' || cfg.chassisType === 'pickup') {
-    frontX = 1.18;
-    rearX = -1.14;
+    frontX = 1.22;
+    rearX = -1.18;
     halfW = 0.52;
     roofY = 1.02;
     turretX = cfg.chassisType === 'pickup' ? -0.52 : -0.16;
@@ -1327,8 +1330,8 @@ export function buildVehicle3DModel(options: Vehicle3DBuildOptions): THREE.Group
     }
   } else {
     // v14.png: Massive 6x6 Battleship-Grey MRAP Armored War Truck — long protruding slatted engine hood, spiked rusty steel front bulldozer plow, wire-mesh split windshield & cab doors, 3 small louvered side troop windows, 6 giant off-road wheels with muddy fenders, shielded roof autocannon turret!
-    frontX = 1.44;
-    rearX = -1.32;
+    frontX = 1.48;
+    rearX = -1.36;
     halfW = 0.56;
     roofY = 1.12;
     turretX = -0.18;

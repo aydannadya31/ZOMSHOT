@@ -231,8 +231,8 @@ test('photoSculpt3d selects 1:1 original artwork mode for clean-backdrop items a
   assert.equal(supportsDefaultPhotoSculpt('weapon'), true);
   assert.equal(supportsDefaultPhotoSculpt('outfit'), true);
   assert.equal(supportsDefaultPhotoSculpt('vehicle'), false);
-  assert.equal(supportsDefaultPhotoSculpt('hunter', 'male'), false);
-  assert.equal(supportsDefaultPhotoSculpt('hunter', 'female'), false);
+  assert.equal(supportsDefaultPhotoSculpt('hunter', 'male'), true);
+  assert.equal(supportsDefaultPhotoSculpt('hunter', 'female'), true);
   assert.equal(supportsDefaultPhotoSculpt('hunter', 'female2'), true);
   assert.equal(supportsDefaultPhotoSculpt('hunter', 'male3'), true);
   assert.equal(supportsDefaultPhotoSculpt('hunter', 'male2'), true);

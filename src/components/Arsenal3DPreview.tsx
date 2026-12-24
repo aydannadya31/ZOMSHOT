@@ -101,6 +101,9 @@ interface OrbitState {
   lastPointerX: number;
   lastPointerY: number;
   autoRotate: boolean;
+  isPhotoSculpt: boolean;
+  pendulumPhase: number;
+  manualOverride: boolean;
 }
 
 function getPresetAngles(
@@ -218,6 +221,9 @@ export const Arsenal3DPreview: React.FC<Arsenal3DPreviewProps> = ({
     lastPointerX: 0,
     lastPointerY: 0,
     autoRotate: true,
+    isPhotoSculpt: usePhotoSculpt,
+    pendulumPhase: 0.4,
+    manualOverride: false,
   });
 
   const sceneRefs = useRef<{
@@ -246,6 +252,12 @@ export const Arsenal3DPreview: React.FC<Arsenal3DPreviewProps> = ({
     orbitRef.current.autoRotate = autoRotate;
   }, [autoRotate]);
 
+  useEffect(() => {
+    orbitRef.current.isPhotoSculpt = usePhotoSculpt;
+    orbitRef.current.manualOverride = false;
+    orbitRef.current.pendulumPhase = 0.4;
+  }, [usePhotoSculpt, mode, hunterId, weaponId, outfitId, vehicleVariant]);
+
   // 1. Initialize WebGLRenderer, Studio Rig, RoomEnvironment & Pedestal ONCE
   useEffect(() => {
     const container = mountRef.current;
@@ -272,7 +284,7 @@ export const Arsenal3DPreview: React.FC<Arsenal3DPreviewProps> = ({
       renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
       renderer.outputColorSpace = THREE.SRGBColorSpace;
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = 1.15;
+      renderer.toneMappingExposure = 1.02;
       renderer.shadowMap.enabled = !isSoftwareGl;
       if (!isSoftwareGl) {
         renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -300,15 +312,16 @@ export const Arsenal3DPreview: React.FC<Arsenal3DPreviewProps> = ({
     const roomEnv = new RoomEnvironment();
     const envTarget = pmrem.fromScene(roomEnv, 0.04);
     scene.environment = envTarget.texture;
+    scene.environmentIntensity = 0.62;
     roomEnv.dispose();
     pmrem.dispose();
 
-    // 3-Point Warm / Cool Studio Lighting Rig
-    const hemi = new THREE.HemisphereLight('#bfd9ff', '#272019', 0.92);
+    // Calibrated 3-Point Cinema Studio Lighting Rig (zero overexposed highlights or shadow acne)
+    const hemi = new THREE.HemisphereLight('#c8dcff', '#26201a', 0.68);
     scene.add(hemi);
 
-    const keyLight = new THREE.DirectionalLight('#fff2de', 2.55);
-    keyLight.position.set(4.0, 5.6, 3.8);
+    const keyLight = new THREE.DirectionalLight('#fff3e2', 1.85);
+    keyLight.position.set(3.8, 5.4, 4.2);
     keyLight.castShadow = !sceneRefs.current.isSoftwareGl;
     if (keyLight.castShadow) {
       keyLight.shadow.mapSize.set(1024, 1024);
@@ -318,29 +331,29 @@ export const Arsenal3DPreview: React.FC<Arsenal3DPreviewProps> = ({
       keyLight.shadow.camera.right = 2.8;
       keyLight.shadow.camera.top = 2.8;
       keyLight.shadow.camera.bottom = -2.6;
-      keyLight.shadow.bias = -0.0005;
-      keyLight.shadow.normalBias = 0.02;
+      keyLight.shadow.bias = -0.0008;
+      keyLight.shadow.normalBias = 0.035;
     }
     scene.add(keyLight);
 
-    const rimLight = new THREE.DirectionalLight('#7cd7ff', 1.45);
+    const rimLight = new THREE.DirectionalLight('#89d4ff', 1.15);
     rimLight.position.set(-3.6, 2.9, -3.8);
     scene.add(rimLight);
 
-    const accentLight = new THREE.PointLight('#ffc461', 0.95, 8.0, 1.8);
+    const accentLight = new THREE.PointLight('#ffc461', 0.55, 8.0, 1.8);
     accentLight.position.set(0.4, 1.5, 2.2);
     scene.add(accentLight);
     sceneRefs.current.accentLight = accentLight;
 
-    // Showroom RectAreaLight softboxes for crisp specular reflections on clearcoat paint, gunmetal & glass (skipped on software WebGL)
+    // Subtle Showroom RectAreaLight softboxes for clean metallic specular highlights
     if (!sceneRefs.current.isSoftwareGl) {
       RectAreaLightUniformsLib.init();
-      const topSoftbox = new THREE.RectAreaLight('#fff7eb', 2.4, 4.2, 2.2);
+      const topSoftbox = new THREE.RectAreaLight('#fff7eb', 1.35, 4.2, 2.2);
       topSoftbox.position.set(1.6, 3.8, 2.4);
       topSoftbox.lookAt(0, 0.85, 0);
       scene.add(topSoftbox);
 
-      const coolSideSoftbox = new THREE.RectAreaLight('#a6dbff', 1.65, 3.2, 2.0);
+      const coolSideSoftbox = new THREE.RectAreaLight('#a6dbff', 0.95, 3.2, 2.0);
       coolSideSoftbox.position.set(-3.2, 1.9, -1.8);
       coolSideSoftbox.lookAt(0, 0.85, 0);
       scene.add(coolSideSoftbox);
@@ -425,6 +438,7 @@ export const Arsenal3DPreview: React.FC<Arsenal3DPreviewProps> = ({
     const dom = renderer.domElement;
     const onPointerDown = (e: PointerEvent) => {
       orbitRef.current.dragging = true;
+      orbitRef.current.manualOverride = true;
       orbitRef.current.lastPointerX = e.clientX;
       orbitRef.current.lastPointerY = e.clientY;
       try {
@@ -542,7 +556,13 @@ export const Arsenal3DPreview: React.FC<Arsenal3DPreviewProps> = ({
 
       const orb = orbitRef.current;
       if (orb.autoRotate && !orb.dragging) {
-        orb.targetYaw += dt * 0.42;
+        if (orb.isPhotoSculpt && !orb.manualOverride) {
+          // Cinematic showcase pendulum sweep (±36°) highlighting 3D depth & lighting without staring edge-on
+          orb.pendulumPhase += dt * 0.68;
+          orb.targetYaw = Math.sin(orb.pendulumPhase) * 0.62;
+        } else {
+          orb.targetYaw += dt * 0.42;
+        }
       }
 
       orb.currentYaw = THREE.MathUtils.damp(orb.currentYaw, orb.targetYaw, 8, dt);
@@ -648,45 +668,44 @@ export const Arsenal3DPreview: React.FC<Arsenal3DPreviewProps> = ({
       }
     };
 
-    // Always mount the synchronous 360° 3D model immediately (zero blank flash while original artwork sculpts)
-    let syncModel: THREE.Group;
-    if (mode === 'weapon') {
-      syncModel = buildWeapon3DModel({
-        weaponId,
-        level: weaponLevel,
-        attachmentId,
-        elementId,
-        evolved,
-        locked: isLocked,
-        isSoftwareGl: sceneRefs.current.isSoftwareGl,
-      });
-    } else if (mode === 'outfit') {
-      syncModel = buildOutfit3DModel({
-        outfitId,
-        level: outfitLevel,
-        locked: isLocked,
-        isSoftwareGl: sceneRefs.current.isSoftwareGl,
-      });
-    } else if (mode === 'vehicle') {
-      syncModel = buildVehicle3DModel({
-        variant: vehicleVariant,
-        turretModule: vehicleTurretModule,
-        hasTurret: vehicleHasTurret,
-        engineLevel: vehicleEngineLevel,
-        armorLevel: vehicleArmorLevel,
-        ramLevel: vehicleRamLevel,
-        turretLevel: vehicleTurretLevel,
-        isSoftwareGl: sceneRefs.current.isSoftwareGl,
-      });
-    } else {
-      syncModel = buildHunter3DModel({
+    const buildProceduralFallback = (): THREE.Group => {
+      if (mode === 'weapon') {
+        return buildWeapon3DModel({
+          weaponId,
+          level: weaponLevel,
+          attachmentId,
+          elementId,
+          evolved,
+          locked: isLocked,
+          isSoftwareGl: sceneRefs.current.isSoftwareGl,
+        });
+      }
+      if (mode === 'outfit') {
+        return buildOutfit3DModel({
+          outfitId,
+          level: outfitLevel,
+          locked: isLocked,
+          isSoftwareGl: sceneRefs.current.isSoftwareGl,
+        });
+      }
+      if (mode === 'vehicle') {
+        return buildVehicle3DModel({
+          variant: vehicleVariant,
+          turretModule: vehicleTurretModule,
+          hasTurret: vehicleHasTurret,
+          engineLevel: vehicleEngineLevel,
+          armorLevel: vehicleArmorLevel,
+          ramLevel: vehicleRamLevel,
+          turretLevel: vehicleTurretLevel,
+          isSoftwareGl: sceneRefs.current.isSoftwareGl,
+        });
+      }
+      return buildHunter3DModel({
         hunterId,
         totalUpgradeLevel: hunterTotalUpgradeLevel,
         isSoftwareGl: sceneRefs.current.isSoftwareGl,
       });
-    }
-
-    swapActiveModel(syncModel, false);
+    };
 
     const activeProfile = resolveActiveProfile();
     const accentColorHex =
@@ -712,8 +731,8 @@ export const Arsenal3DPreview: React.FC<Arsenal3DPreviewProps> = ({
     orbitRef.current.targetY = activeProfile.targetY;
     orbitRef.current.targetDistance = activeProfile.defaultCameraDistance * presetAngles.distScale;
 
-    // When 1:1 Original Artwork Volumetric 3D mode is active, sculpt directly from the original asset!
     if (usePhotoSculpt) {
+      // Sculpt directly from the 1:1 original photo (zero jarring procedural flash; seamless fallback if decode fails)
       void buildPhotoSculpted3DModel({
         kind: mode,
         weaponId,
@@ -729,13 +748,18 @@ export const Arsenal3DPreview: React.FC<Arsenal3DPreviewProps> = ({
         locked: isLocked,
         isSoftwareGl: sceneRefs.current.isSoftwareGl,
       }).then((sculptedModel) => {
-        if (!sculptedModel) return;
         if (cancelled || sceneRefs.current.modelMount !== mount) {
-          disposeObject3D(sculptedModel);
+          if (sculptedModel) disposeObject3D(sculptedModel);
           return;
         }
-        swapActiveModel(sculptedModel, true);
+        if (sculptedModel) {
+          swapActiveModel(sculptedModel, true);
+        } else {
+          swapActiveModel(buildProceduralFallback(), false);
+        }
       });
+    } else {
+      swapActiveModel(buildProceduralFallback(), false);
     }
 
     return () => {
@@ -789,6 +813,8 @@ export const Arsenal3DPreview: React.FC<Arsenal3DPreviewProps> = ({
   };
 
   const handleReset = () => {
+    orbitRef.current.manualOverride = false;
+    orbitRef.current.pendulumPhase = 0.4;
     setAutoRotate(true);
     applyPreset('hero');
   };
